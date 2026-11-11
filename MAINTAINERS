@@ -11612,6 +11612,14 @@ W:	http://www.hisilicon.com
 F:	Documentation/devicetree/bindings/arm/hisilicon/low-pin-count.yaml
 F:	drivers/bus/hisi_lpc.c
 
+HISILICON MDU MOTION DETECTION DRIVER
+M:	Dylan Corrales <deathcamel58@gmail.com>
+L:	linux-media@vger.kernel.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/media/hisilicon,hi3520dv100-mdu.yaml
+F:	Documentation/userspace-api/media/v4l/metafmt-hisi-mdu.rst
+F:	include/uapi/linux/hisi-mdu.h
+
 HISILICON MULTI-CHANNEL CIPHER DRIVER
 M:	Dylan Corrales <deathcamel58@gmail.com>
 L:	linux-crypto@vger.kernel.org

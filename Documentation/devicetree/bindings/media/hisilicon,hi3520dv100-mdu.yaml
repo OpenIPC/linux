@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/hisilicon,hi3520dv100-mdu.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: HiSilicon motion detection unit (MDU)
+
+maintainers:
+  - Dylan Corrales <deathcamel58@gmail.com>
+
+description: |
+  Motion detection unit of the HiSilicon Hi3520D V100 video SoC. It reads the
+  luma plane of a reference and a current picture from memory and writes a
+  map of sums of absolute differences, a list of rectangles that enclose
+  moving areas and, for the background algorithm, a refreshed background
+  picture back to memory.
+
+  The MDU and the DDR test unit (DDRT) share one DDR master port. A bit of the
+  system controller selects the owner; the port belongs to the DDRT after a
+  reset of the SoC and must be given to the MDU before the first job.
+
+  The block is in reset at power-up and its register window must not be
+  accessed with the clock gated.
+
+properties:
+  compatible:
+    const: hisilicon,hi3520dv100-mdu
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+    description:
+      Gate of the block (mdu_cken, PERI_CRG26 bit 1).
+
+  resets:
+    maxItems: 1
+    description:
+      Soft reset of the block (mdu_srst_req, PERI_CRG26 bit 0, a set bit
+      holds the block in reset).
+
+  hisilicon,ddrt-select:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    items:
+      - items:
+          - description: system controller (syscon)
+          - description: register offset of the MDU/DDRT select bit
+          - description: bit number
+            maximum: 31
+          - description: bit value that gives the DDR port to the MDU
+            enum: [0, 1]
+    description:
+      The MDU and the DDR test unit share one DDR master port. The driver sets
+      this bit to the MDU value whenever it powers the block up.
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - resets
+  - hisilicon,ddrt-select
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/hi3520dv100-clock.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+
+    motion-detect@206c0000 {
+        compatible = "hisilicon,hi3520dv100-mdu";
+        reg = <0x206c0000 0x10000>;
+        interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&crg HI3520DV100_MDU_CLK>;
+        resets = <&crg 0x68 0>;
+        hisilicon,ddrt-select = <&sysctrl 0x3c 15 0>;
+    };
