@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0
+
+config VIDEO_HISI_MDU
+	tristate "HiSilicon motion detection unit (MDU) driver"
+	depends on V4L_MEM2MEM_DRIVERS
+	depends on VIDEO_DEV
+	depends on ARCH_HISI_BVT || COMPILE_TEST
+	depends on OF
+	depends on PM
+	select MFD_SYSCON
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_MEM2MEM_DEV
+	help
+	  Support for the motion detection unit (MDU) of the HiSilicon
+	  Hi3520D V100 SoC. The driver is a V4L2 memory-to-memory device:
+	  luma pictures go in on the output queue, a metadata buffer with the
+	  per-block sums of absolute differences, the moving objects and some
+	  statistics comes out on the metadata capture queue.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called hisi-mdu.

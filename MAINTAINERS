@@ -11618,6 +11618,7 @@ L:	linux-media@vger.kernel.org
 S:	Maintained
 F:	Documentation/devicetree/bindings/media/hisilicon,hi3520dv100-mdu.yaml
 F:	Documentation/userspace-api/media/v4l/metafmt-hisi-mdu.rst
+F:	drivers/media/platform/hisilicon/hisi-mdu/
 F:	include/uapi/linux/hisi-mdu.h
 
 HISILICON MULTI-CHANNEL CIPHER DRIVER
