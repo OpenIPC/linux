@@ -9,6 +9,7 @@ config MACH_INGENIC_GENERIC
 	select MACH_JZ4780
 	select MACH_X1000
 	select MACH_X1830
+	select MACH_T23
 
 choice
 	prompt "Machine type"
@@ -46,6 +47,9 @@ config X1830_CU1830_NEO
 config INGENIC_A1_NVR
 	bool "Ingenic A1 network video recorders"
 	select MACH_A1
+config JZ_T23_JA_A12
+	bool "Ingenic T23 IPC board"
+	select MACH_T23
 
 endchoice
 
@@ -95,3 +99,9 @@ config MACH_A1
 
 config CPU_XBURST2_SMP
 	bool
+config MACH_T23
+	bool
+	select ARCH_HAS_RESET_CONTROLLER
+	select MIPS_CPU_SCACHE
+	select SYS_HAS_CPU_MIPS32_R2
+	select SYS_SUPPORTS_HIGHMEM
