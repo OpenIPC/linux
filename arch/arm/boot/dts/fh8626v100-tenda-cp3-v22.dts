@@ -231,6 +231,14 @@
 	status = "okay";
 };
 
+/*
+ * Integrated codec: the microphone input. The speaker amplifier enable is
+ * not described (spk-gpios), so playback never switches the amplifier on.
+ */
+&audio {
+	status = "okay";
+};
+
 /* U-Boot leaves the watchdog disabled; it starts when it is opened */
 &watchdog {
 	status = "okay";
