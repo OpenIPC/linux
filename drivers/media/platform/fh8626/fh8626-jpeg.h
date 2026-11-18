@@ -79,6 +79,8 @@ struct fh8626_jpeg_dev {
 	struct clk		*hclk;
 
 	struct mutex		dev_mutex;
+	/* Held by a job and by start_streaming for src_cpu/dst_cpu */
+	struct mutex		buf_lock;
 	spinlock_t		slock;
 	struct completion	done;
 	struct workqueue_struct *workqueue;
