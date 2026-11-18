@@ -71,8 +71,14 @@ $(obj)/compressed/vmlinux: $(obj)/Image FORCE
 $(obj)/zImage:	$(obj)/compressed/vmlinux FORCE
 	$(call if_changed,objcopy)
 
+# Padded to a multiple of 4 bytes: the Fullhan U-Boot looks for a device tree
+# appended after the uImage by loading a 32-bit word at the end of its data,
+# with alignment faults enabled, and an unaligned end hangs it before the
+# kernel is loaded. The decompressor uses the device tree's own size, so the
+# padding is never read.
 $(obj)/zImage-dtb:	$(obj)/zImage $(DTB_OBJS_FULL) FORCE
 	@cat $(obj)/zImage $(DTB_OBJS_FULL) > $@
+	@truncate -s %4 $@
 	@$(kecho) '  Kernel: $@ is ready'
 
 endif
