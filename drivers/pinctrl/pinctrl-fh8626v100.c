@@ -136,6 +136,7 @@ static const unsigned int gpio3_pins[] = { 38 };
 static const unsigned int gpio5_pins[] = { 8 };
 static const unsigned int gpio6_pins[] = { 41 };
 static const unsigned int gpio7_pins[] = { 42 };
+static const unsigned int gpio43_pins[] = { 29 };
 
 struct fh_pinctrl_group {
 	const char		*name;
@@ -162,6 +163,7 @@ static const struct fh_pinctrl_group fh_groups[] = {
 	{ "gpio5_grp", gpio5_pins, ARRAY_SIZE(gpio5_pins) },
 	{ "gpio6_grp", gpio6_pins, ARRAY_SIZE(gpio6_pins) },
 	{ "gpio7_grp", gpio7_pins, ARRAY_SIZE(gpio7_pins) },
+	{ "gpio43_grp", gpio43_pins, ARRAY_SIZE(gpio43_pins) },
 };
 
 static const char * const i2c0_funcs[] = { "i2c0_grp" };
@@ -178,7 +180,7 @@ static const char * const gpio_funcs[] = {
 	"i2c0_grp", "uart0_grp", "sensor_grp", "cis_clk_grp", "gpio13_grp",
 	"gpio0_grp", "gpio23_grp", "spi0_grp", "spi0_cs_grp", "reset_btn_grp",
 	"mmc0_grp", "gpio1_grp", "gpio3_grp", "gpio5_grp", "gpio6_grp",
-	"gpio7_grp"
+	"gpio7_grp", "gpio43_grp"
 };
 
 struct fh_pmx_func {
