@@ -252,3 +252,16 @@
 	memory-region = <&arc_memory>, <&arc_dma>;
 	status = "okay";
 };
+
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&reset_button_pins>;
+
+	/* Reset button, GPIO43, active low */
+	reset_button_pins: reset-button {
+		groups = "gpio43_grp";
+		function = "gpio";
+		bias-disable;
+		fullhan,drive = <0>;
+	};
+};
