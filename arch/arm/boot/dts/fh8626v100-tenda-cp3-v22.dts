@@ -11,9 +11,10 @@
  * the memory size or partitions from them (stock U-Boot passes mem=43M
  * and spi_flash: partitions), so the chosen bootargs below are complete.
  *
- * Only what the stock firmware shows is described. The status LEDs,
- * the reset button, the IR cut filter and the speaker amplifier are left
- * out until their polarity and timing have been measured on a camera.
+ * The reset button is a pin for OpenIPC's reset-button daemon; the IR-cut
+ * filter, IR LEDs and white light are divinus' night mode GPIOs (pads muxed
+ * here, lines requested by divinus). Pins, levels and the IR-cut pulse are
+ * the stock firmware's (board.cfg, apollo).
  */
 /dts-v1/;
 #include "fh8626v100.dtsi"
@@ -95,6 +96,28 @@
 	 * Userspace goes to the default position (pan centre, tilt slightly
 	 * above level) after referencing.
 	 */
+	/*
+	 * Status LEDs, active high: U-Boot lights the red one; it stays on
+	 * through the boot until the status-led states take over.
+	 */
+	leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&status_led_pins>;
+
+		led-blue {
+			label = "blue:status";
+			gpios = <&gpio0 25 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-red {
+			label = "red:status";
+			gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
+			default-state = "keep";
+		};
+	};
+
 	ptz: pan-tilt {
 		compatible = "fullhan,fh8626-ptz";
 		pinctrl-names = "default";
@@ -298,7 +321,24 @@
 
 &pinctrl {
 	pinctrl-names = "default";
-	pinctrl-0 = <&reset_button_pins>;
+	pinctrl-0 = <&reset_button_pins>, <&night_pins>, <&speaker_pins>;
+
+	/* IR-cut (GPIO4 day, GPIO5 night), IR LEDs GPIO26, white light GPIO28 */
+	night_pins: night {
+		groups = "gpio4_grp", "gpio5_grp", "gpio26_grp", "gpio28_grp";
+		function = "gpio";
+	};
+
+	/* Speaker amplifier mute, GPIO21 */
+	speaker_pins: speaker {
+		groups = "gpio21_grp";
+		function = "gpio";
+	};
+
+	status_led_pins: status-leds {
+		groups = "gpio25_grp", "gpio27_grp";
+		function = "gpio";
+	};
 
 	/* Pan and tilt phase outputs; bias and drive stay as reset */
 	ptz_pins: pan-tilt {
@@ -313,5 +353,18 @@
 		function = "gpio";
 		bias-disable;
 		fullhan,drive = <0>;
+	};
+};
+
+/*
+ * Nothing plays audio yet: keep the speaker amplifier at the level the stock
+ * firmware sets at start-up (gpio_ao_mute 21, gpio_ao_mute_val 0: low).
+ */
+&gpio0 {
+	speaker-mute {
+		gpio-hog;
+		gpios = <21 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "speaker-amplifier";
 	};
 };
