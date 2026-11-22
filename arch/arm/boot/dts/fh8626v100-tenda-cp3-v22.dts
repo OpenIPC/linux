@@ -12,9 +12,8 @@
  * and spi_flash: partitions), so the chosen bootargs below are complete.
  *
  * Only what the stock firmware shows is described. The status LEDs,
- * the reset button, the IR cut filter, the speaker amplifier and the
- * pan/tilt motors are left out until their polarity and timing have
- * been measured on a camera.
+ * the reset button, the IR cut filter and the speaker amplifier are left
+ * out until their polarity and timing have been measured on a camera.
  */
 /dts-v1/;
 #include "fh8626v100.dtsi"
@@ -78,6 +77,50 @@
 			reg = <0xa3fc0000 0x00040000>;
 			no-map;
 		};
+	};
+
+	/*
+	 * Two unipolar steppers, dual-phase full steps, open loop. One cycle
+	 * is four phase transitions. Measured travel between the mechanical
+	 * stops: pan 520 cycles (about 355 degrees), tilt 230 cycles (about
+	 * 155 degrees). Phase order makes increasing positions pan right and
+	 * tilt up: pan 0 is the left stop, tilt 0 the down stop.
+	 *
+	 * The reference sequence is the vendor firmware's: pan 260 cycles
+	 * left, then 520 right against the right stop; tilt 230 up against
+	 * the up stop. 4.8 ms per transition while referencing, 8 ms for
+	 * positioning, never slower than 16 ms. The vendor firmware never
+	 * moves both motors at once; interleaving keeps one motor energized
+	 * at a time. Relative and continuous tilt stay above cycle 67.
+	 * Userspace goes to the default position (pan centre, tilt slightly
+	 * above level) after referencing.
+	 */
+	ptz: pan-tilt {
+		compatible = "fullhan,fh8626-ptz";
+		pinctrl-names = "default";
+		pinctrl-0 = <&ptz_pins>;
+		/* pan coils D, C, B, A: GPIO11, GPIO1, GPIO2, GPIO3 */
+		h-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 1 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 2 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		/* tilt coils A, D, C, B: GPIO17, GPIO38, GPIO16, GPIO41 */
+		v-gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>,
+			  <&gpio1 6 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 16 GPIO_ACTIVE_HIGH>,
+			  <&gpio1 9 GPIO_ACTIVE_HIGH>;
+		h-upbound = <520>;
+		v-upbound = <230>;
+		max-pps = <208>;
+		min-pps = <62>;
+		positioning-pps = <125>;
+		interleave-axes;
+		require-homing;
+		h-home-to-upbound;
+		h-home-pre-cycles = <260>;
+		v-home-to-upbound;
+		v-soft-min = <67>;
+		default-position = <260 103>;
 	};
 };
 
@@ -256,6 +299,13 @@
 &pinctrl {
 	pinctrl-names = "default";
 	pinctrl-0 = <&reset_button_pins>;
+
+	/* Pan and tilt phase outputs; bias and drive stay as reset */
+	ptz_pins: pan-tilt {
+		groups = "gpio1_grp", "gpio2_grp", "gpio3_grp", "gpio11_grp",
+			 "gpio16_grp", "gpio17_grp", "gpio38_grp", "gpio41_grp";
+		function = "gpio";
+	};
 
 	/* Reset button, GPIO43, active low */
 	reset_button_pins: reset-button {
