@@ -298,10 +298,16 @@
 };
 
 /*
- * Integrated codec: the microphone input. The speaker amplifier enable is
- * not described (spk-gpios), so playback never switches the amplifier on.
+ * Integrated codec: the microphone input and the speaker. The codec driver
+ * switches the amplifier (GPIO21) on only while a playback stream is
+ * prepared, after the DAC has settled muted, and off when it closes. High
+ * enables it: the vendor firmware holds it low (gpio_ao_mute_val 0) while
+ * nothing plays.
  */
 &audio {
+	pinctrl-names = "default";
+	pinctrl-0 = <&speaker_pins>;
+	spk-gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>;
 	status = "okay";
 };
 
@@ -321,7 +327,7 @@
 
 &pinctrl {
 	pinctrl-names = "default";
-	pinctrl-0 = <&reset_button_pins>, <&night_pins>, <&speaker_pins>;
+	pinctrl-0 = <&reset_button_pins>, <&night_pins>;
 
 	/* IR-cut (GPIO4 day, GPIO5 night), IR LEDs GPIO26, white light GPIO28 */
 	night_pins: night {
@@ -356,15 +362,3 @@
 	};
 };
 
-/*
- * Nothing plays audio yet: keep the speaker amplifier at the level the stock
- * firmware sets at start-up (gpio_ao_mute 21, gpio_ao_mute_val 0: low).
- */
-&gpio0 {
-	speaker-mute {
-		gpio-hog;
-		gpios = <21 GPIO_ACTIVE_HIGH>;
-		output-low;
-		line-name = "speaker-amplifier";
-	};
-};
