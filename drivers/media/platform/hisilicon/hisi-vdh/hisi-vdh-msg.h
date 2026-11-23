@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Dylan Corrales <deathcamel58@gmail.com>
  *
- * The functions of hisi-vdh-hevc-msg.c turn the
+ * The functions of hisi-vdh-hevc-msg.c and hisi-vdh-h264-msg.c turn the
  * V4L2 stateless controls into the words of the DDR messages the decoder
  * reads. They touch no device and no memory but the message they fill, so
  * the host test in scripts/tools/vdh-bringup can run them against a
@@ -29,19 +29,21 @@
  * that begins with a @sc_len byte Annex B start code (@sc_len <= @len); the
  * start code is copied as it is and every 03 that follows two zero bytes
  * after it is dropped (a conforming NAL unit has no other 00 00 03). @dst
- * must hold @len bytes. *@off is a byte position in @src on entry (the
- * controls count in the stream as user space sees it, N1) and the position of
- * the same byte in @dst on return; the position of a dropped byte becomes the
- * one of the next byte kept. Returns the length of the copy.
+ * must hold @len bytes. *@off, when @off is not NULL, is a byte position in
+ * @src on entry (the HEVC controls count in the stream as user space sees it,
+ * N1) and the position of the same byte in @dst on return; the position of a
+ * dropped byte becomes the one of the next byte kept. The H.264 slice
+ * parameters count in the RBSP, which is the copy, and pass NULL. Returns the
+ * length of the copy.
  */
 static inline u32 hisi_vdh_unescape(u8 *dst, const u8 *src, u32 len, u32 sc_len,
 				    u32 *off)
 {
-	u32 i, n = sc_len, zeros = 0, pos = *off;
+	u32 i, n = sc_len, zeros = 0, pos = off ? *off : 0;
 
 	memcpy(dst, src, sc_len);
 	for (i = sc_len; i < len; i++) {
-		if (i == *off)
+		if (off && i == *off)
 			pos = n;
 		if (zeros >= 2 && src[i] == 3) {
 			zeros = 0;
@@ -50,9 +52,11 @@ static inline u32 hisi_vdh_unescape(u8 *dst, const u8 *src, u32 len, u32 sc_len,
 		zeros = src[i] ? 0 : zeros + 1;
 		dst[n++] = src[i];
 	}
-	if (*off >= len)
-		pos = n;
-	*off = pos;
+	if (off) {
+		if (*off >= len)
+			pos = n;
+		*off = pos;
+	}
 
 	return n;
 }
@@ -139,7 +143,34 @@ void hisi_vdh_hevc_build_cabac(u8 *tab);
 u32 hisi_vdh_hevc_valid_bits(const u8 *buf, u32 data_start, u32 end);
 bool hisi_vdh_hevc_start_code_at(const u8 *buf, u32 pos, u32 limit, u32 *len);
 
-/* H.264 table, generated with the HEVC one: used by the H.264 decoder */
+/* H.264 ----------------------------------------------------------------- */
+
+struct hisi_vdh_h264_frame {
+	const struct v4l2_ctrl_h264_sps *sps;
+	const struct v4l2_ctrl_h264_pps *pps;
+	const struct v4l2_ctrl_h264_decode_params *dec;
+	/* NULL: flat 16 lists (no scaling matrix in SPS or PPS) */
+	const struct v4l2_ctrl_h264_scaling_matrix *scaling;
+	u32 cur_addr;
+	u32 ref_addr[HISI_VDH_MAX_REFS];
+	u32 ref_pmv[HISI_VDH_MAX_REFS];
+	u32 cur_pmv;
+	u32 mn_addr, sed_top, pmv_top, rcn_top, dblk_top;
+	u32 first_slice_addr;
+};
+
+struct hisi_vdh_h264_slice {
+	const struct v4l2_ctrl_h264_slice_params *sp;
+	const struct v4l2_ctrl_h264_pred_weights *pw;	/* NULL: none */
+	u32 seg_offset, bit_offset, valid_bits;
+	u32 last_mb;
+	u32 next_addr;
+};
+
+void hisi_vdh_h264_build_pic(u32 *msg, const struct hisi_vdh_h264_frame *f);
+void hisi_vdh_h264_build_slice(u32 *msg, const struct hisi_vdh_h264_frame *f,
+			       const struct hisi_vdh_h264_slice *s);
+u32 hisi_vdh_h264_valid_bits(const u8 *buf, u32 data, u32 first, u32 end, bool cabac);
 extern const u32 hisi_vdh_h264_cabac_mn[160 * 8];
 
 #endif /* HISI_VDH_MSG_H */
