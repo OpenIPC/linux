@@ -39,3 +39,7 @@
 &vgs {
 	status = "okay";
 };
+
+&vdh {
+	status = "okay";
+};
