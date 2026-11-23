@@ -14,8 +14,8 @@ config VIDEO_HISI_VDH
 	help
 	  Support for the video decoder (VDH) of the HiSilicon Hi3536D V100.
 	  It is a V4L2 stateless decoder (media request API) for H.265
-	  (Main profile) pictures of up to 3072 x 3072 pixels; the decoded
-	  pictures are linear NV12.
+	  (Main profile) and H.264 (up to High profile) pictures of up to
+	  3072 x 3072 pixels; the decoded pictures are linear NV12.
 
 	  The decoder needs contiguous memory for its buffers: reserve a CMA
 	  pool large enough for the picture sizes in use.

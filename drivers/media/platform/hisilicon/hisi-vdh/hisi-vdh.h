@@ -207,6 +207,7 @@ struct hisi_vdh_ctx {
 };
 
 extern const struct hisi_vdh_codec hisi_vdh_hevc_codec;
+extern const struct hisi_vdh_codec hisi_vdh_h264_codec;
 
 static inline struct hisi_vdh_ctx *file_to_ctx(struct file *file)
 {
