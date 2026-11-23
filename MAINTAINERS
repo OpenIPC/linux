@@ -11745,6 +11745,7 @@ M:	Dylan Corrales <deathcamel58@gmail.com>
 L:	linux-media@vger.kernel.org
 S:	Maintained
 F:	Documentation/devicetree/bindings/media/hisilicon,hi3536dv100-vdh.yaml
+F:	drivers/media/platform/hisilicon/hisi-vdh/
 
 HISILICON VGS VIDEO GRAPHICS SYSTEM DRIVER
 M:	Dylan Corrales <deathcamel58@gmail.com>
