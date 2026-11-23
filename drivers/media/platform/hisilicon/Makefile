@@ -2,4 +2,5 @@
 
 obj-y += hisi-jpge/
 obj-y += hisi-jpgd/
+obj-y += hisi-vdh/
 obj-y += hisi-vgs/

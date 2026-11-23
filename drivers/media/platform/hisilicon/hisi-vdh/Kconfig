@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config VIDEO_HISI_VDH
+	tristate "HiSilicon VDH stateless video decoder driver"
+	depends on V4L_MEM2MEM_DRIVERS
+	depends on VIDEO_DEV
+	depends on ARCH_HISI_BVT || COMPILE_TEST
+	depends on OF
+	depends on PM
+	select MEDIA_CONTROLLER
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_MEM2MEM_DEV
+	select MFD_SYSCON
+	help
+	  Support for the video decoder (VDH) of the HiSilicon Hi3536D V100.
+	  It is a V4L2 stateless decoder (media request API) for H.265
+	  (Main profile) pictures of up to 3072 x 3072 pixels; the decoded
+	  pictures are linear NV12.
+
+	  The decoder needs contiguous memory for its buffers: reserve a CMA
+	  pool large enough for the picture sizes in use.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called hisi-vdh.
