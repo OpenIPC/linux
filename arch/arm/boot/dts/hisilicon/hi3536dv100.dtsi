@@ -10,8 +10,8 @@
  * space mapping of chapter 2 and the interrupt table of chapter 3.4, where an
  * interrupt bit n is SPI n - 32). This file describes only the blocks that
  * have a binding and a driver and whose clocks and resets the CRG provides:
- * the other blocks (flash controller, DMA, media) follow with their
- * drivers, using the clock identifiers and reset bits of
+ * the other blocks (flash controller, DMA, the other media blocks)
+ * follow with their drivers, using the clock identifiers and reset bits of
  * hi3536dv100-clock.h.
  *
  * The Cortex-A7 generic timer is not described: no document gives the
@@ -450,6 +450,16 @@
 			#gpio-cells = <2>;
 			interrupt-controller;
 			#interrupt-cells = <2>;
+			status = "disabled";
+		};
+
+		vgs: video-processor@13100000 {
+			compatible = "hisilicon,hi3536dv100-vgs";
+			reg = <0x13100000 0x10000>;
+			interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&crg HI3536DV100_VGS_CLK>;
+			resets = <&crg 0x98 0>;
+			hisilicon,misc-ctrl = <&misc>;
 			status = "disabled";
 		};
 
