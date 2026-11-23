@@ -62,7 +62,7 @@
 
 static const struct hisi_vdh_variant hisi_vdh_hi3536dv100 = {
 	.name = "Hi3536D V100 VDH",
-	.codecs = BIT(HISI_VDH_HEVC),
+	.codecs = BIT(HISI_VDH_HEVC) | BIT(HISI_VDH_H264),
 	.min_dim = 128,		/* data sheet: 128 x 128 to 3072 x 3072 */
 	.max_dim = 3072,
 	.emar_id = HISI_VDH_EMAR_ID_3536D,
@@ -75,6 +75,7 @@ static const struct hisi_vdh_variant hisi_vdh_hi3536dv100 = {
 
 static const struct hisi_vdh_codec * const hisi_vdh_codecs[] = {
 	&hisi_vdh_hevc_codec,
+	&hisi_vdh_h264_codec,
 };
 
 static const struct hisi_vdh_codec *
