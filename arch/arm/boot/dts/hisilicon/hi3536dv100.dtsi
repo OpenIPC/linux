@@ -487,5 +487,28 @@
 			resets = <&crg 0x9c 0>;
 			status = "disabled";
 		};
+
+		/*
+		 * Video decoder: H.265 and H.264. The block reads and writes
+		 * 32-bit addresses without an IOMMU and needs contiguous memory
+		 * for the pictures (up to 14 MiB each at 3072 x 3072) and its
+		 * scratch buffers: a board that enables it should reserve a CMA
+		 * pool for it. The second window holds glue registers and the
+		 * registers of the start code detector of the same block, which
+		 * the driver does not use (SPI 23 belongs to it).
+		 */
+		vdh: video-codec@13200000 {
+			compatible = "hisilicon,hi3536dv100-vdh";
+			reg = <0x13200000 0xc000>, <0x1320c000 0x1000>;
+			reg-names = "vdh", "top";
+			interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 23 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "vdh", "scd";
+			clocks = <&crg HI3536DV100_VDH_CLK>;
+			resets = <&crg 0xa4 4>, <&crg 0xa4 5>, <&crg 0xa4 6>;
+			reset-names = "mfd", "scd", "all";
+			hisilicon,misc-ctrl = <&misc>;
+			status = "disabled";
+		};
 	};
 };
