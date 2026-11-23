@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config VIDEO_HISI_VGS
+	tristate "HiSilicon VGS scaler and rotator mem2mem driver"
+	depends on V4L_MEM2MEM_DRIVERS
+	depends on VIDEO_DEV
+	depends on ARCH_HISI_BVT || COMPILE_TEST
+	depends on OF
+	depends on PM
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_MEM2MEM_DEV
+	select MFD_SYSCON
+	help
+	  Support for the video graphics system (VGS) of the HiSilicon
+	  Hi3536D V100. The driver is a V4L2 memory-to-memory device: a
+	  semi-planar YUV picture (NV12, NV21, NV16 or NV61) goes in, a
+	  scaled, cropped, 90, 180 or 270 degree rotated picture of the same
+	  chroma order comes out (4:2:0 and 4:2:2 may be mixed when not
+	  turning by 90 or 270 degrees, which needs 4:2:0, NV12 or NV21). The
+	  OSD overlay, cover, line drawing and luminance statistics functions
+	  of the block are not supported.
+
+	  The block needs contiguous memory for its buffers: reserve a CMA
+	  pool large enough for the picture sizes in use.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called hisi-vgs.
