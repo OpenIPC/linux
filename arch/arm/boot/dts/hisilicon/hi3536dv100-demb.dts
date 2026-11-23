@@ -35,3 +35,7 @@
 &jpgd {
 	status = "okay";
 };
+
+&vgs {
+	status = "okay";
+};
