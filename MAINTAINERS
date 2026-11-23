@@ -11740,6 +11740,13 @@ W:	http://www.hisilicon.com
 F:	Documentation/devicetree/bindings/spi/hisilicon,hisfc350.yaml
 F:	drivers/spi/spi-hisi-sfc-v3xx.c
 
+HISILICON VGS VIDEO GRAPHICS SYSTEM DRIVER
+M:	Dylan Corrales <deathcamel58@gmail.com>
+L:	linux-media@vger.kernel.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/media/hisilicon,hi3536dv100-vgs.yaml
+F:	drivers/media/platform/hisilicon/hisi-vgs/
+
 HISILICON ZIP Controller DRIVER
 M:	Yang Shen <shenyang39@huawei.com>
 M:	Zhou Wang <wangzhou1@hisilicon.com>

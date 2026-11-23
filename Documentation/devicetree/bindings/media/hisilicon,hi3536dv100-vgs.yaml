@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/hisilicon,hi3536dv100-vgs.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: HiSilicon Hi3536D V100 video graphics system (VGS)
+
+maintainers:
+  - Dylan Corrales <deathcamel58@gmail.com>
+
+description: |
+  The VGS of the Hi3536D V100 is an offline engine that reads a picture from
+  memory and writes another one: it scales, crops, converts between 4:2:0 and
+  4:2:2 semi-planar pictures and rotates by 90, 180 or 270 degrees. The same
+  block also overlays OSD bitmaps, covers areas, draws lines and sums the
+  luminance of regions; the driver does not use these. A job is a linked list
+  of register images in memory (nodes), the block follows the list and raises
+  one interrupt after the last node. It reads and writes 32-bit physical
+  addresses and has no IOMMU, so it needs contiguous memory for its buffers.
+
+  No data sheet has a register table for this block. The layout comes from
+  vendor code and was checked on a Hi3536D: the job protocol, the node image,
+  scaling, cropping, conversion and rotation work as the vendor code says.
+
+  The clock gate and the soft reset are bits of PERI_CRG38 of the clock and
+  reset generator; the vendor enable path also clears its reserved bits 3:2
+  and the driver does the same, so it needs the register window of the
+  generator too. The RAM of the block is also the boot RAM of the SoC: bit 7
+  of MISC_CTRL2 selects which one it is and must be 0 for the VGS. Its reset
+  value is 1, the driver clears it itself.
+
+properties:
+  compatible:
+    const: hisilicon,hi3536dv100-vgs
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+    description: Job finished or failed (SPI 28)
+
+  clocks:
+    maxItems: 1
+    description: Gate of the block (vgs_cken in the CRG)
+
+  resets:
+    maxItems: 1
+    description: Soft reset of the block (vgs_srst_req in the CRG)
+
+  hisilicon,misc-ctrl:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The MISC_CTRL block (syscon). The driver clears the boot RAM mode bit of
+      the VGS in MISC_CTRL2 and reports the DDR priorities of the block.
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - resets
+  - hisilicon,misc-ctrl
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/hi3536dv100-clock.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+
+    video-processor@13100000 {
+        compatible = "hisilicon,hi3536dv100-vgs";
+        reg = <0x13100000 0x10000>;
+        interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&crg HI3536DV100_VGS_CLK>;
+        resets = <&crg 0x98 0>;
+        hisilicon,misc-ctrl = <&misc>;
+    };
