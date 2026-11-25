@@ -23,11 +23,13 @@
  * init prints the chip version byte, which reads 0x01 on that D board; the
  * OpenIPC U-Boot reports 0x02 for a Hi3536E (not measured here).
  *
- * Nothing is assumed about what the boot loader left. The PLLs and the core
- * clock selects of PERI_CRG20 are only read (a switch needs the PLL lock and
- * the PERI_CRG21 handshake, and the whole chip hangs off the bus selects), and
- * the init code checks what it read: the selects against the handshake, the
- * lock and operating range of every PLL, and that the PLLs that feed the
+ * Nothing is assumed about what the boot loader left. The PLLs, except the
+ * VPLL0, and the core clock selects of PERI_CRG20 are only read (a switch
+ * needs the PLL lock and the PERI_CRG21 handshake, and the whole chip hangs
+ * off the bus selects). The VPLL0 is the pixel clock source of the VDP and is
+ * programmed by clk_set_rate(), see hi3536dv100_vpll0_ops. The init code
+ * checks what it read: the selects against the handshake, the lock and
+ * operating range of every PLL, and that the PLLs that feed the
  * module clocks run at all. The module clocks that the data sheet prints as
  * fixed rates are dividers of the decoded PLL outputs (or of the crystal), so
  * their rates follow what the PLL registers say, see
@@ -62,6 +64,7 @@
 #include <linux/bitfield.h>
 #include <linux/clk-provider.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -130,6 +133,9 @@
 struct hi3536dv100_pll {
 	struct clk_hw hw;
 	void __iomem *reg;	/* first of the two registers */
+	void __iomem *status;	/* PERI_CRG52, the lock bits */
+	u32 lock;		/* the lock bit of this PLL */
+	spinlock_t slock;	/* the two PLL registers */
 };
 
 #define to_hi3536dv100_pll(_hw)	container_of(_hw, struct hi3536dv100_pll, hw)
@@ -183,6 +189,176 @@ static unsigned long hi3536dv100_pll_recalc_rate(struct clk_hw *hw,
 
 static const struct clk_ops hi3536dv100_pll_ops = {
 	.recalc_rate = hi3536dv100_pll_recalc_rate,
+};
+
+/*
+ * The VPLL0 output is the pixel clock source of the VDP (and the HDMI), and
+ * the only PLL that can be set. The search takes a requested POSTDIV output
+ * and finds the divider setting whose output is closest: the reference divider
+ * (1 to 6), the integer and fractional multiplier and the two post dividers
+ * (pstdiv1 >= pstdiv2, 1 to 7), with the VCO between 600 MHz and 2.4 GHz. A
+ * setting that needs no fractional part is preferred over a fractional one
+ * with the same error (the integer mode has the lower jitter), then the lowest
+ * reference divider and post divider product. The multiplier is
+ * FREF * (fbdiv + frac / 2^24) / refdiv; frac is only used with the DSM
+ * disabled (dsmpd clear).
+ */
+#define PLL_REFDIV_MAX			6
+#define PLL_POSTDIV_MAX			7
+#define PLL_FBDIV_MAX			FIELD_MAX(PLL_FBDIV)
+#define PLL_LOCK_TIMEOUT_US		2000
+
+struct hi3536dv100_pll_cfg {
+	u32 refdiv;
+	u32 fbdiv;
+	u32 frac;
+	u32 postdiv1;
+	u32 postdiv2;
+	unsigned long rate;
+};
+
+static bool hi3536dv100_pll_cfg_better(const struct hi3536dv100_pll_cfg *a,
+				       unsigned long a_err,
+				       const struct hi3536dv100_pll_cfg *b,
+				       unsigned long b_err)
+{
+	if (!b->rate)
+		return true;
+	if (a_err != b_err)
+		return a_err < b_err;
+	if (!a->frac != !b->frac)
+		return !a->frac;
+	if (a->refdiv != b->refdiv)
+		return a->refdiv < b->refdiv;
+	return a->postdiv1 * a->postdiv2 < b->postdiv1 * b->postdiv2;
+}
+
+static int hi3536dv100_vpll0_calc(unsigned long want,
+				  struct hi3536dv100_pll_cfg *best)
+{
+	unsigned long best_err = 0;
+	u32 refdiv, p1, p2;
+
+	best->rate = 0;
+
+	for (refdiv = 1; refdiv <= PLL_REFDIV_MAX; refdiv++) {
+		for (p1 = 1; p1 <= PLL_POSTDIV_MAX; p1++) {
+			for (p2 = 1; p2 <= p1; p2++) {
+				struct hi3536dv100_pll_cfg cfg = {
+					.refdiv = refdiv,
+					.postdiv1 = p1,
+					.postdiv2 = p2,
+				};
+				u64 vco = (u64)want * p1 * p2;
+				u64 num, rem, vco_got;
+				unsigned long err;
+
+				if (vco < PLL_VCO_MIN || vco > PLL_VCO_MAX)
+					continue;
+
+				/* multiplier = vco * refdiv / FREF, 24 fractional bits */
+				num = vco * refdiv;
+				cfg.fbdiv = div64_u64_rem(num, HI3536DV100_XTAL_RATE, &rem);
+				/* round to nearest */
+				cfg.frac = div_u64((rem << 24) + HI3536DV100_XTAL_RATE / 2,
+						   HI3536DV100_XTAL_RATE);
+				if (cfg.frac > GENMASK(23, 0)) {
+					cfg.frac = 0;
+					cfg.fbdiv++;
+				}
+				if (!cfg.fbdiv || cfg.fbdiv > PLL_FBDIV_MAX)
+					continue;
+
+				vco_got = (u64)HI3536DV100_XTAL_RATE *
+					  ((u64)cfg.fbdiv << 24 | cfg.frac);
+				vco_got = div_u64(vco_got >> 24, refdiv);
+				cfg.rate = div_u64(vco_got, p1 * p2);
+				err = abs_diff(cfg.rate, want);
+
+				if (hi3536dv100_pll_cfg_better(&cfg, err, best, best_err)) {
+					*best = cfg;
+					best_err = err;
+				}
+			}
+		}
+	}
+
+	return best->rate ? 0 : -ERANGE;
+}
+
+static int hi3536dv100_vpll0_determine_rate(struct clk_hw *hw,
+					    struct clk_rate_request *req)
+{
+	struct hi3536dv100_pll_cfg cfg;
+	int ret;
+
+	ret = hi3536dv100_vpll0_calc(req->rate, &cfg);
+	if (ret)
+		return ret;
+
+	req->rate = cfg.rate;
+
+	return 0;
+}
+
+static int hi3536dv100_vpll0_set_rate(struct clk_hw *hw, unsigned long rate,
+				      unsigned long parent_rate)
+{
+	struct hi3536dv100_pll *pll = to_hi3536dv100_pll(hw);
+	struct hi3536dv100_pll_cfg cfg;
+	unsigned long flags;
+	u32 a, b, status;
+	int ret;
+
+	if (parent_rate != HI3536DV100_XTAL_RATE)
+		return -EINVAL;
+
+	ret = hi3536dv100_vpll0_calc(rate, &cfg);
+	if (ret)
+		return ret;
+
+	spin_lock_irqsave(&pll->slock, flags);
+
+	/*
+	 * Power the PLL down while it is reprogrammed, then up again: the lock
+	 * bit follows the power cycle, so the wait below cannot see the lock of
+	 * the old setting. The bypass, the power downs and the DSM mode are set
+	 * here, not taken from what the boot loader left.
+	 */
+	b = readl(pll->reg + 4);
+	writel(b | PLL_PD, pll->reg + 4);
+
+	a = readl(pll->reg);
+	a &= ~(PLL_POSTDIV1 | PLL_POSTDIV2 | PLL_FRAC);
+	a |= FIELD_PREP(PLL_POSTDIV1, cfg.postdiv1) |
+	     FIELD_PREP(PLL_POSTDIV2, cfg.postdiv2) |
+	     FIELD_PREP(PLL_FRAC, cfg.frac);
+	writel(a, pll->reg);
+
+	b &= ~(PLL_BYPASS | PLL_DSMPD | PLL_PD | PLL_POSTDIVPD | PLL_REFDIV |
+	       PLL_FBDIV);
+	b |= FIELD_PREP(PLL_REFDIV, cfg.refdiv) | FIELD_PREP(PLL_FBDIV, cfg.fbdiv);
+	if (!cfg.frac)
+		b |= PLL_DSMPD;
+	writel(b | PLL_PD, pll->reg + 4);
+	udelay(1);
+	writel(b, pll->reg + 4);
+
+	spin_unlock_irqrestore(&pll->slock, flags);
+
+	ret = readl_poll_timeout(pll->status, status, status & pll->lock, 10,
+				 PLL_LOCK_TIMEOUT_US);
+	if (ret)
+		pr_err("hi3536dv100-crg: the VPLL0 did not lock after setting %lu Hz\n",
+		       rate);
+
+	return ret;
+}
+
+static const struct clk_ops hi3536dv100_vpll0_ops = {
+	.recalc_rate = hi3536dv100_pll_recalc_rate,
+	.determine_rate = hi3536dv100_vpll0_determine_rate,
+	.set_rate = hi3536dv100_vpll0_set_rate,
 };
 
 /*
@@ -240,7 +416,8 @@ static int __init hi3536dv100_register_plls(struct hisi_clock_data *clk_data)
 	for (i = 0; i < ARRAY_SIZE(hi3536dv100_plls); i++) {
 		struct clk_init_data init = {
 			.name = hi3536dv100_plls[i].name,
-			.ops = &hi3536dv100_pll_ops,
+			.ops = hi3536dv100_plls[i].id == HI3536DV100_VPLL0_CLK ?
+			       &hi3536dv100_vpll0_ops : &hi3536dv100_pll_ops,
 			.parent_names = parent_names,
 			.num_parents = 1,
 		};
@@ -254,6 +431,9 @@ static int __init hi3536dv100_register_plls(struct hisi_clock_data *clk_data)
 		}
 
 		pll->reg = clk_data->base + hi3536dv100_plls[i].offset;
+		pll->status = clk_data->base + PERI_CRG52;
+		pll->lock = hi3536dv100_plls[i].lock;
+		spin_lock_init(&pll->slock);
 		pll->hw.init = &init;
 		clk = clk_register(NULL, &pll->hw);
 		if (IS_ERR(clk)) {
@@ -432,6 +612,7 @@ static void __init hi3536dv100_check_plls(struct device_node *np,
 #define SSC_BYPASS_CLK_SEL		BIT(19)	/* PERI_CRG35 */
 #define SATA_PHASE_SEL			GENMASK(5, 4)	/* PERI_CRG45 */
 #define VGS_RESERVED			GENMASK(3, 2)	/* PERI_CRG38, reserved, reset value 0 */
+#define VO_HD0_DIV2			BIT(8)		/* PERI_CRG34 vo_hd0_clk_div */
 
 static void __init hi3536dv100_check_selects(struct device_node *np,
 					     struct hisi_clock_data *clk_data)
@@ -520,6 +701,38 @@ static void __init hi3536dv100_clear_vgs_reserved(struct device_node *np,
 	if (readl(reg) & VGS_RESERVED)
 		pr_err("%pOF: the reserved bits 3:2 of PERI_CRG38 still read %lu after clearing them\n",
 		       np, FIELD_GET(VGS_RESERVED, readl(reg)));
+}
+
+/*
+ * PERI_CRG34 vo_hd0_clk_div [8] divides the VO HD0 clock by 1 or 2 and the
+ * divider table only has the ratio 1: a divide by 2 left by an earlier boot
+ * stage would be reported as a divide by 1, and a rate request that matches
+ * the reported rate writes nothing. The field is cleared before the divider is
+ * registered, so the register agrees with the table, and the register is read
+ * back to see that the bit took.
+ */
+static void __init hi3536dv100_clear_vo_hd0_div(struct device_node *np,
+						struct hisi_clock_data *clk_data)
+{
+	void __iomem *reg = clk_data->base + PERI_CRG34;
+	spinlock_t *lock = hisi_clk_get_lock();
+	unsigned long flags;
+	u32 val;
+
+	spin_lock_irqsave(lock, flags);
+	val = readl(reg);
+	if (val & VO_HD0_DIV2)
+		writel(val & ~VO_HD0_DIV2, reg);
+	spin_unlock_irqrestore(lock, flags);
+
+	if (!(val & VO_HD0_DIV2))
+		return;
+
+	pr_warn("%pOF: the boot loader left the VO HD0 clock divider (PERI_CRG34 bit 8) at divide by 2: cleared\n",
+		np);
+	if (readl(reg) & VO_HD0_DIV2)
+		pr_err("%pOF: the VO HD0 clock divider (PERI_CRG34 bit 8) still reads divide by 2 after clearing it\n",
+		       np);
 }
 
 /*
@@ -670,6 +883,29 @@ static const struct hisi_mux_clock hi3536dv100_mux_clks[] = {
 };
 
 /*
+ * The VDP pixel clock path: PERI_CRG34 vo_hd0_hdmi_clk_div [16:12] divides
+ * the VPLL0 POSTDIV output by N + 1 (CLK_VPLL0_DIV, 148.5 MHz at the reset
+ * setting of 594 MHz and a divider of 4), and vo_hd0_clk_div [8] divides that
+ * by 1 or 2 for the VO HD0 clock. Both pass a rate request on, so that a
+ * consumer of the VO HD0 gate sets the pixel clock with one clk_set_rate().
+ * The second divider only has the ratio 1 in the table: the HDMI pixel clock
+ * gate takes the output of the first divider, so the VO HD0 clock must run at
+ * that rate (the vendor code never selects 1/2), and the table makes a rate
+ * set write the field to 0 instead of leaving what the boot loader chose.
+ */
+static struct clk_div_table hi3536dv100_vo_hd0_div_table[] = {
+	{ 0, 1 },
+	{ /* sentinel */ }
+};
+
+static const struct hisi_divider_clock hi3536dv100_divider_clks[] = {
+	{ HI3536DV100_VPLL0_DIV_CLK, "vpll0_div", "vpll0", CLK_SET_RATE_PARENT,
+		PERI_CRG34, 12, 5, 0, NULL, NULL, },
+	{ HI3536DV100_VOU_HD0_DIV_CLK, "vo_hd0_div", "vpll0_div", CLK_SET_RATE_PARENT,
+		PERI_CRG34, 8, 1, 0, hi3536dv100_vo_hd0_div_table, NULL, },
+};
+
+/*
  * Clock gates (set = enabled). Blocks whose input rate the data sheet does not
  * state have no parent and report 0 Hz. The soft reset bits of the same
  * registers belong to the reset controller. The gates behind a module clock
@@ -734,7 +970,8 @@ static const struct hisi_gate_clock hi3536dv100_gate_clks[] = {
 	{ HI3536DV100_CODEC_CLK, "clk_codec", NULL, 0, PERI_CRG43, 11, 0, },
 	/* PERI_CRG34 vou_cken [5], vou_hd0_cken [4], vou_hcken [3], hd_dac_cken [2] */
 	{ HI3536DV100_VOU_CLK, "clk_vou", "vdp_mux", 0, PERI_CRG34, 5, 0, },
-	{ HI3536DV100_VOU_HD0_CLK, "clk_vou_hd0", NULL, 0, PERI_CRG34, 4, 0, },
+	{ HI3536DV100_VOU_HD0_CLK, "clk_vou_hd0", "vo_hd0_div", CLK_SET_RATE_PARENT,
+		PERI_CRG34, 4, 0, },
 	{ HI3536DV100_VOU_BUS_CLK, "clk_vou_bus", NULL, 0, PERI_CRG34, 3, 0, },
 	{ HI3536DV100_HD_DAC_CLK, "clk_hd_dac", NULL, 0, PERI_CRG34, 2, 0, },
 	/* PERI_CRG35 pxl_cken [16], ssc_in_cken [0], ssc_bypass_cken [1], osc_24m_cken [2] */
@@ -778,6 +1015,7 @@ enum hi3536dv100_crg_stage {
 	HI3536DV100_STAGE_SYSBUS,
 	HI3536DV100_STAGE_CORE_MUX,
 	HI3536DV100_STAGE_MUX,
+	HI3536DV100_STAGE_DIVIDER,
 };
 
 /*
@@ -791,6 +1029,10 @@ static void __init hi3536dv100_crg_unwind(struct device_node *np,
 	of_clk_del_provider(np);
 
 	switch (stage) {
+	case HI3536DV100_STAGE_DIVIDER:
+		hisi_clk_unregister_divider(hi3536dv100_divider_clks,
+					    ARRAY_SIZE(hi3536dv100_divider_clks), clk_data);
+		fallthrough;
 	case HI3536DV100_STAGE_MUX:
 		hisi_clk_unregister_mux(hi3536dv100_mux_clks,
 					ARRAY_SIZE(hi3536dv100_mux_clks), clk_data);
@@ -856,6 +1098,11 @@ static void __init hi3536dv100_crg_clk_init(struct device_node *np)
 				  ARRAY_SIZE(hi3536dv100_mux_clks), clk_data))
 		goto err;
 	stage = HI3536DV100_STAGE_MUX;
+	hi3536dv100_clear_vo_hd0_div(np, clk_data);
+	if (hisi_clk_register_divider(hi3536dv100_divider_clks,
+				      ARRAY_SIZE(hi3536dv100_divider_clks), clk_data))
+		goto err;
+	stage = HI3536DV100_STAGE_DIVIDER;
 	if (hisi_clk_register_gate(hi3536dv100_gate_clks,
 				   ARRAY_SIZE(hi3536dv100_gate_clks), clk_data))
 		goto err;
