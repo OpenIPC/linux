@@ -11555,6 +11555,13 @@ S:	Maintained
 F:	Documentation/devicetree/bindings/phy/hisilicon,hi3536dv100-usb2-phy.yaml
 F:	drivers/phy/hisilicon/phy-hi3536d-usb2.c
 
+HISILICON HI3536D VOU DRM DRIVER
+M:	Dylan Corrales <deathcamel58@gmail.com>
+L:	dri-devel@lists.freedesktop.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/display/hisilicon,hi3536dv100-vou.yaml
+F:	drivers/gpu/drm/hisilicon/hi3536d-vou/
+
 HISILICON HIGH PERFORMANCE RSA ENGINE DRIVER (HPRE)
 M:	Zhiqi Song <songzhiqi1@huawei.com>
 M:	Longfang Liu <liulongfang@huawei.com>
