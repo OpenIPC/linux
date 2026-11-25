@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/hisilicon,hi3536dv100-vou.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: HiSilicon Hi3536D V100 video output unit (VOU, VDP)
+
+maintainers:
+  - Dylan Corrales <deathcamel58@gmail.com>
+
+description: |
+  The video output unit of the Hi3536D V100 reads graphics and video layers
+  from memory, blends them in one mixer and sends the result through a single
+  display channel (DHD1) to the VGA DAC or to the HDMI transmitter. The
+  driver uses the graphics layer G4 as the primary plane, the cursor layer G2
+  as the cursor plane and the VGA output; the video layers, the write back and
+  the HDMI transmitter (a separate block at 0x13000000 with its PHY at
+  0x13030000) are not used.
+
+  The pixel clock comes from the VPLL0 of the clock and reset generator
+  through two dividers; the driver sets the rate of the HD0 clock gate, which
+  programs the dividers and the VPLL0, so a board does not have to rely on
+  what the boot loader left.
+
+  The VGA_HS and VGA_VS pins are shared with GPIO2_4 and GPIO2_5 and reset to
+  the GPIO function; a board selects the VGA function with a pin control
+  state, it is not left to the boot loader.
+
+  The block reads 32-bit physical addresses and has no IOMMU, so the frame
+  buffers have to come from memory below 4 GiB (the DDR window of the SoC).
+
+properties:
+  compatible:
+    const: hisilicon,hi3536dv100-vou
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+    description:
+      Vertical timing, under run and bus error of the display channel (VDP0,
+      interrupt bit 66, SPI 34). The block has a second line, VDP1 (SPI 35),
+      that the vendor code does not use.
+
+  clocks:
+    items:
+      - description: Bus clock (vou_hcken)
+      - description: Operating clock (vou_cken)
+      - description:
+          HD0 clock gate (vou_hd0_cken). Its rate is the pixel clock; the
+          driver sets it, and the clock driver passes the request on to the
+          VPLL0.
+      - description: HD DAC clock gate (hd_dac_cken)
+
+  clock-names:
+    items:
+      - const: bus
+      - const: core
+      - const: hd0
+      - const: dac
+
+  resets:
+    maxItems: 1
+    description: Soft reset of the block (vo_srst_req in the CRG)
+
+  hisilicon,vga-dac-gain:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    minimum: 0
+    maximum: 63
+    default: 10
+    description:
+      Output amplitude code of the three VGA DACs (the DACGC field of
+      VO_DAC_R_CTRL, VO_DAC_G_CTRL and VO_DAC_B_CTRL). The full scale output
+      voltage ranges from 0.52 V to 1.37 V in 64 steps. The default is the
+      value the vendor boot loader code uses on the demo board; a board whose
+      output level is off with its connector circuit can change it.
+
+  pinctrl-0:
+    description: The VGA_HS and VGA_VS pins in their VGA function
+
+  pinctrl-names:
+    items:
+      - const: default
+
+  ports:
+    $ref: /schemas/graph.yaml#/properties/ports
+
+    properties:
+      port@0:
+        $ref: /schemas/graph.yaml#/properties/port
+        description: VGA output, to a vga-connector
+
+    required:
+      - port@0
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - ports
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/hi3536dv100-clock.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+
+    display-controller@13020000 {
+        compatible = "hisilicon,hi3536dv100-vou";
+        reg = <0x13020000 0x10000>;
+        interrupts = <GIC_SPI 34 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&crg HI3536DV100_VOU_BUS_CLK>,
+                 <&crg HI3536DV100_VOU_CLK>,
+                 <&crg HI3536DV100_VOU_HD0_CLK>,
+                 <&crg HI3536DV100_HD_DAC_CLK>;
+        clock-names = "bus", "core", "hd0", "dac";
+        resets = <&crg 0x88 0>;
+        hisilicon,vga-dac-gain = <10>;
+        pinctrl-0 = <&vga_pins>;
+        pinctrl-names = "default";
+
+        ports {
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            port@0 {
+                reg = <0>;
+
+                vou_vga: endpoint {
+                    remote-endpoint = <&vga_in>;
+                };
+            };
+        };
+    };
