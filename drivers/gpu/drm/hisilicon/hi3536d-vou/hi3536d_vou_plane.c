@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * HiSilicon Hi3536D V100 video output unit: the graphics layer G4 as the
+ * primary plane.
+ */
+
+#include <linux/bitfield.h>
+
+#include <drm/drm_atomic.h>
+#include <drm/drm_atomic_helper.h>
+#include <drm/drm_blend.h>
+#include <drm/drm_fb_dma_helper.h>
+#include <drm/drm_fourcc.h>
+#include <drm/drm_framebuffer.h>
+#include <drm/drm_gem_atomic_helper.h>
+#include <drm/drm_plane.h>
+#include <drm/drm_print.h>
+
+#include "hi3536d_vou.h"
+#include "hi3536d_vou_regs.h"
+
+/*
+ * The formats of the graphics layers. The layer reads the pixel word as
+ * 0xAARRGGBB (little endian in memory, the DRM naming), and the pixel alpha is
+ * switched off for the X variants, so one format code serves both.
+ */
+struct hi3536d_vou_gfx_format {
+	u32 fourcc;
+	u8 ifmt;
+};
+
+/*
+ * The data sheet documents two format codes only (0x68 ARGB8888 and 0x49
+ * ARGB1555; the others are reserved).
+ */
+static const struct hi3536d_vou_gfx_format hi3536d_vou_gfx_formats[] = {
+	{ DRM_FORMAT_XRGB8888, VOU_GFX_IFMT_ARGB8888 },
+	{ DRM_FORMAT_ARGB8888, VOU_GFX_IFMT_ARGB8888 },
+};
+
+static const struct hi3536d_vou_gfx_format *hi3536d_vou_gfx_format(u32 fourcc)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(hi3536d_vou_gfx_formats); i++)
+		if (hi3536d_vou_gfx_formats[i].fourcc == fourcc)
+			return &hi3536d_vou_gfx_formats[i];
+
+	return NULL;
+}
+
+#define to_vou_plane(p)	container_of(p, struct hi3536d_vou_plane, base)
+
+/*
+ * The layer registers are double buffered: a write of the update bit imports
+ * them at the next frame (a few lines before the active picture, see
+ * VOU_VTTHD_PIPE_LINES), also for a plain page flip.
+ */
+static void hi3536d_vou_gfx_regup(struct hi3536d_vou *vou, u32 base)
+{
+	vou_write(vou, base + VOU_GFX_UPD, VOU_GFX_UPD_REGUP);
+}
+
+static void hi3536d_vou_gfx_off(struct hi3536d_vou *vou, u32 base)
+{
+	vou_update(vou, base + VOU_GFX_CTRL, VOU_GFX_CTRL_SURFACE_EN, 0);
+	hi3536d_vou_gfx_regup(vou, base);
+}
+
+/*
+ * The layer in a defined idle state, written after every reset of the block
+ * (the registers are at their data sheet defaults then): off, no
+ * decompression, update by frame, the data extension of the 5 and 6 bit
+ * components that replicates the upper bits, no color key, and the color space
+ * conversion on: the mixer works in YCbCr 709 full range and the layer
+ * converts its RGB with its built-in matrix. No update is requested here: a
+ * pending request would import the registers at the first frame of the
+ * channel, in the middle of the first plane update (the first update's request
+ * imports the whole register set).
+ */
+static void hi3536d_vou_gfx_hw_init(struct hi3536d_vou *vou, u32 base)
+{
+	vou_update(vou, base + VOU_GFX_CTRL,
+		   VOU_GFX_CTRL_SURFACE_EN | VOU_GFX_CTRL_UPD_MODE |
+		   VOU_GFX_CTRL_READ_MODE | VOU_GFX_CTRL_DCMP_EN |
+		   VOU_GFX_CTRL_BITEXT | VOU_GFX_CTRL_IFMT,
+		   FIELD_PREP(VOU_GFX_CTRL_BITEXT, VOU_GFX_BITEXT_REPLICATE) |
+		   FIELD_PREP(VOU_GFX_CTRL_IFMT, VOU_GFX_IFMT_ARGB8888));
+	vou_write(vou, base + VOU_GFX_SFPOS, 0);
+	vou_write(vou, base + VOU_GFX_CSC + VOU_CSC_IDC, VOU_CSC_IDC_EN |
+		  FIELD_PREP(VOU_GFX_CSC_IDC_MODE, VOU_GFX_CSC_MODE_RGB_2_YUV_709_FULL));
+}
+
+void hi3536d_vou_planes_hw_init(struct hi3536d_vou *vou)
+{
+	hi3536d_vou_gfx_hw_init(vou, VOU_G4_BASE);
+}
+
+void hi3536d_vou_planes_hw_disable(struct hi3536d_vou *vou)
+{
+	hi3536d_vou_gfx_off(vou, VOU_G4_BASE);
+}
+
+/*
+ * The source x offset is added to the layer address, which is 16 byte
+ * aligned and the stride is counted in 16 byte units: only the offsets that
+ * keep the address aligned can be shown (the source position register did not
+ * move the picture on silicon).
+ */
+static int hi3536d_vou_gfx_atomic_check(struct drm_plane *plane,
+					struct drm_atomic_state *state)
+{
+	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
+	struct drm_crtc_state *crtc_state;
+	unsigned int align_px, x;
+	int ret;
+
+	if (!new_state->crtc)
+		return 0;
+
+	crtc_state = drm_atomic_get_new_crtc_state(state, new_state->crtc);
+	if (WARN_ON(!crtc_state))
+		return -EINVAL;
+
+	ret = drm_atomic_helper_check_plane_state(new_state, crtc_state,
+						  DRM_PLANE_NO_SCALING,
+						  DRM_PLANE_NO_SCALING,
+						  false, true);
+	if (ret)
+		return ret;
+	if (!new_state->visible)
+		return 0;
+
+	/* a source x offset of a whole number of 16 byte words */
+	align_px = VOU_ADDR_ALIGN / new_state->fb->format->cpp[0];
+	x = new_state->src.x1 >> 16;
+	if (x % align_px)
+		return -EINVAL;
+	/* the layer width is even (the height is free in progressive mode) */
+	if (drm_rect_width(&new_state->dst) & 1)
+		return -EINVAL;
+
+	return 0;
+}
+
+/*
+ * Program a graphics layer from a plane state. The HD domain is only powered
+ * while the CRTC is on; the driver commits with
+ * drm_atomic_helper_commit_tail_rpm(), which updates the planes after the CRTC
+ * enable, so the domain is up by now.
+ */
+static void hi3536d_vou_gfx_program(struct hi3536d_vou *vou, u32 base,
+				    struct drm_plane_state *new_state)
+{
+	struct drm_framebuffer *fb = new_state->fb;
+	const struct hi3536d_vou_gfx_format *fmt;
+	u32 w = drm_rect_width(&new_state->dst);
+	u32 h = drm_rect_height(&new_state->dst);
+	u32 cbm = VOU_GFX_CBMPARA_PALPHA_RANGE |
+		  FIELD_PREP(VOU_GFX_CBMPARA_GALPHA, VOU_GFX_GALPHA_OPAQUE);
+
+	fmt = hi3536d_vou_gfx_format(fb->format->format);
+	if (!fmt)
+		return;
+
+	/* pixel alpha for the formats that have it, unless the blend mode says none */
+	if (fb->format->has_alpha && new_state->pixel_blend_mode != DRM_MODE_BLEND_PIXEL_NONE) {
+		cbm |= VOU_GFX_CBMPARA_PALPHA_EN;
+		if (new_state->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI)
+			cbm |= VOU_GFX_CBMPARA_PREMULT_EN;
+	}
+
+	/* the layer reads 32 bit addresses (the DMA mask of the device) */
+	vou_write(vou, base + VOU_GFX_ADDR,
+		  lower_32_bits(drm_fb_dma_get_gem_addr(fb, new_state, 0)));
+	/* the stride counts 16 byte units (vendor code: pitch >> 4) */
+	vou_write(vou, base + VOU_GFX_STRIDE, fb->pitches[0] >> 4);
+	vou_write(vou, base + VOU_GFX_IRESO, FIELD_PREP(VOU_GFX_RES_Y, h - 1) |
+		  FIELD_PREP(VOU_GFX_RES_X, w - 1));
+	vou_write(vou, base + VOU_GFX_DFPOS, FIELD_PREP(VOU_GFX_RES_Y, new_state->dst.y1) |
+		  FIELD_PREP(VOU_GFX_RES_X, new_state->dst.x1));
+	vou_write(vou, base + VOU_GFX_DLPOS, FIELD_PREP(VOU_GFX_RES_Y, new_state->dst.y2 - 1) |
+		  FIELD_PREP(VOU_GFX_RES_X, new_state->dst.x2 - 1));
+	vou_write(vou, base + VOU_GFX_CBMPARA, cbm);
+	vou_update(vou, base + VOU_GFX_CTRL,
+		   VOU_GFX_CTRL_SURFACE_EN | VOU_GFX_CTRL_IFMT,
+		   VOU_GFX_CTRL_SURFACE_EN | FIELD_PREP(VOU_GFX_CTRL_IFMT, fmt->ifmt));
+	hi3536d_vou_gfx_regup(vou, base);
+}
+
+static void hi3536d_vou_gfx_atomic_update(struct drm_plane *plane,
+					  struct drm_atomic_state *state)
+{
+	struct hi3536d_vou *vou = to_vou(plane->dev);
+	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
+	struct hi3536d_vou_plane *p = to_vou_plane(plane);
+
+	if (!vou->hd_on)
+		return;
+
+	if (!new_state->visible) {
+		hi3536d_vou_gfx_off(vou, p->reg);
+		return;
+	}
+
+	hi3536d_vou_gfx_program(vou, p->reg, new_state);
+}
+
+static void hi3536d_vou_gfx_atomic_disable(struct drm_plane *plane,
+					   struct drm_atomic_state *state)
+{
+	struct hi3536d_vou *vou = to_vou(plane->dev);
+
+	if (vou->hd_on)
+		hi3536d_vou_gfx_off(vou, to_vou_plane(plane)->reg);
+}
+
+static const struct drm_plane_helper_funcs hi3536d_vou_gfx_helper_funcs = {
+	.prepare_fb = drm_gem_plane_helper_prepare_fb,
+	.atomic_check = hi3536d_vou_gfx_atomic_check,
+	.atomic_update = hi3536d_vou_gfx_atomic_update,
+	.atomic_disable = hi3536d_vou_gfx_atomic_disable,
+};
+
+static const struct drm_plane_funcs hi3536d_vou_gfx_funcs = {
+	.update_plane = drm_atomic_helper_update_plane,
+	.disable_plane = drm_atomic_helper_disable_plane,
+	.destroy = drm_plane_cleanup,
+	.reset = drm_atomic_helper_plane_reset,
+	.atomic_duplicate_state = drm_atomic_helper_plane_duplicate_state,
+	.atomic_destroy_state = drm_atomic_helper_plane_destroy_state,
+};
+
+int hi3536d_vou_planes_init(struct hi3536d_vou *vou)
+{
+	u32 formats[ARRAY_SIZE(hi3536d_vou_gfx_formats)];
+	struct drm_plane *plane = &vou->g4.base;
+	int ret, i;
+
+	vou->g4.reg = VOU_G4_BASE;
+	for (i = 0; i < ARRAY_SIZE(hi3536d_vou_gfx_formats); i++)
+		formats[i] = hi3536d_vou_gfx_formats[i].fourcc;
+	ret = drm_universal_plane_init(&vou->drm, plane, 0, &hi3536d_vou_gfx_funcs,
+				       formats, ARRAY_SIZE(formats), NULL,
+				       DRM_PLANE_TYPE_PRIMARY, "graphics");
+	if (ret)
+		return ret;
+
+	drm_plane_helper_add(plane, &hi3536d_vou_gfx_helper_funcs);
+
+	return drm_plane_create_blend_mode_property(plane,
+						    BIT(DRM_MODE_BLEND_PIXEL_NONE) |
+						    BIT(DRM_MODE_BLEND_PREMULTI) |
+						    BIT(DRM_MODE_BLEND_COVERAGE));
+}
