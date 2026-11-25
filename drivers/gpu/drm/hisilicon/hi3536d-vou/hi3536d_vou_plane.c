@@ -22,7 +22,9 @@
 /*
  * The formats of the graphics layers. The layer reads the pixel word as
  * 0xAARRGGBB (little endian in memory, the DRM naming), and the pixel alpha is
- * switched off for the X variants, so one format code serves both.
+ * switched off for the X variants, so one format code serves both. The
+ * ARGB1555 alpha bit selects one of two alpha values (see
+ * hi3536d_vou_gfx_hw_init()).
  */
 struct hi3536d_vou_gfx_format {
 	u32 fourcc;
@@ -30,12 +32,16 @@ struct hi3536d_vou_gfx_format {
 };
 
 /*
- * The data sheet documents two format codes only (0x68 ARGB8888 and 0x49
- * ARGB1555; the others are reserved).
+ * The data sheet documents these two format codes only (0x49 ARGB1555, 0x68
+ * ARGB8888; the others are reserved). The vendor code has more codes for the
+ * whole chip family (RGB565 0x42, ARGB4444 0x48, RGB888 0x50): on this chip
+ * they gave a wrong picture (tested), so they are not offered.
  */
 static const struct hi3536d_vou_gfx_format hi3536d_vou_gfx_formats[] = {
 	{ DRM_FORMAT_XRGB8888, VOU_GFX_IFMT_ARGB8888 },
 	{ DRM_FORMAT_ARGB8888, VOU_GFX_IFMT_ARGB8888 },
+	{ DRM_FORMAT_XRGB1555, VOU_GFX_IFMT_ARGB1555 },
+	{ DRM_FORMAT_ARGB1555, VOU_GFX_IFMT_ARGB1555 },
 };
 
 static const struct hi3536d_vou_gfx_format *hi3536d_vou_gfx_format(u32 fourcc)
@@ -71,7 +77,8 @@ static void hi3536d_vou_gfx_off(struct hi3536d_vou *vou, u32 base)
  * The layer in a defined idle state, written after every reset of the block
  * (the registers are at their data sheet defaults then): off, no
  * decompression, update by frame, the data extension of the 5 and 6 bit
- * components that replicates the upper bits, no color key, and the color space
+ * components that replicates the upper bits, no color key, the alpha values of
+ * the ARGB1555 alpha bit (0 transparent, 1 opaque), and the color space
  * conversion on: the mixer works in YCbCr 709 full range and the layer
  * converts its RGB with its built-in matrix. No update is requested here: a
  * pending request would import the registers at the first frame of the
@@ -87,6 +94,10 @@ static void hi3536d_vou_gfx_hw_init(struct hi3536d_vou *vou, u32 base)
 		   FIELD_PREP(VOU_GFX_CTRL_BITEXT, VOU_GFX_BITEXT_REPLICATE) |
 		   FIELD_PREP(VOU_GFX_CTRL_IFMT, VOU_GFX_IFMT_ARGB8888));
 	vou_write(vou, base + VOU_GFX_SFPOS, 0);
+	vou_write(vou, base + VOU_GFX_CKEYMAX,
+		  FIELD_PREP(VOU_GFX_CKEY_VA, VOU_GFX_ALPHA_TRANSPARENT));
+	vou_write(vou, base + VOU_GFX_CKEYMIN,
+		  FIELD_PREP(VOU_GFX_CKEY_VA, VOU_GFX_ALPHA_OPAQUE));
 	vou_write(vou, base + VOU_GFX_CSC + VOU_CSC_IDC, VOU_CSC_IDC_EN |
 		  FIELD_PREP(VOU_GFX_CSC_IDC_MODE, VOU_GFX_CSC_MODE_RGB_2_YUV_709_FULL));
 }
@@ -157,7 +168,7 @@ static void hi3536d_vou_gfx_program(struct hi3536d_vou *vou, u32 base,
 	u32 w = drm_rect_width(&new_state->dst);
 	u32 h = drm_rect_height(&new_state->dst);
 	u32 cbm = VOU_GFX_CBMPARA_PALPHA_RANGE |
-		  FIELD_PREP(VOU_GFX_CBMPARA_GALPHA, VOU_GFX_GALPHA_OPAQUE);
+		  FIELD_PREP(VOU_GFX_CBMPARA_GALPHA, new_state->alpha >> 8);
 
 	fmt = hi3536d_vou_gfx_format(fb->format->format);
 	if (!fmt)
@@ -247,6 +258,10 @@ int hi3536d_vou_planes_init(struct hi3536d_vou *vou)
 		return ret;
 
 	drm_plane_helper_add(plane, &hi3536d_vou_gfx_helper_funcs);
+
+	ret = drm_plane_create_alpha_property(plane);
+	if (ret)
+		return ret;
 
 	return drm_plane_create_blend_mode_property(plane,
 						    BIT(DRM_MODE_BLEND_PIXEL_NONE) |

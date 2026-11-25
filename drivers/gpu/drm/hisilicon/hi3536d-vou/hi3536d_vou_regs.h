@@ -91,6 +91,7 @@
 #define VOU_GFX_CTRL_DCMP_EN		BIT(25)
 #define VOU_GFX_CTRL_BITEXT		GENMASK(9, 8)
 #define VOU_GFX_CTRL_IFMT		GENMASK(7, 0)
+#define VOU_GFX_IFMT_ARGB1555		0x49
 #define VOU_GFX_IFMT_ARGB8888		0x68
 /* data extension of the components below 8 bits: replicate the upper bits */
 #define VOU_GFX_BITEXT_REPLICATE	3
@@ -109,7 +110,16 @@
 #define VOU_GFX_CBMPARA_PALPHA_EN	BIT(12)
 #define VOU_GFX_CBMPARA_PALPHA_RANGE	BIT(8)
 #define VOU_GFX_CBMPARA_GALPHA		GENMASK(7, 0)
-#define VOU_GFX_GALPHA_OPAQUE		0xff
+
+/*
+ * The alpha values of the ARGB1555 alpha bit: bit 0 selects VA0 (in CKEYMAX),
+ * bit 1 selects VA1 (in CKEYMIN); both reset to 0 (fully transparent).
+ */
+#define VOU_GFX_CKEYMAX			0x0034
+#define VOU_GFX_CKEYMIN			0x0038
+#define VOU_GFX_CKEY_VA			GENMASK(31, 24)
+#define VOU_GFX_ALPHA_TRANSPARENT	0x00
+#define VOU_GFX_ALPHA_OPAQUE		0xff
 
 #define VOU_GFX_DFPOS			0x0080
 #define VOU_GFX_DLPOS			0x0084
