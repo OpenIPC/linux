@@ -22,6 +22,26 @@
 	chosen {
 		stdout-path = "serial0:115200n8";
 	};
+
+	vga-connector {
+		compatible = "vga-connector";
+
+		port {
+			vga_in: endpoint {
+				remote-endpoint = <&vou_vga>;
+			};
+		};
+	};
+};
+
+&vou {
+	status = "okay";
+};
+
+&vou_vga_port {
+	vou_vga: endpoint {
+		remote-endpoint = <&vga_in>;
+	};
 };
 
 &uart0 {
