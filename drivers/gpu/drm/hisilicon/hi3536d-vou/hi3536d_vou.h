@@ -133,5 +133,7 @@ void hi3536d_vou_planes_hw_disable(struct hi3536d_vou *vou);
 
 /* hi3536d_vou_vga.c */
 int hi3536d_vou_vga_init(struct hi3536d_vou *vou);
+int hi3536d_vou_vga_csc_check(const struct drm_crtc_state *state);
+void hi3536d_vou_vga_csc_update(struct hi3536d_vou *vou, const struct drm_crtc_state *state);
 
 #endif /* HI3536D_VOU_H */
