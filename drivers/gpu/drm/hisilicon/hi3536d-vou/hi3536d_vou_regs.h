@@ -49,6 +49,15 @@
 /* outstanding requests per ID, 1 to 15 (data sheet); the vendor code uses 8 */
 #define VOU_AXI_OSTD			8
 
+/*
+ * GDC_CORRESP (9.1.6): the channel the cursor layer G2 belongs to (the field
+ * is 1 after reset, which is a channel this chip does not have; the vendor
+ * code writes 2 for the HD channel DHD1). G4 is fixed to DHD1.
+ */
+#define VOU_GDC_CORRESP			0x030c
+#define VOU_GDC_CORRESP_G2		GENMASK(11, 8)
+#define VOU_GDC_CORRESP_DHD1		2
+
 /* VO_MUX (9.1.6): data source of the interfaces, 1 is DHD1 */
 #define VOU_VO_MUX			0x0100
 #define VOU_VO_MUX_HDMI_SEL		GENMASK(15, 12)
@@ -79,10 +88,14 @@
 #define VOU_VO_DAC_GC_MAX		63
 
 /*
- * Graphics layer G4 at 0x8000 (data sheet 9.1.6). The register names below
- * are offsets in the layer block.
+ * Graphics layers: G4 at 0x8000 (data sheet 9.1.6) and the cursor layer G2 at
+ * 0x7000. G2 has no register table in the data sheet; its block has the size
+ * and the register layout of G4 (vendor code: the same HAL functions, the same
+ * 0x800 layer stride, checked on silicon). The register names below are
+ * offsets in the layer block.
  */
 #define VOU_G4_BASE			0x8000
+#define VOU_G2_BASE			0x7000
 
 #define VOU_GFX_CTRL			0x0000
 #define VOU_GFX_CTRL_SURFACE_EN		BIT(31)
@@ -171,12 +184,14 @@
 /* black: Y 0, Cb and Cr at the middle of the 10 bit range */
 #define VOU_CBM_BKG_CHROMA_MID		512
 /*
- * CBM_MIX2: the layers are blended in priority slots (4 bits each), the layer
- * in each slot over the lower ones; 0 is no layer.
+ * CBM_MIX2: five priority slots (4 bits each), the layer in each slot is
+ * blended over the lower slots, so the highest slot is on top; 0 is no layer.
  */
 #define VOU_CBM_MIX2			0xb428
-#define VOU_CBM_MIX2_PRIO0		GENMASK(3, 0)
+#define VOU_CBM_MIX2_SLOT_BITS		4
+#define VOU_CBM_MIX2_SLOTS		5
 #define VOU_CBM_LAYER_G4		0x4
+#define VOU_CBM_LAYER_G2		0xa
 
 /* display channel DHD1 (9.1.6) */
 #define VOU_DHD1_CTRL			0xc400
