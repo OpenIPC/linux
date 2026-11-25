@@ -256,11 +256,11 @@ static void hi3536d_vou_crtc_atomic_enable(struct drm_crtc *crtc,
 	vou_write(vou, VOU_VOMSKINTSTA, VOU_INT_ALL);
 	vou_update(vou, VOU_DHD1_CTRL, VOU_DHD1_CTRL_INTF_EN, 0);
 
-	/* mixer 2 (the DHD1 mixer): G4 only, black background */
+	/* mixer 2 (the DHD1 mixer): no layer yet, the flush sets the order; black background */
 	vou_write(vou, VOU_CBM_BKG2, FIELD_PREP(VOU_CBM_BKG2_Y, 0) |
 		  FIELD_PREP(VOU_CBM_BKG2_CB, VOU_CBM_BKG_CHROMA_MID) |
 		  FIELD_PREP(VOU_CBM_BKG2_CR, VOU_CBM_BKG_CHROMA_MID));
-	vou_write(vou, VOU_CBM_MIX2, FIELD_PREP(VOU_CBM_MIX2_PRIO0, VOU_CBM_LAYER_G4));
+	vou_write(vou, VOU_CBM_MIX2, 0);
 
 	hi3536d_vou_set_timing(vou, mode);
 
@@ -317,11 +317,40 @@ static void hi3536d_vou_crtc_atomic_disable(struct drm_crtc *crtc,
 	}
 }
 
+/*
+ * The mixer blends the layers in its five priority slots, the first one at the
+ * bottom: the layers that are shown go in the slot of their normalized zpos.
+ */
+static void hi3536d_vou_update_mixer(struct hi3536d_vou *vou, struct drm_crtc *crtc)
+{
+	struct drm_plane *plane;
+	u32 mix = 0;
+
+	drm_atomic_crtc_for_each_plane(plane, crtc) {
+		unsigned int slot = plane->state->normalized_zpos;
+		u32 code;
+
+		if (!plane->state->visible || slot >= VOU_CBM_MIX2_SLOTS)
+			continue;
+
+		if (plane == &vou->g2.base)
+			code = VOU_CBM_LAYER_G2;
+		else
+			code = VOU_CBM_LAYER_G4;
+		mix |= code << (VOU_CBM_MIX2_SLOT_BITS * slot);
+	}
+
+	vou_write(vou, VOU_CBM_MIX2, mix);
+}
+
 static void hi3536d_vou_crtc_atomic_flush(struct drm_crtc *crtc,
 					  struct drm_atomic_state *state)
 {
 	struct hi3536d_vou *vou = to_vou(crtc->dev);
 	struct drm_pending_vblank_event *event = crtc->state->event;
+
+	if (vou->hd_on && crtc->state->active)
+		hi3536d_vou_update_mixer(vou, crtc);
 
 	if (!event)
 		return;
@@ -361,7 +390,7 @@ int hi3536d_vou_crtc_init(struct hi3536d_vou *vou)
 {
 	int ret;
 
-	ret = drm_crtc_init_with_planes(&vou->drm, &vou->crtc, &vou->g4.base, NULL,
+	ret = drm_crtc_init_with_planes(&vou->drm, &vou->crtc, &vou->g4.base, &vou->g2.base,
 					&hi3536d_vou_crtc_funcs, NULL);
 	if (ret)
 		return ret;

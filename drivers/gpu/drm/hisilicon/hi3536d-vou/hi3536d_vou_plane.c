@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * HiSilicon Hi3536D V100 video output unit: the graphics layer G4 as the
- * primary plane.
+ * HiSilicon Hi3536D V100 video output unit: the graphics layers. G4 is the
+ * primary plane and G2 the cursor plane; both have the same register block
+ * (at 0x8000 and 0x7000), so one set of plane functions serves both.
  */
 
 #include <linux/bitfield.h>
@@ -42,6 +43,10 @@ static const struct hi3536d_vou_gfx_format hi3536d_vou_gfx_formats[] = {
 	{ DRM_FORMAT_ARGB8888, VOU_GFX_IFMT_ARGB8888 },
 	{ DRM_FORMAT_XRGB1555, VOU_GFX_IFMT_ARGB1555 },
 	{ DRM_FORMAT_ARGB1555, VOU_GFX_IFMT_ARGB1555 },
+};
+
+static const u32 hi3536d_vou_cursor_formats[] = {
+	DRM_FORMAT_ARGB8888,
 };
 
 static const struct hi3536d_vou_gfx_format *hi3536d_vou_gfx_format(u32 fourcc)
@@ -104,12 +109,17 @@ static void hi3536d_vou_gfx_hw_init(struct hi3536d_vou *vou, u32 base)
 
 void hi3536d_vou_planes_hw_init(struct hi3536d_vou *vou)
 {
+	/* the cursor layer is bound to no channel after reset */
+	vou_update(vou, VOU_GDC_CORRESP, VOU_GDC_CORRESP_G2,
+		   FIELD_PREP(VOU_GDC_CORRESP_G2, VOU_GDC_CORRESP_DHD1));
 	hi3536d_vou_gfx_hw_init(vou, VOU_G4_BASE);
+	hi3536d_vou_gfx_hw_init(vou, VOU_G2_BASE);
 }
 
 void hi3536d_vou_planes_hw_disable(struct hi3536d_vou *vou)
 {
 	hi3536d_vou_gfx_off(vou, VOU_G4_BASE);
+	hi3536d_vou_gfx_off(vou, VOU_G2_BASE);
 }
 
 /*
@@ -122,6 +132,7 @@ static int hi3536d_vou_gfx_atomic_check(struct drm_plane *plane,
 					struct drm_atomic_state *state)
 {
 	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
+	bool cursor = plane->type == DRM_PLANE_TYPE_CURSOR;
 	struct drm_crtc_state *crtc_state;
 	unsigned int align_px, x;
 	int ret;
@@ -136,20 +147,46 @@ static int hi3536d_vou_gfx_atomic_check(struct drm_plane *plane,
 	ret = drm_atomic_helper_check_plane_state(new_state, crtc_state,
 						  DRM_PLANE_NO_SCALING,
 						  DRM_PLANE_NO_SCALING,
-						  false, true);
+						  cursor, true);
 	if (ret)
 		return ret;
 	if (!new_state->visible)
 		return 0;
 
-	/* a source x offset of a whole number of 16 byte words */
+	/* a source x offset of whole 16 byte words; the cursor hides a few pixels more */
 	align_px = VOU_ADDR_ALIGN / new_state->fb->format->cpp[0];
 	x = new_state->src.x1 >> 16;
-	if (x % align_px)
-		return -EINVAL;
-	/* the layer width is even (the height is free in progressive mode) */
-	if (drm_rect_width(&new_state->dst) & 1)
-		return -EINVAL;
+	if (x % align_px) {
+		if (!cursor)
+			return -EINVAL;
+		x = round_up(x, align_px) - x;
+		new_state->src.x1 += x << 16;
+		new_state->dst.x1 += x;
+		/* a cursor clipped at the left edge can lose all of its visible width here */
+		if (drm_rect_width(&new_state->dst) <= 0) {
+			new_state->visible = false;
+			return 0;
+		}
+	}
+	/* the layer width is even, the height is free: a clipped cursor loses a pixel */
+	if (drm_rect_width(&new_state->dst) & 1) {
+		if (!cursor)
+			return -EINVAL;
+		new_state->dst.x2--;
+		new_state->src.x2 -= 1 << 16;
+		if (drm_rect_width(&new_state->dst) <= 0) {
+			new_state->visible = false;
+			return 0;
+		}
+	}
+	if (cursor) {
+		/* the layer takes 2x2 to 256x256: a clipped cursor of one line is hidden */
+		if (drm_rect_width(&new_state->dst) > VOU_CURSOR_MAX_SIZE ||
+		    drm_rect_height(&new_state->dst) > VOU_CURSOR_MAX_SIZE)
+			return -EINVAL;
+		if (drm_rect_height(&new_state->dst) < VOU_CURSOR_MIN_SIZE)
+			new_state->visible = false;
+	}
 
 	return 0;
 }
@@ -242,29 +279,54 @@ static const struct drm_plane_funcs hi3536d_vou_gfx_funcs = {
 	.atomic_destroy_state = drm_atomic_helper_plane_destroy_state,
 };
 
-int hi3536d_vou_planes_init(struct hi3536d_vou *vou)
+static int hi3536d_vou_gfx_init(struct hi3536d_vou *vou, struct hi3536d_vou_plane *p,
+				u32 reg, enum drm_plane_type type)
 {
 	u32 formats[ARRAY_SIZE(hi3536d_vou_gfx_formats)];
-	struct drm_plane *plane = &vou->g4.base;
-	int ret, i;
+	int ret, i, n = 0;
 
-	vou->g4.reg = VOU_G4_BASE;
-	for (i = 0; i < ARRAY_SIZE(hi3536d_vou_gfx_formats); i++)
-		formats[i] = hi3536d_vou_gfx_formats[i].fourcc;
-	ret = drm_universal_plane_init(&vou->drm, plane, 0, &hi3536d_vou_gfx_funcs,
-				       formats, ARRAY_SIZE(formats), NULL,
-				       DRM_PLANE_TYPE_PRIMARY, "graphics");
+	p->reg = reg;
+	if (type == DRM_PLANE_TYPE_CURSOR) {
+		ret = drm_universal_plane_init(&vou->drm, &p->base, 0, &hi3536d_vou_gfx_funcs,
+					       hi3536d_vou_cursor_formats,
+					       ARRAY_SIZE(hi3536d_vou_cursor_formats),
+					       NULL, type, "cursor");
+	} else {
+		for (i = 0; i < ARRAY_SIZE(hi3536d_vou_gfx_formats); i++)
+			formats[n++] = hi3536d_vou_gfx_formats[i].fourcc;
+		ret = drm_universal_plane_init(&vou->drm, &p->base, 0, &hi3536d_vou_gfx_funcs,
+					       formats, n, NULL, type, "graphics");
+	}
 	if (ret)
 		return ret;
 
-	drm_plane_helper_add(plane, &hi3536d_vou_gfx_helper_funcs);
+	drm_plane_helper_add(&p->base, &hi3536d_vou_gfx_helper_funcs);
 
-	ret = drm_plane_create_alpha_property(plane);
+	ret = drm_plane_create_alpha_property(&p->base);
+	if (ret)
+		return ret;
+	ret = drm_plane_create_blend_mode_property(&p->base,
+						   BIT(DRM_MODE_BLEND_PIXEL_NONE) |
+						   BIT(DRM_MODE_BLEND_PREMULTI) |
+						   BIT(DRM_MODE_BLEND_COVERAGE));
 	if (ret)
 		return ret;
 
-	return drm_plane_create_blend_mode_property(plane,
-						    BIT(DRM_MODE_BLEND_PIXEL_NONE) |
-						    BIT(DRM_MODE_BLEND_PREMULTI) |
-						    BIT(DRM_MODE_BLEND_COVERAGE));
+	/* the stacking is fixed: the cursor is above the graphics layer */
+	return drm_plane_create_zpos_immutable_property(&p->base,
+							type == DRM_PLANE_TYPE_CURSOR ? 1 : 0);
+}
+
+int hi3536d_vou_planes_init(struct hi3536d_vou *vou)
+{
+	int ret;
+
+	ret = hi3536d_vou_gfx_init(vou, &vou->g4, VOU_G4_BASE, DRM_PLANE_TYPE_PRIMARY);
+	if (ret)
+		return ret;
+	ret = hi3536d_vou_gfx_init(vou, &vou->g2, VOU_G2_BASE, DRM_PLANE_TYPE_CURSOR);
+	if (ret)
+		return ret;
+
+	return 0;
 }

@@ -444,6 +444,9 @@ static int hi3536d_vou_probe(struct platform_device *pdev)
 	drm->mode_config.max_height = VOU_MAX_HEIGHT;
 	drm->mode_config.funcs = &hi3536d_vou_mode_config_funcs;
 	drm->mode_config.helper_private = &hi3536d_vou_mode_config_helpers;
+	drm->mode_config.normalize_zpos = true;
+	drm->mode_config.cursor_width = VOU_CURSOR_SIZE;
+	drm->mode_config.cursor_height = VOU_CURSOR_SIZE;
 
 	ret = hi3536d_vou_planes_init(vou);
 	if (ret)

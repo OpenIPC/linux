@@ -26,6 +26,11 @@
  */
 #define VOU_PIXCLK_MAX_KHZ	162000
 
+/* the size of the cursor image the driver advertises (the layer takes 2x2 to 256x256) */
+#define VOU_CURSOR_SIZE		64
+#define VOU_CURSOR_MIN_SIZE	2
+#define VOU_CURSOR_MAX_SIZE	256
+
 /* the stride of a layer counts 16 byte units, so the stride and the address are 16 byte aligned */
 #define VOU_ADDR_ALIGN		16
 
@@ -57,6 +62,7 @@ struct hi3536d_vou_plane {
  * @rst: soft reset of the block
  * @dac_gain: DACGC of the three VGA DACs
  * @g4: graphics layer G4, the primary plane
+ * @g2: the cursor layer G2
  * @crtc: the display channel DHD1
  * @vga_encoder: the encoder of the VGA DACs
  * @has_vga: the VGA output is described in the DT
@@ -80,6 +86,7 @@ struct hi3536d_vou {
 	u32 dac_gain;
 
 	struct hi3536d_vou_plane g4;
+	struct hi3536d_vou_plane g2;
 	struct drm_crtc crtc;
 	struct drm_encoder vga_encoder;
 	bool has_vga;
