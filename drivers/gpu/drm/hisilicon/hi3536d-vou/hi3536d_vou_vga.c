@@ -18,6 +18,7 @@
 #include <drm/drm_atomic_state_helper.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_bridge_connector.h>
+#include <drm/drm_color_mgmt.h>
 #include <drm/drm_connector.h>
 #include <drm/drm_crtc.h>
 #include <drm/drm_edid.h>
@@ -45,7 +46,8 @@
  * BT.709, full range (vendor code: BT709_TO_RGB_PC, s5.10 coefficients of the
  * exact BT.709 matrix, neutral contrast, saturation and hue; the vendor
  * default raises the saturation). Row by row (R, G, B), the columns are Y, Cb
- * and Cr.
+ * and Cr. The color transformation matrix of the CRTC (RGB to RGB, applied
+ * after this conversion) is multiplied into it, so one matrix does both.
  */
 static const s16 hi3536d_vou_vga_csc_coef[9] = {
 	1024, 0, 1613,
@@ -56,20 +58,86 @@ static const s16 hi3536d_vou_vga_csc_coef[9] = {
 static const s16 hi3536d_vou_vga_csc_in_dc[3] = { 0, -128, -128 };
 static const s16 hi3536d_vou_vga_csc_out_dc[3] = { 0, 0, 0 };
 
+/* the coefficients are 15 bit signed with 10 fraction bits: -16 up to just below 16 */
+#define VOU_CSC_COEF_MAX	(16 * 1024 - 1)
+#define VOU_CSC_COEF_MIN	(-16 * 1024)
+
+/*
+ * The coefficients of the interface conversion with the color matrix @ctm
+ * (S31.32 sign-magnitude numbers, row by row) applied to the RGB result, or
+ * the plain conversion for no matrix. A coefficient the hardware cannot
+ * represent is refused: there is no clipping after the VGA interface
+ * conversion, so a matrix is not scaled down behind the caller's back.
+ */
+static int hi3536d_vou_vga_csc_coefs(const struct drm_color_ctm *ctm, s16 out[9])
+{
+	int i, j, k;
+
+	for (i = 0; i < 3; i++) {
+		for (j = 0; j < 3; j++) {
+			s64 sum = 0;
+
+			for (k = 0; k < 3; k++) {
+				s64 m = hi3536d_vou_vga_csc_coef[k * 3 + j];
+				s64 c;
+
+				if (ctm) {
+					u64 raw = ctm->matrix[i * 3 + k];
+
+					/* 16 or more cannot give a representable coefficient */
+					if ((raw & ~BIT_ULL(63)) >> 32 >= 16)
+						return -ERANGE;
+					c = raw & ~BIT_ULL(63);
+					if (raw & BIT_ULL(63))
+						c = -c;
+				} else {
+					c = i == k ? 1LL << 32 : 0;
+				}
+				sum += c * m;
+			}
+			/* round to nearest: the sum has 32 more fraction bits */
+			sum = (sum + (1LL << 31)) >> 32;
+			if (sum < VOU_CSC_COEF_MIN || sum > VOU_CSC_COEF_MAX)
+				return -ERANGE;
+			out[i * 3 + j] = sum;
+		}
+	}
+
+	return 0;
+}
+
+int hi3536d_vou_vga_csc_check(const struct drm_crtc_state *state)
+{
+	s16 coef[9];
+
+	if (!state->ctm)
+		return 0;
+	if (state->ctm->length != sizeof(struct drm_color_ctm))
+		return -EINVAL;
+
+	return hi3536d_vou_vga_csc_coefs(state->ctm->data, coef);
+}
+
 /*
  * Set the conversion of the interface: off when the color bar is shown (the
  * bar of the channel is RGB, behind the mixer: it must not go through the
  * YCbCr to RGB conversion; the whole IDC register is 0, the DC values act
- * with the enable bit clear), else the BT.709 conversion.
+ * with the enable bit clear), else the BT.709 conversion with the color matrix.
  */
-static void hi3536d_vou_vga_csc_update(struct hi3536d_vou *vou)
+void hi3536d_vou_vga_csc_update(struct hi3536d_vou *vou, const struct drm_crtc_state *state)
 {
+	s16 coef[9];
+
 	if (vou->colorbar) {
 		vou_write(vou, VOU_INTF_VGA + VOU_INTF_CSC + VOU_CSC_IDC, 0);
 		return;
 	}
-	hi3536d_vou_csc_program(vou, VOU_INTF_VGA + VOU_INTF_CSC, hi3536d_vou_vga_csc_coef,
-				hi3536d_vou_vga_csc_in_dc, hi3536d_vou_vga_csc_out_dc, true);
+	/* checked by the atomic check: the matrix is representable */
+	if (hi3536d_vou_vga_csc_coefs(state->ctm ? state->ctm->data : NULL, coef))
+		return;
+	hi3536d_vou_csc_program(vou, VOU_INTF_VGA + VOU_INTF_CSC, coef,
+				hi3536d_vou_vga_csc_in_dc,
+				hi3536d_vou_vga_csc_out_dc, true);
 }
 
 static const u32 hi3536d_vou_dac_regs[] = {
@@ -97,7 +165,7 @@ static void hi3536d_vou_vga_enable(struct hi3536d_vou *vou,
 		   FIELD_PREP(VOU_VO_MUX_DAC1_SEL, VOU_DAC_SEL_VGA_G) |
 		   FIELD_PREP(VOU_VO_MUX_DAC0_SEL, VOU_DAC_SEL_VGA_R));
 
-	hi3536d_vou_vga_csc_update(vou);
+	hi3536d_vou_vga_csc_update(vou, crtc_state);
 
 	/* the sync pulses are active high by default; invert the negative ones */
 	if (mode->flags & DRM_MODE_FLAG_NHSYNC)

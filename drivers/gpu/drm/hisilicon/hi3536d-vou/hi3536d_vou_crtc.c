@@ -18,6 +18,7 @@
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_color_mgmt.h>
 #include <drm/drm_crtc.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_print.h>
@@ -343,14 +344,30 @@ static void hi3536d_vou_update_mixer(struct hi3536d_vou *vou, struct drm_crtc *c
 	vou_write(vou, VOU_CBM_MIX2, mix);
 }
 
+static int hi3536d_vou_crtc_atomic_check(struct drm_crtc *crtc,
+					 struct drm_atomic_state *state)
+{
+	struct drm_crtc_state *new_state = drm_atomic_get_new_crtc_state(state, crtc);
+	struct hi3536d_vou *vou = to_vou(crtc->dev);
+
+	if (new_state->color_mgmt_changed && vou->has_vga)
+		return hi3536d_vou_vga_csc_check(new_state);
+
+	return 0;
+}
+
 static void hi3536d_vou_crtc_atomic_flush(struct drm_crtc *crtc,
 					  struct drm_atomic_state *state)
 {
 	struct hi3536d_vou *vou = to_vou(crtc->dev);
 	struct drm_pending_vblank_event *event = crtc->state->event;
 
-	if (vou->hd_on && crtc->state->active)
+	if (vou->hd_on && crtc->state->active) {
 		hi3536d_vou_update_mixer(vou, crtc);
+		/* the matrix of a mode set is programmed by the encoder enable */
+		if (crtc->state->color_mgmt_changed && !drm_atomic_crtc_needs_modeset(crtc->state))
+			hi3536d_vou_vga_csc_update(vou, crtc->state);
+	}
 
 	if (!event)
 		return;
@@ -368,6 +385,7 @@ static void hi3536d_vou_crtc_atomic_flush(struct drm_crtc *crtc,
 
 static const struct drm_crtc_helper_funcs hi3536d_vou_crtc_helper_funcs = {
 	.mode_valid = hi3536d_vou_crtc_mode_valid,
+	.atomic_check = hi3536d_vou_crtc_atomic_check,
 	.atomic_enable = hi3536d_vou_crtc_atomic_enable,
 	.atomic_disable = hi3536d_vou_crtc_atomic_disable,
 	.atomic_flush = hi3536d_vou_crtc_atomic_flush,
@@ -396,6 +414,8 @@ int hi3536d_vou_crtc_init(struct hi3536d_vou *vou)
 		return ret;
 
 	drm_crtc_helper_add(&vou->crtc, &hi3536d_vou_crtc_helper_funcs);
+	/* a color transformation matrix, no look-up tables */
+	drm_crtc_enable_color_mgmt(&vou->crtc, 0, true, 0);
 
 	return 0;
 }
