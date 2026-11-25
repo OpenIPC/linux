@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config DRM_HISI_HI3536D_VOU
+	tristate "DRM support for the HiSilicon Hi3536D V100 video output unit (VGA)"
+	depends on DRM && OF && COMMON_CLK && RESET_CONTROLLER && PM
+	depends on ARCH_HI3536DV100 || COMPILE_TEST
+	select DRM_BRIDGE_CONNECTOR
+	select DRM_CLIENT_SELECTION
+	select DRM_DISPLAY_CONNECTOR
+	select DRM_DISPLAY_HELPER
+	select DRM_GEM_DMA_HELPER
+	select DRM_KMS_HELPER
+	help
+	  Choose this option for the video output unit (VOU, also called VDP)
+	  of the HiSilicon Hi3536D V100. One graphics layer is scanned out
+	  through the HD channel to the VGA DACs. The HDMI transmitter is not
+	  supported.
+
+	  If M is selected the module will be called hi3536d-vou.
