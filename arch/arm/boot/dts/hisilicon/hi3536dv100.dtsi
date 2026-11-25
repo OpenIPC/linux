@@ -339,6 +339,26 @@
 		};
 
 		/*
+		 * Pin multiplexing (IO_CONFIG muxctrl_reg0 to 46, one register per
+		 * pin, function select in bits 2:0). The reset value of every pin
+		 * is its first function, usually a GPIO; the boot loader may have
+		 * changed some, so a block that needs a function selects it with
+		 * a state here.
+		 */
+		pinmux: pinctrl@120f0000 {
+			compatible = "pinctrl-single";
+			reg = <0x120f0000 0xbc>;
+			#pinctrl-cells = <1>;
+			pinctrl-single,register-width = <32>;
+			pinctrl-single,function-mask = <0x7>;
+
+			/* VGA_HS and VGA_VS in their VGA function (GPIO2_4, GPIO2_5 otherwise) */
+			vga_pins: vga-pins {
+				pinctrl-single,pins = <0x000 0x1>, <0x004 0x1>;
+			};
+		};
+
+		/*
 		 * MISC_CTRL: the USB 2.0 control words and PHY registers (offset
 		 * 0x8000) and the SATA PHY parameters now, the FE PHY controls and
 		 * the DDR master priorities later.
@@ -451,6 +471,42 @@
 			interrupt-controller;
 			#interrupt-cells = <2>;
 			status = "disabled";
+		};
+
+		/*
+		 * Video output unit: the graphics layer G4 (and the cursor layer
+		 * G2) through the HD channel to the VGA DACs. The VDP clock comes
+		 * from the 202.5 MHz system clock (the select is set here, not
+		 * taken from the boot loader), the pixel clock from the VPLL0,
+		 * which the driver sets through the HD0 clock gate. The
+		 * HDMI transmitter is a separate block (0x13000000, PHY at
+		 * 0x13030000) with no node yet. A board enables the node and
+		 * connects a vga-connector to port 0.
+		 */
+		vou: display-controller@13020000 {
+			compatible = "hisilicon,hi3536dv100-vou";
+			reg = <0x13020000 0x10000>;
+			interrupts = <GIC_SPI 34 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&crg HI3536DV100_VOU_BUS_CLK>,
+				 <&crg HI3536DV100_VOU_CLK>,
+				 <&crg HI3536DV100_VOU_HD0_CLK>,
+				 <&crg HI3536DV100_HD_DAC_CLK>;
+			clock-names = "bus", "core", "hd0", "dac";
+			resets = <&crg 0x88 0>;
+			assigned-clocks = <&crg HI3536DV100_VDP_MUX>;
+			assigned-clock-parents = <&crg HI3536DV100_FIXED_202P5M>;
+			pinctrl-0 = <&vga_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				vou_vga_port: port@0 {
+					reg = <0>;
+				};
+			};
 		};
 
 		vgs: video-processor@13100000 {
