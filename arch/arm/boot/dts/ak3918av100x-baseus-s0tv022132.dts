@@ -1,0 +1,282 @@
+/*
+ * Baseus P1 Pro (S0TV022132): AK3918AV100X (128 MB), SmartSens SC5336 on
+ * 2-lane MIPI (I2C0 0x30), USB AIC8800D80 Wi-Fi/BLE, 8 MB SPI NOR (ZB25VQ64),
+ * microSD on a 1-bit bus, two 28BYJ-48 class pan/tilt steppers on GPIO,
+ * IR-cut, IR LEDs, red and blue status LEDs, reset button, microphone and
+ * speaker on the SoC codec.
+ *
+ * Every pin comes from the camera's stock firmware: its device tree
+ * ("CA100_YTJ_AK3918AV100X(GC4653)_V1.0.0 board"), its init scripts and its
+ * giec_motor_drv.ko. The board is not the SDK's EVB, so this tree starts
+ * from the SoC's dtsi rather than from ak3918av100x-demb: the EVB puts its
+ * IR LED, sensor reset and power-down, SD power and Ethernet on pins this
+ * board uses for other things.
+ *
+ * GPIOs that userspace drives through sysfs or gpiostep (motors, IR-cut,
+ * IR LEDs, Wi-Fi power, reset button) are left unclaimed.
+ *
+ * GPIO map (the Linux number is the pad number):
+ *   65 66 58 67   pan motor coils, in half-step order
+ *   68 69 2  56   tilt motor coils, in half-step order
+ *   3             reset button, active low, external pull-up
+ *   4  8          IR-cut bridge: a 150 ms pulse on one moves the filter
+ *   5             red LED, active low
+ *   9             blue LED, active low
+ *   23            sensor reset, active low
+ *   37            speaker amplifier enable
+ *   55            microSD card detect, active low
+ *   70            IR LEDs, active high
+ *   98            AIC8800 power: high holds it off, low runs it
+ */
+
+/dts-v1/;
+#include "anycloud_ak3918av100x.dtsi"
+#include "anycloud_norflash.dtsi"
+
+/ {
+	compatible = "anyka,ak3918av100";
+	model = "Baseus P1 Pro (S0TV022132)";
+	version = "V1.0.00";
+
+	chosen {
+		/* OpenIPC NOR layout; U-Boot's own bootargs replace this. */
+		bootargs = "console=ttySAK0,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init mem=128M memsize=128M mtdparts=spi0.0:256k(boot),64k(env),2048k(kernel),5120k(rootfs),-(rootfs_data)";
+	};
+
+	/*
+	 * Both status LEDs are active low, although the stock device tree gives
+	 * them flag 0 (its ak_leds driver does not read the flag).
+	 */
+	gpio-leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&baseus_led_pins>;
+
+		red {
+			label = "red";
+			gpios = <&gpio XGPIO_005 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		blue {
+			label = "blue";
+			gpios = <&gpio XGPIO_009 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
+	};
+};
+
+&gpio {
+	baseus_i2c0_pins: baseus_i2c0_pins {
+		anyka,pins = <XGPIO_020 XGPIO_021>;
+		anyka,function = <XGPIO_020_FUNC_TWI0_SDA XGPIO_021_FUNC_TWI0_SCL>;
+		anyka,pull = <0x01010010>;
+	};
+
+	/*
+	 * The DVP groups are unused (the SC5336 is on MIPI) but ak_isp.ko
+	 * expects the four pinctrl states the stock device tree gives vi0;
+	 * pins and functions are copied from it verbatim.
+	 */
+	baseus_dvp0_12bits_pins: baseus_dvp0_12bits_pins {
+		anyka,pins = <22 100 10 75 73 74 20 72 79 78 99 102 101 103 104>;
+		anyka,function = <1 1 1 1 1 1 2 1 1 1 1 1 1 1 1>;
+		anyka,pull = <0x01010010>;
+	};
+
+	baseus_dvp0_10bits_pins: baseus_dvp0_10bits_pins {
+		anyka,pins = <100 10 74 20 72 79 78 99 102 101 103 104>;
+		anyka,function = <1 1 1 2 1 1 1 1 1 1 1 1>;
+		anyka,pull = <0x01010010>;
+	};
+
+	baseus_dvp0_8bits_pins: baseus_dvp0_8bits_pins {
+		anyka,pins = <22 100 10 75 73 74 20 72 79 78 99>;
+		anyka,function = <1 1 1 1 1 1 2 1 1 1 1>;
+		anyka,pull = <0x01010010>;
+	};
+
+	baseus_csi0_sclk_pin: baseus_csi0_sclk_pin {
+		anyka,pins = <XGPIO_022>;
+		anyka,function = <XGPIO_022_FUNC_CSI0_SCLK>;
+		anyka,pull = <0x01010010>;
+	};
+
+	/* 1-bit SD bus: DATA0, MCLK, CMD */
+	baseus_mci1_pins: baseus_mci1_pins {
+		anyka,pins = <XGPIO_035 XGPIO_034 XGPIO_033>;
+		anyka,function = <XGPIO_035_FUNC_SDIO0_DATA0
+				  XGPIO_034_FUNC_SDIO0_MCLK
+				  XGPIO_033_FUNC_SDIO0_CMD>;
+		anyka,pull = <0x01010010>;
+	};
+
+	baseus_mci1_idle_pins: baseus_mci1_idle_pins {
+		anyka,pins = <XGPIO_035 XGPIO_034 XGPIO_033>;
+		anyka,function = <XGPIO_035_FUNC_GPIO35
+				  XGPIO_034_FUNC_GPIO34
+				  XGPIO_033_FUNC_GPIO33>;
+		anyka,pull = <0x0>;
+	};
+
+	baseus_tf_det_pins: baseus_tf_det_pins {
+		anyka,pins = <XGPIO_055>;
+		anyka,function = <XGPIO_055_FUNC_GPIO55>;
+		anyka,pull = <0x01010010>;
+	};
+
+	/* output, driven low until the audio driver enables the amplifier */
+	baseus_speaker_en_pins: baseus_speaker_en_pins {
+		anyka,pins = <XGPIO_037>;
+		anyka,function = <XGPIO_037_FUNC_GPIO37>;
+		anyka,pull = <0x00808000>;
+	};
+
+	baseus_led_pins: baseus_led_pins {
+		anyka,pins = <XGPIO_005 XGPIO_009>;
+		anyka,function = <XGPIO_005_FUNC_GPIO5 XGPIO_009_FUNC_GPIO9>;
+		anyka,pull = <0x01000010>;
+	};
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pins>;
+	status = "okay";
+};
+
+&watchdog {
+	status = "okay";
+};
+
+&rtc {
+	osc-select = <1>;	/* internal RC, as stock */
+	status = "okay";
+};
+
+&vi0 {
+	pinctrl-names = "dvp0_12bits", "dvp0_10bits", "dvp0_8bits", "csi0_sclk";
+	pinctrl-0 = <&baseus_dvp0_12bits_pins>;
+	pinctrl-1 = <&baseus_dvp0_10bits_pins>;
+	pinctrl-2 = <&baseus_dvp0_8bits_pins>;
+	pinctrl-3 = <&baseus_csi0_sclk_pin>;
+	/* stock: mipi_lane_swap 0x532140 */
+	csi_mipi_lane_swap = <SENSOR_D0 SENSOR_C0 SENSOR_D1 SENSOR_D2 SENSOR_D3 SENSOR_C1>;
+	csi_mipi_dndp_swap = <0 0 0 0 0 0>;
+	status = "okay";
+
+	port@0 {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		vi_0_0: endpoint@0 {
+			reg = <0>;
+			remote-endpoint = <&sensor0_0>;
+		};
+	};
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&baseus_i2c0_pins>;
+	clock-frequency = <312000>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	sensor0: camera@0x30 {
+		compatible = "anyka,sensor0";
+		reg = <0x30>;
+		reset-gpio = <&gpio XGPIO_023 1>;
+		pwdn-gpio = <&gpio 0xffff 1>;	/* not wired */
+		port {
+			sensor0_0: endpoint@0 {
+				remote-endpoint = <&vi_0_0>;
+			};
+		};
+	};
+};
+
+&mmc1 {
+	bus-width = <1>;
+	max-frequency = <25000000>;
+	detect-gpio = <&gpio XGPIO_055 1>;
+	cap-sd-highspeed;
+	pinctrl-names = "default", "idle";
+	pinctrl-0 = <&baseus_mci1_pins>, <&baseus_tf_det_pins>;
+	pinctrl-1 = <&baseus_mci1_idle_pins>;
+	status = "okay";
+};
+
+&adc_dac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&baseus_speaker_en_pins>;
+	speak-gpios = <&gpio XGPIO_037 1>;
+	pd-hpvcm = <1>;
+	speak-gpios-en = <1>;	/* amplifier on at high level */
+	status = "okay";
+
+	dev0 {
+		snd-dev = <0>;	/* DAC playback */
+		snd-type = <0>;
+	};
+
+	dev1 {
+		snd-dev = <1>;	/* ADC capture */
+		snd-type = <1>;
+	};
+
+	dev2 {
+		snd-dev = <2>;	/* DAC loopback */
+		snd-type = <2>;
+	};
+};
+
+&usb {
+	status = "okay";	/* AIC8800D80 Wi-Fi + BLE */
+};
+
+&spi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spiflash_pins>;
+	spi-bus-frequency = <66000000>;
+	cap-spi-highspeed;
+	status = "okay";
+};
+
+&spif0 {
+	bus-width = <4>;
+	status = "okay";
+};
+
+&zb25vq64 {
+	status = "okay";
+};
+
+/* Second-source flash parts of the same size, in case of a board revision */
+&w25q64 {
+	status = "okay";
+};
+
+&gd25q64 {
+	status = "okay";
+};
+
+&xm25qh64a {
+	status = "okay";
+};
+
+&venc {
+	status = "okay";
+};
+
+&venc_bridge {
+	status = "okay";
+};
+
+&cnn {
+	status = "okay";
+};
+
+&encrypt {
+	status = "okay";
+};
