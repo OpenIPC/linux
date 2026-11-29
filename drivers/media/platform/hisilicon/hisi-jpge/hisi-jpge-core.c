@@ -1916,9 +1916,8 @@ static int hisi_jpge_probe(struct platform_device *pdev)
 	/* Safe probe: clock on and reset released before the first read */
 	ret = pm_runtime_resume_and_get(dev);
 	if (ret) {
-		pm_runtime_disable(dev);
 		ret = dev_err_probe(dev, ret, "cannot power up\n");
-		goto err_free;
+		goto err_pm;
 	}
 	version = jpge_read(jpge, jpge->var->regs->version);
 	if (version == jpge->var->version)
