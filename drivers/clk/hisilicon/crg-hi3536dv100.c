@@ -52,7 +52,10 @@
  * negative-phase clock). They change a phase, not a rate or a parent, so no
  * clock describes them; the SATA controller needs the positive phase.
  * hi3536dv100_set_sata_phase() clears both bits at init, so the phase does
- * not depend on what the boot loader left.
+ * not depend on what the boot loader left. The same holds for the reserved
+ * bits 3:2 of PERI_CRG38, next to the gate and the reset of the video
+ * graphics system, which the vendor enable path clears
+ * (hi3536dv100_clear_vgs_reserved()).
  */
 
 #include <dt-bindings/clock/hi3536dv100-clock.h>
@@ -428,6 +431,7 @@ static void __init hi3536dv100_check_plls(struct device_node *np,
 #define USB2_PHY_CLK_SEL		BIT(20)	/* PERI_CRG46 */
 #define SSC_BYPASS_CLK_SEL		BIT(19)	/* PERI_CRG35 */
 #define SATA_PHASE_SEL			GENMASK(5, 4)	/* PERI_CRG45 */
+#define VGS_RESERVED			GENMASK(3, 2)	/* PERI_CRG38, reserved, reset value 0 */
 
 static void __init hi3536dv100_check_selects(struct device_node *np,
 					     struct hisi_clock_data *clk_data)
@@ -485,6 +489,37 @@ static void __init hi3536dv100_set_sata_phase(struct device_node *np,
 	if (readl(reg) & SATA_PHASE_SEL)
 		pr_err("%pOF: the SATA RX0/TX0 clock phase controls (PERI_CRG45 bits 5:4) still read %lu after clearing them\n",
 		       np, FIELD_GET(SATA_PHASE_SEL, readl(reg)));
+}
+
+/*
+ * PERI_CRG38 bits 3:2 are reserved (reset value 0) and the vendor enable path of
+ * the video graphics system clears them. They share the register with the gate
+ * and the reset of the block, which are changed under the clock lock: take it
+ * too. A value left by an earlier boot stage is corrected, not inherited, and
+ * the register is read back to see that the bits took.
+ */
+static void __init hi3536dv100_clear_vgs_reserved(struct device_node *np,
+						  struct hisi_clock_data *clk_data)
+{
+	void __iomem *reg = clk_data->base + PERI_CRG38;
+	spinlock_t *lock = hisi_clk_get_lock();
+	unsigned long flags;
+	u32 val;
+
+	spin_lock_irqsave(lock, flags);
+	val = readl(reg);
+	if (val & VGS_RESERVED)
+		writel(val & ~VGS_RESERVED, reg);
+	spin_unlock_irqrestore(lock, flags);
+
+	if (!(val & VGS_RESERVED))
+		return;
+
+	pr_warn("%pOF: the boot loader left the reserved bits 3:2 of PERI_CRG38 (video graphics system) at %lu: cleared\n",
+		np, FIELD_GET(VGS_RESERVED, val));
+	if (readl(reg) & VGS_RESERVED)
+		pr_err("%pOF: the reserved bits 3:2 of PERI_CRG38 still read %lu after clearing them\n",
+		       np, FIELD_GET(VGS_RESERVED, readl(reg)));
 }
 
 /*
@@ -830,6 +865,7 @@ static void __init hi3536dv100_crg_clk_init(struct device_node *np)
 	hi3536dv100_check_plls(np, clk_data);
 	hi3536dv100_check_selects(np, clk_data);
 	hi3536dv100_set_sata_phase(np, clk_data);
+	hi3536dv100_clear_vgs_reserved(np, clk_data);
 
 	return;
 
