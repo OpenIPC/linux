@@ -1066,7 +1066,8 @@ static int spinand_probe(struct platform_device *pdev)
 
 	info->pdev = pdev;
 
-	info->flash_info = kmalloc(sizeof(struct nvt_nand_flash), GFP_KERNEL);
+	info->flash_info = devm_kzalloc(&pdev->dev, sizeof(struct nvt_nand_flash),
+				       GFP_KERNEL);
 	if (!info->flash_info) {
 		dev_err(&pdev->dev, "failed to allocate nvt_nand_flash\n");
 		return -ENOMEM;
