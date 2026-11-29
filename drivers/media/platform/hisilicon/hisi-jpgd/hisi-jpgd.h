@@ -161,6 +161,7 @@ struct hisi_jpgd_ctx {
 	bool fmt_set;		/* user space chose the CAPTURE format and size */
 	u32 sequence;		/* CAPTURE buffers */
 	u32 sequence_out;	/* OUTPUT buffers */
+	spinlock_t drain_lock;	/* DECODER_CMD against the end of a job */
 };
 
 /* hisi-jpgd-tables.c */

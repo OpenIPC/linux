@@ -533,6 +533,31 @@ static void hisi_jpgd_finish_bufs(struct hisi_jpgd_ctx *ctx,
 	}
 }
 
+/*
+ * End the running job. The OUTPUT buffer stays in the ready queue until
+ * v4l2_m2m_buf_done_and_job_finish() removes it, and DECODER_CMD STOP names
+ * the newest buffer of that queue as the last one of the drain. Whether this
+ * job holds the last buffer has to be decided and acted upon without a STOP
+ * in between: with the STOP after the decision and before the removal the
+ * buffer would never be flagged, the drain would never end and a CAPTURE
+ * DQBUF would wait until STREAMOFF. @drain_lock orders the two: the STOP
+ * sees the buffer in the queue (and this function flags it), or it does not
+ * see it (and the drain is over or empty at once).
+ */
+static void hisi_jpgd_job_finish(struct hisi_jpgd_ctx *ctx,
+				 struct vb2_v4l2_buffer *src,
+				 struct vb2_v4l2_buffer *dst,
+				 enum vb2_buffer_state state)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&ctx->drain_lock, flags);
+	hisi_jpgd_finish_bufs(ctx, src, dst);
+	v4l2_m2m_buf_done_and_job_finish(ctx->dev->m2m_dev, ctx->fh.m2m_ctx,
+					 state);
+	spin_unlock_irqrestore(&ctx->drain_lock, flags);
+}
+
 static void hisi_jpgd_job_done(struct hisi_jpgd_dev *jpgd,
 			       struct hisi_jpgd_ctx *ctx, u32 status)
 {
@@ -572,10 +597,9 @@ static void hisi_jpgd_job_done(struct hisi_jpgd_dev *jpgd,
 	if (state != VB2_BUF_STATE_DONE)
 		hisi_jpgd_hw_reset(jpgd);
 	vb2_set_plane_payload(&dst->vb2_buf, 0, payload);
-	hisi_jpgd_finish_bufs(ctx, src, dst);
 
 	pm_runtime_put_autosuspend(jpgd->dev);
-	v4l2_m2m_buf_done_and_job_finish(jpgd->m2m_dev, ctx->fh.m2m_ctx, state);
+	hisi_jpgd_job_finish(ctx, src, dst, state);
 }
 
 static void hisi_jpgd_device_run(void *priv)
@@ -643,9 +667,7 @@ static void hisi_jpgd_device_run(void *priv)
 
 err:
 	vb2_set_plane_payload(&dst->vb2_buf, 0, 0);
-	hisi_jpgd_finish_bufs(ctx, src, dst);
-	v4l2_m2m_buf_done_and_job_finish(jpgd->m2m_dev, ctx->fh.m2m_ctx,
-					 VB2_BUF_STATE_ERROR);
+	hisi_jpgd_job_finish(ctx, src, dst, VB2_BUF_STATE_ERROR);
 }
 
 static irqreturn_t hisi_jpgd_irq(int irq, void *data)
@@ -1177,7 +1199,9 @@ static int hisi_jpgd_decoder_cmd(struct file *file, void *priv,
 				 struct v4l2_decoder_cmd *dc)
 {
 	struct v4l2_fh *fh = file_to_v4l2_fh(file);
+	struct hisi_jpgd_ctx *ctx = file_to_ctx(file);
 	struct v4l2_m2m_ctx *m2m_ctx = fh->m2m_ctx;
+	unsigned long flags;
 	bool stopped;
 	int ret;
 
@@ -1189,19 +1213,28 @@ static int hisi_jpgd_decoder_cmd(struct file *file, void *priv,
 	    !vb2_is_streaming(v4l2_m2m_get_dst_vq(m2m_ctx)))
 		return 0;
 
+	/*
+	 * Under @drain_lock the STOP and the completion of a job cannot
+	 * interleave, see hisi_jpgd_job_finish(). The EOS event is queued
+	 * here only when the STOP itself ended the drain; a job that ends it
+	 * queues it itself, so it is sent once.
+	 */
+	spin_lock_irqsave(&ctx->drain_lock, flags);
 	stopped = v4l2_m2m_has_stopped(m2m_ctx);
 	ret = v4l2_m2m_ioctl_decoder_cmd(file, priv, dc);
+	if (!ret && dc->cmd == V4L2_DEC_CMD_STOP && !stopped) {
+		/* A drain began (a STOP of a stopped decoder changes nothing) */
+		vb2_clear_last_buffer_dequeued(v4l2_m2m_get_dst_vq(m2m_ctx));
+		if (v4l2_m2m_has_stopped(m2m_ctx))
+			v4l2_event_queue_fh(fh, &hisi_jpgd_eos_event);
+	}
+	spin_unlock_irqrestore(&ctx->drain_lock, flags);
 	if (ret)
 		return ret;
 
 	if (dc->cmd == V4L2_DEC_CMD_START) {
 		vb2_clear_last_buffer_dequeued(v4l2_m2m_get_dst_vq(m2m_ctx));
 		v4l2_m2m_try_schedule(m2m_ctx);
-	} else if (!stopped) {
-		/* A drain began (a STOP of a stopped decoder changes nothing) */
-		vb2_clear_last_buffer_dequeued(v4l2_m2m_get_dst_vq(m2m_ctx));
-		if (v4l2_m2m_has_stopped(m2m_ctx))
-			v4l2_event_queue_fh(fh, &hisi_jpgd_eos_event);
 	}
 
 	return 0;
@@ -1256,6 +1289,7 @@ static int hisi_jpgd_open(struct file *file)
 	}
 
 	ctx->dev = jpgd;
+	spin_lock_init(&ctx->drain_lock);
 	v4l2_fh_init(&ctx->fh, video_devdata(file));
 
 	ctx->src_fmt.width = JPGD_DEF_WIDTH;
