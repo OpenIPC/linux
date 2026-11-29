@@ -1394,6 +1394,7 @@ static void hisi_jpgd_vfd_release(struct video_device *vfd)
 
 	v4l2_m2m_release(jpgd->m2m_dev);
 	v4l2_device_unregister(&jpgd->v4l2_dev);
+	mutex_destroy(&jpgd->lock);
 	kfree(jpgd);
 }
 
@@ -1499,13 +1500,13 @@ static int hisi_jpgd_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	jpgd->dev = dev;
+	mutex_init(&jpgd->lock);
 	jpgd->var = of_device_get_match_data(dev);
 	if (!jpgd->var) {
 		ret = -ENODEV;
 		goto err_free;
 	}
 
-	mutex_init(&jpgd->lock);
 	spin_lock_init(&jpgd->hw_lock);
 	INIT_DELAYED_WORK(&jpgd->watchdog, hisi_jpgd_watchdog);
 	platform_set_drvdata(pdev, jpgd);
@@ -1613,6 +1614,7 @@ err_pm:
 		hisi_jpgd_runtime_suspend(dev);
 	pm_runtime_set_suspended(dev);
 err_free:
+	mutex_destroy(&jpgd->lock);
 	kfree(jpgd);
 
 	return ret;
