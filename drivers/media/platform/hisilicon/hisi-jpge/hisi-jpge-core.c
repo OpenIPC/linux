@@ -1479,7 +1479,9 @@ static int hisi_jpge_s_fmt_cap(struct file *file, void *priv,
 	struct vb2_queue *vq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, f->type);
 	u32 req;
 
-	if (vb2_is_busy(vq))
+	/* The format follows the picture size of the OUTPUT queue: both must be idle */
+	if (vb2_is_busy(vq) ||
+	    vb2_is_busy(v4l2_m2m_get_src_vq(ctx->fh.m2m_ctx)))
 		return -EBUSY;
 
 	req = f->fmt.pix_mp.plane_fmt[0].sizeimage;
