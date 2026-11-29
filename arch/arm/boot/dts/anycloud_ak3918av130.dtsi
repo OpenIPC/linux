@@ -20,14 +20,15 @@
 
 #define RESERVED_MEMORY_BASE     0x81400000
 /*
- * 29MB, not the SDK's 26MB. With a 2304x1296 sensor, majestic's ISP,
- * two VI channels and one H.264 encoder take about 27.8MB of this pool,
- * and at 26MB ak_venc_open fails in ion_alloc (OpenIPC/firmware#2962,
- * Yoton WS03). Both nodes below take this size: raising only the
- * reserved-memory region leaves the ION heap, which libmpi_venc
- * allocates from, at the old size.
+ * 31MB, not the SDK's 26MB. With a 2304x1296 sensor, majestic's ISP, two
+ * VI channels, the main and sub H.264 encoders and the JPEG encoder take
+ * 31,977,472 bytes of this pool. At 26MB ak_venc_open fails in ion_alloc;
+ * at 29MB the sub stream fits but the JPEG encoder does not, so snapshots
+ * stay off (OpenIPC/firmware#2962, Yoton WS03). Both nodes below take this
+ * size: raising only the reserved-memory region leaves the ION heap, which
+ * libmpi_venc allocates from, at the old size.
  */
-#define RESERVED_MEMORY_SIZE     0x1D00000
+#define RESERVED_MEMORY_SIZE     0x1F00000
 
 / {
     model = "anyka,ak3918av130";

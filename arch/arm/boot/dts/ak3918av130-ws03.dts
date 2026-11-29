@@ -13,9 +13,9 @@
  * read-only: on this camera that is the vendor U-Boot's FDT slot, not an
  * environment. Do not point fw_env.config at it.
  *
- * The 29 MB DMA/ION reserve that this camera needs for two video channels
- * and the encoder is the SoC dtsi default since OpenIPC/linux#334, so no
- * reserved-memory or ION heap size is overridden here.
+ * The DMA/ION reserve this camera needs for two video channels, their
+ * encoders and snapshots is the SoC dtsi default, so no reserved-memory or
+ * ION heap size is overridden here.
  */
 
 #include "ak3918av130-demb.dts"
