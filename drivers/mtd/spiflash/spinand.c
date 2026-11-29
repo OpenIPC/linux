@@ -1458,8 +1458,8 @@ fail_free_mtd:
 
 static int spinand_remove(struct platform_device *pdev)
 {
-	struct mtd_info *mtd = platform_get_drvdata(pdev);
-	struct drv_nand_dev_info *info = mtd->priv;
+	struct drv_nand_dev_info *info = platform_get_drvdata(pdev);
+	struct mtd_info *mtd = nand_to_mtd(&info->nand_chip);
 
 	platform_set_drvdata(pdev, NULL);
 
@@ -1469,7 +1469,6 @@ static int spinand_remove(struct platform_device *pdev)
 
 	kfree(info->data_buff);
 
-	kfree(mtd);
 	return E_OK;
 }
 
@@ -1477,8 +1476,7 @@ static int spinand_remove(struct platform_device *pdev)
 static int spinand_suspend(struct device *dev)
 {
 	struct platform_device *pdev = to_platform_device(dev);
-	struct mtd_info *mtd = platform_get_drvdata(pdev);
-	struct drv_nand_dev_info *info = mtd->priv;
+	struct drv_nand_dev_info *info = platform_get_drvdata(pdev);
 
 	if (!IS_ERR(info->clk))
 		clk_disable(info->clk);
@@ -1488,8 +1486,7 @@ static int spinand_suspend(struct device *dev)
 static int spinand_resume(struct device *dev)
 {
 	struct platform_device *pdev = to_platform_device(dev);
-	struct mtd_info *mtd = platform_get_drvdata(pdev);
-	struct drv_nand_dev_info *info = mtd->priv;
+	struct drv_nand_dev_info *info = platform_get_drvdata(pdev);
 
 	clk_enable(info->clk);
 
