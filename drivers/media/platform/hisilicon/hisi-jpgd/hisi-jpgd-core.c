@@ -1567,9 +1567,8 @@ static int hisi_jpgd_probe(struct platform_device *pdev)
 	 */
 	ret = pm_runtime_resume_and_get(dev);
 	if (ret) {
-		pm_runtime_disable(dev);
 		ret = dev_err_probe(dev, ret, "cannot power up\n");
-		goto err_free;
+		goto err_pm;
 	}
 	hisi_jpgd_hw_reset(jpgd);
 	hisi_jpgd_check_idle(jpgd);
