@@ -14,9 +14,12 @@
  *
  * The CAPTURE format follows the JPEG as long as no CAPTURE buffer exists: a
  * newly queued file changes it and sends V4L2_EVENT_SOURCE_CHANGE. Once
- * buffers are allocated the format is frozen: a file that does not fit it
- * sends the event too and its job fails with V4L2_BUF_FLAG_ERROR, so that
- * user space frees the buffers and reads the format again.
+ * buffers are allocated the format of the queue is frozen: a file that does
+ * not fit it sends the event too and its job fails with V4L2_BUF_FLAG_ERROR.
+ * G_FMT and G_SELECTION on CAPTURE already return the values of the new file
+ * after the event, as dev-decoder.rst has it, so that user space frees the
+ * buffers and allocates them again for that format. The driver does not set
+ * V4L2_FMT_FLAG_DYN_RESOLUTION: the old buffers are not used for the new size.
  */
 
 #include <linux/bitfield.h>
@@ -312,13 +315,34 @@ static void hisi_jpgd_fill_out(struct hisi_jpgd_ctx *ctx,
 }
 
 /*
- * While the CAPTURE queue has no buffers its format follows the newest JPEG:
- * the sampling decides the pixel format and, unless user space chose a format
- * with S_FMT, the picture is decoded at full size in the native sampling (a
- * size chosen with S_FMT is the lower bound of the reduction; so is the
- * pixel format a request: NV21 for a 4:2:2 or 4:4:4 file on a SoC that
- * converts). With buffers allocated the format must not change:
- * they were sized for it and the block writes the whole picture.
+ * The CAPTURE format the newest JPEG gets: the sampling decides the pixel
+ * format and, unless user space chose a format with S_FMT, the picture is
+ * decoded at full size in the native sampling (a size chosen with S_FMT is
+ * the lower bound of the reduction; so is the pixel format a request: NV21
+ * for a 4:2:2 or 4:4:4 file on a SoC that converts). @pix is the format to
+ * adjust, @lay returns its layout (or is NULL).
+ */
+static void hisi_jpgd_follow_cap(struct hisi_jpgd_ctx *ctx,
+				 struct v4l2_pix_format_mplane *pix,
+				 struct hisi_jpgd_layout *lay)
+{
+	if (!ctx->fmt_set) {
+		/* No choice of user space yet: native format, full size */
+		pix->pixelformat = ctx->info_valid ?
+			hisi_jpgd_native_fourcc(ctx->info.sampling) :
+			V4L2_PIX_FMT_NV21;
+		pix->width = ctx->info_valid ? ctx->info.width :
+			     ctx->src_fmt.width;
+		pix->height = ctx->info_valid ? ctx->info.height :
+			      ctx->src_fmt.height;
+	}
+	hisi_jpgd_try_fmt_cap(ctx, pix, lay);
+}
+
+/*
+ * While the CAPTURE queue has no buffers its format follows the newest JPEG.
+ * With buffers allocated the format must not change: they were sized for it
+ * and the block writes the whole picture.
  */
 static void hisi_jpgd_sync_cap(struct hisi_jpgd_ctx *ctx)
 {
@@ -326,17 +350,7 @@ static void hisi_jpgd_sync_cap(struct hisi_jpgd_ctx *ctx)
 					V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)))
 		return;
 
-	if (!ctx->fmt_set) {
-		/* No choice of user space yet: native format, full size */
-		ctx->dst_fmt.pixelformat = ctx->info_valid ?
-			hisi_jpgd_native_fourcc(ctx->info.sampling) :
-			V4L2_PIX_FMT_NV21;
-		ctx->dst_fmt.width = ctx->info_valid ? ctx->info.width :
-				     ctx->src_fmt.width;
-		ctx->dst_fmt.height = ctx->info_valid ? ctx->info.height :
-				      ctx->src_fmt.height;
-	}
-	hisi_jpgd_try_fmt_cap(ctx, &ctx->dst_fmt, &ctx->lay);
+	hisi_jpgd_follow_cap(ctx, &ctx->dst_fmt, &ctx->lay);
 }
 
 /*
@@ -1085,14 +1099,37 @@ static int hisi_jpgd_g_fmt_out(struct file *file, void *priv,
 	return 0;
 }
 
+/*
+ * The CAPTURE format and layout user space sees. With buffers allocated the
+ * format of the queue stays (they hold pictures of that size), but a file that
+ * does not fit it has sent V4L2_EVENT_SOURCE_CHANGE: as dev-decoder.rst has
+ * it, queries after the event return the new values, which the format has once
+ * the buffers are freed (user space frees them and reads it again). Without
+ * V4L2_FMT_FLAG_DYN_RESOLUTION no job runs with the new size on the old
+ * buffers, the job of such a file ends with V4L2_BUF_FLAG_ERROR.
+ */
+static void hisi_jpgd_get_cap(struct hisi_jpgd_ctx *ctx,
+			      struct v4l2_pix_format_mplane *pix,
+			      struct hisi_jpgd_layout *lay)
+{
+	/* A file queued since the last call may have changed the format */
+	hisi_jpgd_sync_cap(ctx);
+	*pix = ctx->dst_fmt;
+	*lay = ctx->lay;
+
+	if (ctx->info_valid &&
+	    vb2_is_busy(v4l2_m2m_get_vq(ctx->fh.m2m_ctx,
+					V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)) &&
+	    hisi_jpgd_match(ctx, &ctx->info, NULL))
+		hisi_jpgd_follow_cap(ctx, pix, lay);
+}
+
 static int hisi_jpgd_g_fmt_cap(struct file *file, void *priv,
 			       struct v4l2_format *f)
 {
-	struct hisi_jpgd_ctx *ctx = file_to_ctx(file);
+	struct hisi_jpgd_layout lay;
 
-	/* A file queued since the last call may have changed the format */
-	hisi_jpgd_sync_cap(ctx);
-	f->fmt.pix_mp = ctx->dst_fmt;
+	hisi_jpgd_get_cap(file_to_ctx(file), &f->fmt.pix_mp, &lay);
 
 	return 0;
 }
@@ -1145,12 +1182,14 @@ static int hisi_jpgd_s_fmt_cap(struct file *file, void *priv,
 static int hisi_jpgd_g_selection(struct file *file, void *priv,
 				 struct v4l2_selection *s)
 {
-	struct hisi_jpgd_ctx *ctx = file_to_ctx(file);
-	const struct hisi_jpgd_layout *lay = &ctx->lay;
+	struct v4l2_pix_format_mplane pix;
+	struct hisi_jpgd_layout lay;
 
 	if (s->type != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
 	    s->type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
 		return -EINVAL;
+
+	hisi_jpgd_get_cap(file_to_ctx(file), &pix, &lay);
 
 	switch (s->target) {
 	case V4L2_SEL_TGT_COMPOSE:
@@ -1159,14 +1198,14 @@ static int hisi_jpgd_g_selection(struct file *file, void *priv,
 		/* the picture inside the row-aligned buffer */
 		s->r.left = 0;
 		s->r.top = 0;
-		s->r.width = lay->width;
-		s->r.height = lay->height;
+		s->r.width = lay.width;
+		s->r.height = lay.height;
 		return 0;
 	case V4L2_SEL_TGT_COMPOSE_PADDED:
 		s->r.left = 0;
 		s->r.top = 0;
-		s->r.width = lay->ystride;
-		s->r.height = lay->rows;
+		s->r.width = lay.ystride;
+		s->r.height = lay.rows;
 		return 0;
 	}
 
