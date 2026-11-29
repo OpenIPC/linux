@@ -26,7 +26,6 @@
 #include <linux/delay.h>
 #include <linux/dma-buf.h>
 #include <linux/interrupt.h>
-#include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -423,13 +422,13 @@ static void hisi_jpgd_new_info(struct hisi_jpgd_ctx *ctx,
 
 static void hisi_jpgd_hw_reset(struct hisi_jpgd_dev *jpgd)
 {
-	u32 val;
-
+	/*
+	 * The vendor code waits for the busy bit to drop between the two
+	 * steps. Here the register window reads as zero while the reset is
+	 * held, so there is nothing to wait for: the reset itself ends the
+	 * job.
+	 */
 	reset_control_assert(jpgd->rst);
-	/* The vendor code waits for the busy bit to drop while in reset */
-	if (readl_poll_timeout_atomic(jpgd->base + JPGD_START, val,
-				      !(val & JPGD_START_BUSY), 10, 1000))
-		dev_warn(jpgd->dev, "START still busy in reset\n");
 	reset_control_deassert(jpgd->rst);
 	usleep_range(10, 20);
 }

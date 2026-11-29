@@ -14,7 +14,7 @@
 
 #define JPGD_START		0x000
 #define  JPGD_START_GO		BIT(0)
-#define  JPGD_START_BUSY	BIT(1)	/* polled while the reset is pulsed */
+#define  JPGD_START_BUSY	BIT(1)	/* not polled: the window reads as zero in reset */
 #define JPGD_RESUME		0x004
 #define  JPGD_RESUME_LAST	BIT(1)	/* this segment ends the stream */
 #define JPGD_STRIDE		0x00c	/* [15:0] luma, [31:16] chroma */
