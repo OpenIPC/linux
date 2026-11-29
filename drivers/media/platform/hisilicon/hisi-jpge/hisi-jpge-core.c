@@ -1101,7 +1101,15 @@ static void hisi_jpge_buf_queue(struct vb2_buffer *vb)
 	struct hisi_jpge_ctx *ctx = vb2_get_drv_priv(vb->vb2_queue);
 	struct vb2_v4l2_buffer *vbuf = to_vb2_v4l2_buffer(vb);
 
-	/* A STOP with nothing left to encode: this buffer ends the stream */
+	/*
+	 * A STOP with nothing left to encode: this buffer ends the stream. The
+	 * core flags the LAST buffer in v4l2_m2m_qbuf() only for a CAPTURE
+	 * queue that streams while start_streaming() has not run, which does
+	 * not happen here (no minimum of queued buffers: STREAMON calls
+	 * start_streaming()). Every buffer queued after the STOP comes through
+	 * here, so the EOS event goes with the LAST flag on every path: here,
+	 * in encoder_cmd() and in stop_streaming().
+	 */
 	if (V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type) &&
 	    vb2_is_streaming(vb->vb2_queue) &&
 	    v4l2_m2m_dst_buf_is_last(ctx->fh.m2m_ctx)) {
@@ -1134,7 +1142,9 @@ static int hisi_jpge_start_streaming(struct vb2_queue *vq, unsigned int count)
 	 * after a drain (dev-encoder.rst, "Drain"): the stopped state ends and
 	 * the CAPTURE queue, which delivered the LAST buffer, delivers again.
 	 * A drain that is still pending (no CAPTURE buffer to carry the flag
-	 * yet) stays: the next CAPTURE buffer ends it.
+	 * yet) stays: the next CAPTURE buffer ends it. For that the stopped
+	 * flag is cleared on its own: the core has no helper for it, and
+	 * v4l2_m2m_clear_state() would end the pending drain too.
 	 */
 	m2m_ctx->has_stopped = false;
 	vb2_clear_last_buffer_dequeued(v4l2_m2m_get_dst_vq(m2m_ctx));
