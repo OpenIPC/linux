@@ -28,11 +28,11 @@
 	status = "okay";
 };
 
-&jpge {
+&jpgd {
 	status = "okay";
 };
 
-&jpgd {
+&jpge {
 	status = "okay";
 };
 
