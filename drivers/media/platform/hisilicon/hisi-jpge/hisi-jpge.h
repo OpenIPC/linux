@@ -175,6 +175,7 @@ struct hisi_jpge_ctx {
 	u32 sequence_out;	/* OUTPUT buffers */
 
 	spinlock_t ctrl_lock;		/* protects @params against s_ctrl */
+	spinlock_t drain_lock;		/* ENCODER_CMD against the end of a job */
 	struct hisi_jpge_params params;	/* written by s_ctrl */
 
 	/* Tables, header size and parameters of the running job */
