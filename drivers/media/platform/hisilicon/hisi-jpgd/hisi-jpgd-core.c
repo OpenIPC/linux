@@ -1559,7 +1559,11 @@ static int hisi_jpgd_probe(struct platform_device *pdev)
 	 * Clock on and reset released before the first read (the window reads
 	 * as zero while the reset is held, and a gated block can stall the
 	 * bus). The block has no ID register: compare the idle registers with
-	 * the values the layout was written for and say so loudly if not.
+	 * the values the layout was written for and say so loudly if not. The
+	 * registers only hold their reset values after a reset, which a block
+	 * that was used before the kernel started (a warm reboot, a boot loader)
+	 * has not seen: pulse the reset first, so the comparison tests the
+	 * block and not what was left in it.
 	 */
 	ret = pm_runtime_resume_and_get(dev);
 	if (ret) {
@@ -1567,6 +1571,7 @@ static int hisi_jpgd_probe(struct platform_device *pdev)
 		ret = dev_err_probe(dev, ret, "cannot power up\n");
 		goto err_free;
 	}
+	hisi_jpgd_hw_reset(jpgd);
 	hisi_jpgd_check_idle(jpgd);
 	pm_runtime_put_autosuspend(dev);
 
