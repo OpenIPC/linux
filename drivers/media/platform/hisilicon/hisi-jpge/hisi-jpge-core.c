@@ -1712,9 +1712,9 @@ static int hisi_jpge_release(struct file *file)
 
 	mutex_lock(&jpge->lock);
 	v4l2_m2m_ctx_release(ctx->fh.m2m_ctx);
-	v4l2_ctrl_handler_free(&ctx->hdl);
 	v4l2_fh_del(&ctx->fh, file);
 	v4l2_fh_exit(&ctx->fh);
+	v4l2_ctrl_handler_free(&ctx->hdl);
 	mutex_unlock(&jpge->lock);
 	kfree(ctx);
 
