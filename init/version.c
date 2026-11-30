@@ -51,3 +51,8 @@ const char linux_proc_banner[] =
 	"%s version %s"
 	" (" LINUX_COMPILE_BY "@" LINUX_COMPILE_HOST ")"
 	" (" LINUX_COMPILER ") %s\n";
+
+#if defined(CONFIG_NVT_GIT_INFO)
+const char nvt_git_info[] = NVT_GIT_VER_INFO;
+#endif
+

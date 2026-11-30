@@ -517,13 +517,46 @@ static int set_format(struct snd_usb_substream *subs, struct audioformat *fmt)
 
 	/* close the old interface */
 	if (subs->interface >= 0 && subs->interface != fmt->iface) {
+#ifdef CONFIG_USB_NVT_COMPAT
+		#define NVT_ERRCNT_RATELIMITED	8	// errcnt >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()
+		// Continuous error count
+		static int errcnt = 0;
+#endif
+
 		err = usb_set_interface(subs->dev, subs->interface, 0);
 		if (err < 0) {
+#ifdef CONFIG_USB_NVT_COMPAT
+			// In some case, user space library will keep calling this API
+			// even return with error code. This will print massive messages
+			// and block the normal operation.
+			// We need to constrain the UART message to keep system working.
+			// Calling dev_err_ratelimited() might supress non-massive message.
+			// So we only call the dev_err_ratelimited() API when we encounter
+			// continuous error.
+
+			// Continuous error count < NVT_ERRCNT_RATELIMITED, normal case
+			if (likely(errcnt < NVT_ERRCNT_RATELIMITED))
+				dev_err(&dev->dev,
+					"%d:%d: return to setting 0 failed (%d)\n",
+					fmt->iface, fmt->altsetting, err);
+			// Continuous error count >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()!
+			else
+				dev_err_ratelimited(&dev->dev,
+					"%d:%d: return to setting 0 failed (%d)(ratelimited)\n",
+					fmt->iface, fmt->altsetting, err);
+			errcnt++;
+#else
 			dev_err(&dev->dev,
 				"%d:%d: return to setting 0 failed (%d)\n",
 				fmt->iface, fmt->altsetting, err);
+#endif
 			return -EIO;
 		}
+
+#ifdef CONFIG_USB_NVT_COMPAT
+		// Succeed! reset the error count
+		errcnt = 0;
+#endif
 		subs->interface = -1;
 		subs->altset_idx = 0;
 	}
@@ -531,6 +564,11 @@ static int set_format(struct snd_usb_substream *subs, struct audioformat *fmt)
 	/* set interface */
 	if (subs->interface != fmt->iface ||
 	    subs->altset_idx != fmt->altset_idx) {
+#ifdef CONFIG_USB_NVT_COMPAT
+		#define NVT_ERRCNT_RATELIMITED	8	// errcnt >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()
+		// Continuous error count
+		static int errcnt = 0;
+#endif
 
 		err = snd_usb_select_mode_quirk(subs, fmt);
 		if (err < 0)
@@ -538,11 +576,38 @@ static int set_format(struct snd_usb_substream *subs, struct audioformat *fmt)
 
 		err = usb_set_interface(dev, fmt->iface, fmt->altsetting);
 		if (err < 0) {
+#ifdef CONFIG_USB_NVT_COMPAT
+			// In some case, user space library will keep calling this API
+			// even return with error code. This will print massive messages
+			// and block the normal operation.
+			// We need to constrain the UART message to keep system working.
+			// Calling dev_err_ratelimited() might supress non-massive message.
+			// So we only call the dev_err_ratelimited() API when we encounter
+			// continuous error.
+
+			// Continuous error count < NVT_ERRCNT_RATELIMITED, normal case
+			if (likely(errcnt < NVT_ERRCNT_RATELIMITED))
+				dev_err(&dev->dev,
+					"%d:%d: usb_set_interface failed (%d)\n",
+					fmt->iface, fmt->altsetting, err);
+			// Continuous error count >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()!
+			else
+				dev_err_ratelimited(&dev->dev,
+					"%d:%d: usb_set_interface failed (%d)(ratelimited)\n",
+					fmt->iface, fmt->altsetting, err);
+			errcnt++;
+#else
 			dev_err(&dev->dev,
 				"%d:%d: usb_set_interface failed (%d)\n",
 				fmt->iface, fmt->altsetting, err);
+#endif
 			return -EIO;
 		}
+
+#ifdef CONFIG_USB_NVT_COMPAT
+		// Succeed! reset the error count
+		errcnt = 0;
+#endif
 		dev_dbg(&dev->dev, "setting usb interface %d:%d\n",
 			fmt->iface, fmt->altsetting);
 		subs->interface = fmt->iface;

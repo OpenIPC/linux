@@ -1,0 +1,223 @@
+#
+# NVT SOC drivers
+#
+menu "NVT SoC drivers"
+
+config MAU_ENABLE_FTRACE
+	bool "Novatek patch for disable kernel text segment protect for dynamic ftrace function"
+	depends on PLAT_NOVATEK
+	default n
+	help
+	  Novatek MAU protection hardware IP can limit CPU write to specified DRAM area
+	  to avoid DRAM data or code be overwrite.
+	  But this function will cause dynamic ftrace not work,
+	  add this option to disable kernel text segment protect by MAU
+	  If you want to use kernel dynamic ftrace function, Select Y for this feature
+
+config NVT_SUSPEND_MICOM_UART
+	bool "Novatek suspend MICOM UART"
+	depends on PLAT_NOVATEK
+	default y
+	help
+	  Novatek suspend command to PMIC via UART
+	  Make system into suspend stage.
+	  Dedpends on your hardware
+	  If not sure, set it to y.
+
+config NVT_SUSPEND_MICOM_IPC
+	bool "Novatek suspend MICOM IPC"
+	depends on PLAT_NOVATEK
+	default n
+	help
+	  Novatek suspend command to PMIC via IPC
+	  Make system into suspend stage.
+	  Dedpends on your hardware
+	  If not sure, set N.
+
+config NVT_SUSPEND_IPC_AUTO_POWERON
+	bool "Novatek suspend MICOM IPC AUTO POWERON"
+	depends on PLAT_NOVATEK
+	default n
+	help
+	  Novatek auto power on command to PMIC via IPC
+	  Make system into suspend stage.
+	  Dedpends on your hardware
+	  If not sure, set N.
+
+config NVT_SUSPEND_IPC_SLEEP
+	bool "Novatek suspend MICOM IPC sleep"
+	depends on PLAT_NOVATEK
+	default n
+	help
+	  Novatek sleep command to PMIC via IPC
+	  Make system into suspend stage.
+	  Dedpends on your hardware
+	  If not sure, set N.
+
+config NVT_SUSPEND_32
+	bool "Novatek suspend MAU setting for AArch32"
+	depends on ARM && SUSPEND && !NVT_PSCI_POWER_CONTROL
+	default y
+	help
+	  Novatek suspend flow to setup MAU setting.
+	  It is only for AArch32.
+
+config NVT_STBC_IPC_DRV_BUILD_IN
+	bool "Novatek MICOM IPC driver build in or not"
+	depends on PLAT_NOVATEK
+	default y
+	help
+	  Novatek MICOM IPC driver build in or not
+	  it also can be built into ntkdriver.ko
+	  Dedpends on your SW architecture
+	  If not sure, set Y.
+
+config NVT_FRAGMENT_PRINTK
+	default y
+	bool "Enable support for fragment printk"
+	depends on PRINTK && CC_STACKPROTECTOR
+	help
+	  This option enables fragment printk support.
+	  Fragment printing avoids kernel stalling behind slow serial console
+	  and thus avoids disabling interrupt too long, or userspace timing out during
+	  heavy printing.
+
+config NVT_FRAGMENT_PRINTK_SIZE
+	int "Default fragment size for fragment printk (24-1024)"
+	range 24 1024
+	depends on NVT_FRAGMENT_PRINTK
+	default "48"
+	help
+	  Default fixed string length for fragment printk.
+	  This is for fragment printk size which break message into fixed length string.
+	  If input text is more lengther than this size, it will fragment it.
+	  And then write into log buffer.
+
+config NVT_FRAGMENT_PRINTK_MESSAGE_MERGER
+	default y
+	bool "Merge message of fragment printk"
+	depends on NVT_FRAGMENT_PRINTK
+	help
+	  This option enables merging message of fragment printk.
+	  Since fragment printk will break down message into fixed length string,
+	  this option will merge these fragments after reading from log buffer
+	  If not sure, set Y
+
+config NVT_PRINTK
+	default y
+	select PRINTK
+	select DYNAMIC_DEBUG
+	select NVT_DEVICE
+	bool "Novatek Printk API"
+
+config NVT_PRINTK_TEST
+	bool "Test driver for Novatek Printk API"
+	depends on NVT_PRINTK
+	default n
+
+config NVT_PRINTK_TEST_MOD
+	tristate "Module test driver for Novatek Printk API"
+	depends on NVT_PRINTK
+	default n
+
+config NVT_PROFILER
+	bool "Novatek Profilers"
+	depends on PLAT_NOVATEK
+	depends on ARM || ARM64
+	depends on FTRACE
+	select KPROBES
+	select KRETPROBES
+	select EVENT_TRACING
+	default y
+
+config HOTPLUG_CPU0
+	bool "Support hotplug CPU0"
+	depends on HOTPLUG_CPU
+	default n
+	help
+	  Say Y here to experiment with turning primary CPU0 off and on.
+	  CPU0 can be controlled through /sys/devices/system/cpu/cpu0.
+
+config NVT_PSCI_NO_HOTPLUG_TOS_CPU
+	bool "Forbid hotplug TOS resident CPU"
+	select ARM_PSCI if ARM
+	select ARM_PSCI_FW
+	depends on HOTPLUG_CPU
+	default n
+	help
+	  Prevent TOS resident CPU from being hotplugged
+
+config NVT_PSCI_RESIDENT_CPU_FALLBACK
+	bool "TOS resident CPU default fallback to CPU1"
+	select ARM_PSCI if ARM
+	select ARM_PSCI_FW
+	default n
+	help
+	  Fallback TOS resident CPU to CPU1 if kernel does not recognize
+	  the TOS reply.
+
+config NVT_PSCI_POWER_CONTROL
+	bool "Novatek PSCI Power Control"
+	select ARM_PSCI if ARM
+	select ARM_PSCI_FW
+	select HOTPLUG_CPU0
+	select NVT_PSCI_NO_HOTPLUG_TOS_CPU
+	select NVT_PSCI_RESIDENT_CPU_FALLBACK
+	select CPU_IDLE
+	select ARM_CPUIDLE
+	default y if !CONFIG_ARCH_NVT72673
+	help
+	  Support Novatek power control via PSCI
+
+config NVT_OBSCURE_CLK_INFO
+	bool "Obscure clk information"
+	default n
+	help
+	  Obscure clk information avoids customer easy to read.
+
+config NVT_DEVICE
+	default y
+	select CMA
+	select DEBUG_DEVRES
+	bool "Novatek Device Driver API"
+
+config NVT_DEVICE_TEST
+	default n
+	bool "Novatek Device Driver API Test"
+
+config NVT_DEVICE_FOR_NTK
+	bool "Novatek Device Driver API (NTK compability workaround)"
+	default n
+
+config NVT_OTP_SUPPORT
+	bool "NVT OTP(one time programmable) support"
+	depends on ARCH_NVT_IVOT_V7
+	default n
+	help
+	  This option will configure the NVT OTP(one time programmable) function which can be used call OTP api.
+
+config NVT_HDAL_BUILD_IN
+	bool "Novatek IVOT HDAL for Media device drivers support"
+	depends on ARCH_NVT_IVOT_V7
+	select NVT_VOS_KWRAP
+	select NVT_HDAL_KDRV_COMM
+	select NVT_HDAL_KDRV_GFX2D
+	select NVT_HDAL_KDRV_AFFINE
+	select NVT_HDAL_KDRV_AFFINE_NEON
+	select NVT_HDAL_KDRV_VIDEOCAPTURE
+	select NVT_HDAL_KDRV_VIDEOPROCESS
+	select NVT_HDAL_KFLOW_COMMON
+	select NVT_HDAL_KFLOW_GFX2D
+	select NVT_HDAL_KFLOW_VIDEOSPRITE
+	select NVT_HDAL_KFLOW_VIDEOCAPTURE
+	select NVT_HDAL_KFLOW_VIDEOPROCESS
+	help
+	  Enable this option will let a part of your hdal driver link to uImage
+	  You could select which module want to link in the submenu.
+
+source "drivers/soc/nvt/Kconfig.drv"
+source "drivers/soc/nvt/Kconfig.kdebugd"
+source "drivers/soc/nvt/nvt_debugger/Kconfig.nvt_debugger"
+source "drivers/soc/nvt/nvt_hdal/Kconfig"
+
+endmenu

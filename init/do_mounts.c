@@ -35,6 +35,10 @@
 
 #include "do_mounts.h"
 
+#ifdef CONFIG_MTD_UBI_SECURITY
+#include <linux/reboot.h>       /* For kernel_power_off() */
+#endif
+
 int __initdata rd_doload;	/* 1 = load RAM disk, 0 = don't load */
 
 int root_mountflags = MS_RDONLY | MS_SILENT;
@@ -363,7 +367,19 @@ static void __init get_fs_names(char *page)
 static int __init do_mount_root(char *name, char *fs, int flags, void *data)
 {
 	struct super_block *s;
-	int err = sys_mount(name, "/root", fs, flags, data);
+	int err = 0;
+
+#ifdef CONFIG_MTD_UBI_SECURITY
+	/* Only mount rootfs need force add mountflag(rootflags) */
+	if (nvt_security_secbooting()) {
+		if (!data || !strstr((char *) data, "nvt_security")) {
+			pr_err("Security Boot Error! Need add 'rootflags=nvt_security' into kercmd line\n");
+			kernel_power_off();
+		}
+	}
+#endif
+
+	err = sys_mount(name, "/root", fs, flags, data);
 	if (err)
 		return err;
 
@@ -566,13 +582,19 @@ void __init prepare_namespace(void)
 	wait_for_device_probe();
 
 	md_run_setup();
+	dm_run_setup();
 
 	if (saved_root_name[0]) {
 		root_device_name = saved_root_name;
 		if (!strncmp(root_device_name, "mtd", 3) ||
 		    !strncmp(root_device_name, "ubi", 3)) {
+#if defined(CONFIG_DM_NFSB_ROOT)
+			panic("MTD and UBI devices not supported when NFSB is required.");
+			goto out;
+#else
 			mount_block_root(root_device_name, root_mountflags);
 			goto out;
+#endif
 		}
 		ROOT_DEV = name_to_dev_t(root_device_name);
 		if (strncmp(root_device_name, "/dev/", 5) == 0)
@@ -596,6 +618,11 @@ void __init prepare_namespace(void)
 
 	if (is_floppy && rd_doload && rd_load_disk(0))
 		ROOT_DEV = Root_RAM0;
+
+	/* If this succeeds, the ROOT_DEV will have changed. */
+#if defined(CONFIG_DM_NFSB_ROOT)	
+	ROOT_DEV = dm_mount_nfsb(ROOT_DEV);
+#endif	
 
 	mount_root();
 out:

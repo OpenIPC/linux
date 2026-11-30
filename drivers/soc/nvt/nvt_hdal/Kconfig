@@ -1,0 +1,102 @@
+menu "Novatek HDAL Drivers"
+
+config NVT_VOS_KWRAP
+	bool "Novatek vos basic handling API"
+	default y
+	depends on NVT_HDAL_BUILD_IN
+	help
+	  Novatek VOS api to provide basic multi-OS interface.
+
+config NVT_HDAL_KDRV_COMM
+	bool "Novatek hdal k-driver common"
+	default y
+	depends on NVT_HDAL_BUILD_IN && NVT_VOS_KWRAP
+	help
+	  Novatek hdal k-driver's common module group
+
+config NVT_HDAL_KDRV_GFX2D
+	bool "Novatek hdal k-driver graphic"
+	default y
+	depends on NVT_HDAL_BUILD_IN && NVT_VOS_KWRAP && NVT_HDAL_KDRV_COMM
+	help
+	  Novatek hdal k-driver's graphic module group
+
+config NVT_HDAL_KDRV_AFFINE
+	bool "Novatek hdal k-driver affine"
+	default y
+	depends on NVT_HDAL_BUILD_IN && NVT_VOS_KWRAP && NVT_HDAL_KDRV_COMM
+	help
+	  Novatek hdal k-driver's affine group
+
+config NVT_HDAL_KDRV_AFFINE_NEON
+	bool "Novatek hdal k-driver affine neon"
+	default y
+	depends on NVT_HDAL_BUILD_IN && NVT_VOS_KWRAP && NVT_HDAL_KDRV_COMM
+	help
+	  Novatek hdal k-driver's affine neon group
+
+config NVT_HDAL_KDRV_VIDEOCAPTURE
+	bool "Novatek hdal k-driver video catpure"
+	default y
+	depends on NVT_HDAL_BUILD_IN && NVT_VOS_KWRAP && NVT_HDAL_KDRV_COMM
+	help
+	  Novatek hdal k-driver's video catpure module group
+
+config NVT_HDAL_KDRV_VIDEOPROCESS
+	bool "Novatek hdal k-driver video process"
+	default y
+	depends on NVT_HDAL_BUILD_IN && NVT_VOS_KWRAP && NVT_HDAL_KDRV_COMM
+	help
+	  Novatek hdal k-driver's video process module group
+
+config NVT_HDAL_KFLOW_COMMON
+	bool "Novatek hdal k-flow common"
+	default y
+	depends on NVT_HDAL_KDRV_GFX2D
+	help
+	  Novatek hdal k-flow's common module group
+
+config NVT_HDAL_KFLOW_GFX2D
+	bool "Novatek hdal k-flow graphic"
+	default y
+	depends on NVT_HDAL_KFLOW_COMMON && NVT_HDAL_KDRV_GFX2D
+	help
+	  Novatek hdal k-flow's gfx group
+
+config NVT_HDAL_KFLOW_VIDEOSPRITE
+	bool "Novatek hdal k-flow video sprite"
+	default y
+	depends on NVT_HDAL_KFLOW_COMMON && NVT_HDAL_KDRV_GFX2D
+	help
+	  Novatek hdal k-flow's video sprite
+
+config NVT_HDAL_KFLOW_VIDEOCAPTURE
+	bool "Novatek hdal k-flow video catpure"
+	default y
+	depends on NVT_HDAL_KFLOW_COMMON && NVT_HDAL_KDRV_VIDEOCAPTURE
+	help
+	  Novatek hdal k-flow's video capture group
+
+config NVT_HDAL_KFLOW_VIDEOPROCESS
+	bool "Novatek hdal k-flow video process"
+	default y
+	depends on NVT_HDAL_KFLOW_COMMON && NVT_HDAL_KDRV_VIDEOPROCESS
+	help
+	  Novatek hdal k-flow's video process group
+
+config NVT_HDAL_ONLY_BASIC_FUNCTIONS
+	bool "Novatek HDAL Media drivers with only basic functions"
+	depends on ARCH_NVT_IVOT_V7
+	default n
+	help
+	  Meida drivers supports only basic features for reducing memory or code size.
+	  Such as audio resample or software jpeg decode.
+
+config NVT_HDAL_REMOVE_DEBUG_LOG
+	bool "Novatek HDAL Media drivers without debug log"
+	depends on ARCH_NVT_IVOT_V7
+	default n
+	help
+	  Meida drivers remove debug log for reducing memory or code size.  
+
+endmenu

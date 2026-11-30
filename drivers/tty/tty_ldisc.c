@@ -40,6 +40,11 @@ enum {
  *	callers who will do ldisc lookups and cannot sleep.
  */
 
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+extern struct tty_struct *INPUT_tty;
+extern int console_portnum;
+#endif
+
 static DEFINE_RAW_SPINLOCK(tty_ldiscs_lock);
 /* Line disc dispatch table */
 static struct tty_ldisc_ops *tty_ldiscs[NR_LDISCS];
@@ -702,8 +707,26 @@ void tty_ldisc_hangup(struct tty_struct *tty, bool reinit)
 int tty_ldisc_setup(struct tty_struct *tty, struct tty_struct *o_tty)
 {
 	int retval = tty_ldisc_open(tty, tty->ldisc);
-	if (retval)
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+	char buf[6];	/* console name of one digit port number */
+
+	snprintf(buf, 6, "ttyS%d", console_portnum);
+
+	if (!strncmp(buf, tty->name, strlen(buf))) {
+		INPUT_tty = tty;
+	}
+#endif // CONFIG_SERIAL_INPUT_MANIPULATION
+
+	if (retval) {
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+		if ((INPUT_tty != NULL) &&
+			(!strncmp(tty->name, buf, strlen(buf)))) {
+			INPUT_tty = NULL;
+		}
+
+#endif
 		return retval;
+	}
 
 	if (o_tty) {
 		retval = tty_ldisc_open(o_tty, o_tty->ldisc);

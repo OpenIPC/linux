@@ -56,6 +56,10 @@
 #include "braille.h"
 #include "internal.h"
 
+#ifdef CONFIG_EARLY_PRINTK_DIRECT
+extern void printascii(char *);
+#endif
+
 int console_printk[4] = {
 	CONSOLE_LOGLEVEL_DEFAULT,	/* console_loglevel */
 	MESSAGE_LOGLEVEL_DEFAULT,	/* default_message_loglevel */
@@ -256,6 +260,10 @@ EXPORT_SYMBOL(console_set_on_cmdline);
 /* Flag: console code may call schedule() */
 static int console_may_schedule;
 
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+int console_portnum = 0;
+EXPORT_SYMBOL(console_portnum);
+#endif
 /*
  * The printk log buffer consists of a chain of concatenated variable
  * length records. Every record starts with a record header, containing
@@ -338,11 +346,26 @@ struct printk_log {
 	u8 facility;		/* syslog facility */
 	u8 flags:5;		/* internal record flags */
 	u8 level:3;		/* syslog level */
+#ifdef CONFIG_PRINTK_CPUID
+	u16 cpuid;		/* CPU invoking the print */
+#endif
 }
 #ifdef CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS
 __packed __aligned(4)
 #endif
 ;
+
+#ifdef CONFIG_NVT_FRAGMENT_PRINTK
+extern int frag_flag_check(enum log_flags flags);
+extern u16 frag_pre_handle(const char *text, u16 textlen);
+extern char *frag_post_handle(unsigned long taddr, u16 *textlen, struct printk_log *msg);
+extern int msg_frag_flag_check(char *text);
+#else
+int frag_flag_check(enum log_flags flags) { return 0; }
+u16 frag_pre_handle(const char *text, u16 textlen) { return textlen; }
+char *frag_post_handle(unsigned long taddr, u16 *textlen, struct printk_log *msg) { return 0; }
+int msg_frag_flag_check(char *text) { return 0; }
+#endif
 
 /*
  * The logbuf_lock protects kmsg buffer, indices, counters.  This can be taken
@@ -533,11 +556,19 @@ static u32 truncate_msg(u16 *text_len, u16 *trunc_msg_len,
 static int log_store(int facility, int level,
 		     enum log_flags flags, u64 ts_nsec,
 		     const char *dict, u16 dict_len,
-		     const char *text, u16 text_len)
+		     const char *text, u16 text_len,
+		     const u16 cpuid)
 {
 	struct printk_log *msg;
 	u32 size, pad_len;
 	u16 trunc_msg_len = 0;
+#ifdef CONFIG_NVT_FRAGMENT_PRINTK
+	u32 total_len = 0;
+
+	do {
+		if (!oops_in_progress)
+			text_len = frag_pre_handle(text, text_len);
+#endif
 
 	/* number of '\0' padding bytes to next message */
 	size = msg_used_size(text_len, dict_len, &pad_len);
@@ -581,11 +612,22 @@ static int log_store(int facility, int level,
 	memset(log_dict(msg) + dict_len, 0, pad_len);
 	msg->len = size;
 
+#ifdef CONFIG_PRINTK_CPUID
+	msg->cpuid = cpuid;
+#endif
+
 	/* insert message */
 	log_next_idx += msg->len;
 	log_next_seq++;
 
+#ifdef CONFIG_NVT_FRAGMENT_PRINTK
+		total_len += msg->text_len;
+	} while ((text = frag_post_handle((unsigned long)text, &text_len, msg)));
+
+	return total_len;
+#else
 	return msg->text_len;
+#endif
 }
 
 int dmesg_restrict = IS_ENABLED(CONFIG_SECURITY_DMESG_RESTRICT);
@@ -645,6 +687,9 @@ static ssize_t msg_print_ext_header(char *buf, size_t size,
 	u64 ts_usec = msg->ts_nsec;
 	char cont = '-';
 
+	if (frag_flag_check(prev_flags))
+		return 0;
+
 	do_div(ts_usec, 1000);
 
 	/*
@@ -678,7 +723,11 @@ static ssize_t msg_print_ext_body(char *buf, size_t size,
 		else
 			append_char(&p, e, c);
 	}
-	append_char(&p, e, '\n');
+
+	if (msg_frag_flag_check(text))
+		return p - buf;
+	else
+		append_char(&p, e, '\n');
 
 	if (dict_len) {
 		bool line = true;
@@ -788,7 +837,7 @@ static ssize_t devkmsg_read(struct file *file, char __user *buf,
 {
 	struct devkmsg_user *user = file->private_data;
 	struct printk_log *msg;
-	size_t len;
+	size_t len = 0;
 	ssize_t ret;
 
 	if (!user)
@@ -813,25 +862,29 @@ static ssize_t devkmsg_read(struct file *file, char __user *buf,
 		raw_spin_lock_irq(&logbuf_lock);
 	}
 
-	if (user->seq < log_first_seq) {
-		/* our last seen message is gone, return error and reset */
-		user->idx = log_first_idx;
-		user->seq = log_first_seq;
-		ret = -EPIPE;
-		raw_spin_unlock_irq(&logbuf_lock);
-		goto out;
-	}
+	do {
 
-	msg = log_from_idx(user->idx);
-	len = msg_print_ext_header(user->buf, sizeof(user->buf),
+		if (user->seq < log_first_seq) {
+			/* our last seen message is gone, return error and reset */
+			user->idx = log_first_idx;
+			user->seq = log_first_seq;
+			ret = -EPIPE;
+			raw_spin_unlock_irq(&logbuf_lock);
+			goto out;
+		}
+
+		msg = log_from_idx(user->idx);
+		len += msg_print_ext_header(user->buf, sizeof(user->buf),
 				   msg, user->seq, user->prev);
-	len += msg_print_ext_body(user->buf + len, sizeof(user->buf) - len,
+		len += msg_print_ext_body(user->buf + len, sizeof(user->buf) - len,
 				  log_dict(msg), msg->dict_len,
 				  log_text(msg), msg->text_len);
 
-	user->prev = msg->flags;
-	user->idx = log_next(user->idx);
-	user->seq++;
+		user->prev = msg->flags;
+		user->idx = log_next(user->idx);
+		user->seq++;
+	} while (frag_flag_check(msg->flags));
+
 	raw_spin_unlock_irq(&logbuf_lock);
 
 	if (len > count) {
@@ -1171,6 +1224,23 @@ static inline void boot_delay_msec(int level)
 static bool printk_time = IS_ENABLED(CONFIG_PRINTK_TIME);
 module_param_named(time, printk_time, bool, S_IRUGO | S_IWUSR);
 
+#ifdef CONFIG_PRINTK_CPUID
+static bool printk_cpuid = 1;
+module_param_named(cpuid, printk_cpuid, bool, S_IRUGO | S_IWUSR);
+
+static size_t print_cpuid(u16 cpuid, char *buf)
+{
+
+	if (unlikely(!printk_cpuid))
+		return 0;
+
+	if (!buf)
+		return (size_t)snprintf(NULL, 0, "[%d-", cpuid);
+
+	return (size_t)snprintf(buf, 6, "[%d-", cpuid);
+}
+#endif /* CONFIG_PRINTK_CPUID */
+
 static size_t print_time(u64 ts, char *buf)
 {
 	unsigned long rem_nsec;
@@ -1180,11 +1250,23 @@ static size_t print_time(u64 ts, char *buf)
 
 	rem_nsec = do_div(ts, 1000000000);
 
-	if (!buf)
-		return snprintf(NULL, 0, "[%5lu.000000] ", (unsigned long)ts);
+#ifdef CONFIG_PRINTK_CPUID
+	if (likely(printk_cpuid)) {
 
-	return sprintf(buf, "[%5lu.%06lu] ",
+		if (!buf)
+			return (size_t)snprintf(NULL, 0, "%lu.000000] ", (unsigned long)ts);
+
+		return (size_t)sprintf(buf, "%lu.%06lu] ",
+			(unsigned long)ts, (rem_nsec / 1000));
+	} else
+#endif /* CONFIG_PRINTK_CPUID */
+	{
+		if (!buf)
+			return snprintf(NULL, 0, "[%5lu.000000] ", (unsigned long)ts);
+
+		return sprintf(buf, "[%5lu.%06lu] ",
 		       (unsigned long)ts, rem_nsec / 1000);
+	}
 }
 
 static size_t print_prefix(const struct printk_log *msg, bool syslog, char *buf)
@@ -1206,6 +1288,9 @@ static size_t print_prefix(const struct printk_log *msg, bool syslog, char *buf)
 		}
 	}
 
+#ifdef CONFIG_PRINTK_CPUID
+	len += print_cpuid(msg->cpuid, buf ? buf + len : NULL);
+#endif
 	len += print_time(msg->ts_nsec, buf ? buf + len : NULL);
 	return len;
 }
@@ -1636,6 +1721,9 @@ static struct cont {
 	u64 ts_nsec;			/* time of first print */
 	u8 level;			/* log level of first message */
 	u8 facility;			/* log facility of first message */
+#ifdef CONFIG_PRINTK_CPUID
+	u16 cpuid;			/* CPU invoking the print */
+#endif
 	enum log_flags flags;		/* prefix, newline flags */
 	bool flushed:1;			/* buffer sealed and committed */
 } cont;
@@ -1652,21 +1740,33 @@ static void cont_flush(void)
 		 * console; wait for the console to pick up the rest of the
 		 * line. LOG_NOCONS suppresses a duplicated output.
 		 */
+#ifdef CONFIG_PRINTK_CPUID
 		log_store(cont.facility, cont.level, cont.flags | LOG_NOCONS,
-			  cont.ts_nsec, NULL, 0, cont.buf, cont.len);
+			  cont.ts_nsec, NULL, 0, cont.buf, cont.len,
+			  cont.cpuid);
+#else
+		log_store(cont.facility, cont.level, cont.flags | LOG_NOCONS,
+			  cont.ts_nsec, NULL, 0, cont.buf, cont.len, 0);
+#endif
 		cont.flushed = true;
 	} else {
 		/*
 		 * If no fragment of this line ever reached the console,
 		 * just submit it to the store and free the buffer.
 		 */
+#ifdef CONFIG_PRINTK_CPUID
 		log_store(cont.facility, cont.level, cont.flags, 0,
-			  NULL, 0, cont.buf, cont.len);
+			  NULL, 0, cont.buf, cont.len, cont.cpuid);
+#else
+		log_store(cont.facility, cont.level, cont.flags, 0,
+			  NULL, 0, cont.buf, cont.len, 0);
+#endif
 		cont.len = 0;
 	}
 }
 
-static bool cont_add(int facility, int level, enum log_flags flags, const char *text, size_t len)
+static bool cont_add(int facility, int level, enum log_flags flags, const char *text, size_t len,
+		     const u16 cpuid)
 {
 	if (cont.len && cont.flushed)
 		return false;
@@ -1693,6 +1793,9 @@ static bool cont_add(int facility, int level, enum log_flags flags, const char *
 
 	memcpy(cont.buf + cont.len, text, len);
 	cont.len += len;
+#ifdef CONFIG_PRINTK_CPUID
+	cont.cpuid = cpuid;
+#endif
 
 	// The original flags come from the first line,
 	// but later continuations can add a newline.
@@ -1713,6 +1816,9 @@ static size_t cont_print_text(char *text, size_t size)
 	size_t len;
 
 	if (cont.cons == 0 && (console_prev & LOG_NEWLINE)) {
+#ifdef CONFIG_PRINTK_CPUID
+		textlen += print_cpuid(cont.cpuid, text);
+#endif
 		textlen += print_time(cont.ts_nsec, text);
 		size -= textlen;
 	}
@@ -1735,7 +1841,7 @@ static size_t cont_print_text(char *text, size_t size)
 	return textlen;
 }
 
-static size_t log_output(int facility, int level, enum log_flags lflags, const char *dict, size_t dictlen, char *text, size_t text_len)
+static size_t log_output(int facility, int level, enum log_flags lflags, const char *dict, size_t dictlen, char *text, size_t text_len, const u16 this_cpu)
 {
 	/*
 	 * If an earlier line was buffered, and we're a continuation
@@ -1743,7 +1849,7 @@ static size_t log_output(int facility, int level, enum log_flags lflags, const c
 	 */
 	if (cont.len) {
 		if (cont.owner == current && (lflags & LOG_CONT)) {
-			if (cont_add(facility, level, lflags, text, text_len))
+			if (cont_add(facility, level, lflags, text, text_len, this_cpu))
 				return text_len;
 		}
 		/* Otherwise, make sure it's flushed */
@@ -1756,12 +1862,12 @@ static size_t log_output(int facility, int level, enum log_flags lflags, const c
 
 	/* If it doesn't end in a newline, try to buffer the current line */
 	if (!(lflags & LOG_NEWLINE)) {
-		if (cont_add(facility, level, lflags, text, text_len))
+		if (cont_add(facility, level, lflags, text, text_len, this_cpu))
 			return text_len;
 	}
 
 	/* Store it in the record log */
-	return log_store(facility, level, lflags, 0, dict, dictlen, text, text_len);
+	return log_store(facility, level, lflags, 0, dict, dictlen, text, text_len, this_cpu);
 }
 
 asmlinkage int vprintk_emit(int facility, int level,
@@ -1824,7 +1930,7 @@ asmlinkage int vprintk_emit(int facility, int level,
 		/* emit KERN_CRIT message */
 		printed_len += log_store(0, 2, LOG_PREFIX|LOG_NEWLINE, 0,
 					 NULL, 0, recursion_msg,
-					 strlen(recursion_msg));
+					 strlen(recursion_msg), this_cpu);
 	}
 
 	nmi_message_lost = get_nmi_message_lost();
@@ -1833,7 +1939,7 @@ asmlinkage int vprintk_emit(int facility, int level,
 				     "BAD LUCK: lost %d message(s) from NMI context!",
 				     nmi_message_lost);
 		printed_len += log_store(0, 2, LOG_PREFIX|LOG_NEWLINE, 0,
-					 NULL, 0, textbuf, text_len);
+					 NULL, 0, textbuf, text_len, this_cpu);
 	}
 
 	/*
@@ -1870,13 +1976,17 @@ asmlinkage int vprintk_emit(int facility, int level,
 		}
 	}
 
+#ifdef CONFIG_EARLY_PRINTK_DIRECT
+	printascii(text);
+#endif
+
 	if (level == LOGLEVEL_DEFAULT)
 		level = default_message_loglevel;
 
 	if (dict)
 		lflags |= LOG_PREFIX|LOG_NEWLINE;
 
-	printed_len += log_output(facility, level, lflags, dict, dictlen, text, text_len);
+	printed_len += log_output(facility, level, lflags, dict, dictlen, text, text_len, this_cpu);
 
 	logbuf_cpu = UINT_MAX;
 	raw_spin_unlock(&logbuf_lock);
@@ -2104,6 +2214,9 @@ static int __init console_setup(char *str)
 
 	__add_preferred_console(buf, idx, options, brl_options);
 	console_set_on_cmdline = 1;
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+	console_portnum = idx;
+#endif
 	return 1;
 }
 __setup("console=", console_setup);

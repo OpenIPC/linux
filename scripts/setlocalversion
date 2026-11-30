@@ -11,11 +11,17 @@
 
 usage() {
 	echo "Usage: $0 [--save-scmversion] [srctree]" >&2
+	echo "       $0 [--show-nvtver]" >&2
 	exit 1
 }
 
 scm_only=false
 srctree=.
+if test "$1" = "--show-nvtver"; then
+	head=`git rev-parse --verify --short HEAD 2>/dev/null`
+	echo $head
+	exit 1
+fi
 if test "$1" = "--save-scmversion"; then
 	scm_only=true
 	shift
@@ -143,7 +149,7 @@ fi
 if test -e include/config/auto.conf; then
 	. include/config/auto.conf
 else
-	echo "Error: kernelrelease not valid - run 'make prepare' to update it" >&2
+	echo "Error: kernelrelease not valid - run 'make prepare' to update it"
 	exit 1
 fi
 

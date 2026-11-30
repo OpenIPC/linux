@@ -516,6 +516,10 @@ void __init mem_init(void)
 #ifdef CONFIG_MODULES
 			"    modules : 0x%08lx - 0x%08lx   (%4ld MB)\n"
 #endif
+#ifdef CONFIG_KASAN
+			"    kasan   : 0x%08lx - 0x%08lx   (%4ld MB)\n"
+			"    kasanoff: 0x%08lx                      \n"
+#endif
 			"      .text : 0x%p" " - 0x%p" "   (%4td kB)\n"
 			"      .init : 0x%p" " - 0x%p" "   (%4td kB)\n"
 			"      .data : 0x%p" " - 0x%p" "   (%4td kB)\n"
@@ -536,6 +540,10 @@ void __init mem_init(void)
 #endif
 #ifdef CONFIG_MODULES
 			MLM(MODULES_VADDR, MODULES_END),
+#endif
+#ifdef CONFIG_KASAN
+			MLM(KASAN_SHADOW_START, KASAN_SHADOW_END),
+			KASAN_SHADOW_OFFSET,
 #endif
 
 			MLK_ROUNDUP(_text, _etext),
@@ -571,6 +579,70 @@ void __init mem_init(void)
 		sysctl_overcommit_memory = OVERCOMMIT_ALWAYS;
 	}
 }
+
+
+#ifdef CONFIG_MEMORY_HOTPLUG
+int arch_add_memory(int nid, u64 start, u64 size, bool for_device)
+{
+	pg_data_t *pgdat;
+	struct zone *zone;
+	unsigned long start_pfn = start >> PAGE_SHIFT;
+	unsigned long pfn=0;
+	unsigned long nr_pages = size >> PAGE_SHIFT;
+	int ret;
+	memblock_mark_nomap(start, size);
+
+	pgdat = NODE_DATA(nid);
+
+#ifdef CONFIG_HIGHMEM
+	if (size) {
+		zone = pgdat->node_zones +
+			zone_for_memory(nid, start, size, ZONE_HIGHMEM, for_device);
+
+		ret = __add_pages(nid, zone, start_pfn, nr_pages);
+		#if 1
+			/* online_page_range is called later and expects pages reserved */
+			for (pfn = start_pfn; pfn < start_pfn + nr_pages; pfn++) {
+				SetPageReserved(pfn_to_page(pfn));
+			}
+		#endif
+
+	}
+#else
+	if (size) {
+		zone = pgdat->node_zones +
+			zone_for_memory(nid, start, size, ZONE_NORMAL, for_device);
+		ret = __add_pages(nid, zone, start_pfn, nr_pages);
+	}
+#endif
+
+	memblock_clear_nomap(start, size);
+
+	if (ret)
+		printk("%s: Problem encountered in __add_pages() as ret=%d\n",
+		__func__,  ret);
+
+	return ret;
+}
+#ifdef CONFIG_MEMORY_HOTREMOVE
+int arch_remove_memory(u64 start, u64 size)
+{
+	unsigned long start_pfn = start >> PAGE_SHIFT;
+	unsigned long nr_pages = size >> PAGE_SHIFT;
+	struct zone *zone;
+	int ret;
+
+	zone = page_zone(pfn_to_page(start_pfn));
+	ret = __remove_pages(zone, start_pfn, nr_pages);
+	if (ret)
+		pr_warn("%s: Problem encountered in __remove_pages() as"
+			" ret=%d\n", __func__,  ret);
+	return ret;
+}
+#endif
+#endif
+
+
 
 #ifdef CONFIG_DEBUG_RODATA
 struct section_perm {

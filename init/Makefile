@@ -5,11 +5,8 @@
 ccflags-y := -fno-function-sections -fno-data-sections
 
 obj-y                          := main.o version.o mounts.o
-ifneq ($(CONFIG_BLK_DEV_INITRD),y)
 obj-y                          += noinitramfs.o
-else
 obj-$(CONFIG_BLK_DEV_INITRD)   += initramfs.o
-endif
 obj-$(CONFIG_GENERIC_CALIBRATE_DELAY) += calibrate.o
 
 ifneq ($(CONFIG_ARCH_INIT_TASK),y)
@@ -20,6 +17,8 @@ mounts-y			:= do_mounts.o
 mounts-$(CONFIG_BLK_DEV_RAM)	+= do_mounts_rd.o
 mounts-$(CONFIG_BLK_DEV_INITRD)	+= do_mounts_initrd.o
 mounts-$(CONFIG_BLK_DEV_MD)	+= do_mounts_md.o
+mounts-$(CONFIG_BLK_DEV_DM)	+= do_mounts_dm.o
+mounts-$(CONFIG_DM_NFSB)	+= do_mounts_nfsb.o nfsb.o
 
 # dependencies on generated files need to be listed explicitly
 $(obj)/version.o: include/generated/compile.h
@@ -36,3 +35,14 @@ include/generated/compile.h: FORCE
 	@$($(quiet)chk_compile.h)
 	$(Q)$(CONFIG_SHELL) $(srctree)/scripts/mkcompile_h $@ \
 	"$(UTS_MACHINE)" "$(CONFIG_SMP)" "$(CONFIG_PREEMPT)" "$(CC) $(KBUILD_CFLAGS)"
+
+include/generated/nvt_kconfig.h: FORCE
+	$(Q)echo '  CHK     $@'
+ifeq (,$(wildcard include/generated/nvt_kconfig.h))
+	$(Q)echo '  GEN     $@'
+	$(Q)mkdir -p include/generated
+	$(Q)echo "#ifndef __NVT_KCONFIG_NAME__" > $@
+	$(Q)echo "#define __NVT_KCONFIG_NAME__" >> $@
+	$(Q)echo "#define NVT_KCONFIG_NAME \"dummy_defconfig\"" >> $@
+	$(Q)echo "#endif" >> $@
+endif

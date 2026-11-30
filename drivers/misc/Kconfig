@@ -766,6 +766,62 @@ config PANEL_BOOT_MESSAGE
 	  An empty message will only clear the display at driver init time. Any other
 	  printf()-formatted message is valid with newline and escape codes.
 
+config UID_SYS_STATS
+	bool "Per-UID statistics"
+	depends on PROFILING && TASK_XACCT && TASK_IO_ACCOUNTING
+	help
+	  Per UID based cpu time statistics exported to /proc/uid_cputime
+	  Per UID based io statistics exported to /proc/uid_io
+	  Per UID based procstat control in /proc/uid_procstat
+
+config UID_SYS_STATS_DEBUG
+	bool "Per-TASK statistics"
+	depends on UID_SYS_STATS
+	default n
+	help
+	  Per TASK based io statistics exported to /proc/uid_io
+
+config MEMORY_STATE_TIME
+	tristate "Memory freq/bandwidth time statistics"
+	depends on PROFILING
+	help
+	  Memory time statistics exported to /sys/kernel/memory_state_time
+
+
+config NVT_KER_FM_SDCP_DRV
+	tristate "Novatek FM mode sdcp driver"
+	depends on PLAT_NOVATEK
+	default n
+	---help---
+	This driver used for Novatek fm tool sdcp driver
+
+config NVT_CRYPT_TEE_DRV_673
+	tristate "Novatek TEE mode crypto driver for NT72673 SOC"
+	depends on PLAT_NOVATEK && ARCH_NVT72673
+	default n
+	---help---
+	This driver used for Novatek tee mode crypto driver for NT72673 SOC
+
+config NVT_CRYPT_TEE_DRV_671
+	tristate "Novatek TEE mode crypto driver for NT72671 SOC"
+	depends on PLAT_NOVATEK && ARCH_NVT72671
+	default n
+	---help---
+	This driver used for Novatek tee mode crypto driver for NT72671 SOC
+
+config NVT_STBC_IPC_CTRL_STANDALONE
+	tristate "Novatek STBC IPC control (Standalone)"
+	default n
+	---help---
+	This driver used for Novatek STBC IPC control
+
+config NVT_AHBC_BARRIER
+	tristate "Novatek AHBC Barrier Interface"
+	depends on NVT_IVOT_PLAT_NA51068
+	default n
+	---help---
+	This driver used for Novatek AHBC Barrier control
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"

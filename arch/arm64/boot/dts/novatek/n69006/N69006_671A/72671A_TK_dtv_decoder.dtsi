@@ -1,0 +1,22 @@
+/* 
+* dtv_decoder.dtsi
+*/ 
+/ {
+    va_tbl {
+    va_0 {region = <0x00000000 0x100000>;};
+    va_1 {region = <0x00100000 0x100000>;};
+  };
+  dtv_tbl {
+    /* first write DPB0*/
+    dtv_0 {region = <0x0000000 0x7080000>;}; // UHD x 6frame
+    /* first write DPB1*/
+    dtv_1 {region = <0xB000000 0x7080000 >;}; // UHD x 6frame
+   };
+
+    uhd_tbl {
+    /* first write MAX UHD DPB0*/
+    dtv_0 {region = <0x0000000 0xB000000>;}; // UHD x 10frame
+    /* first write MAX UHD DPB1*/
+    dtv_1 {region = <0x7080000 0xB000000 >;}; // UHD x 10frame
+   };
+};

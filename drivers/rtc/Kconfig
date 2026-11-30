@@ -1195,6 +1195,30 @@ config RTC_DRV_OPAL
 	  This driver can also be built as a module. If so, the module
 	  will be called rtc-opal.
 
+choice
+	prompt "Novatek NA51055 RTC/DRTC driver"
+	depends on NVT_IVOT_PLAT_NA51055
+	help
+	  Select RTC/DRTC usage
+
+config RTC_DRV_NA51055
+	bool "Novatek NA51055 RTC driver"
+config DRTC_DRV_NA51055
+	bool "Novatek NA51055 DRTC driver"
+endchoice
+
+config RTC_DRV_NA51068
+	tristate "Novatek NA51068 RTC driver"
+	depends on NVT_IVOT_PLAT_NA51068
+	help
+	  If you say yes here you get support for the RTC on the Novatek NA51068.
+
+config RTC_DRV_NVTSOC
+	tristate "Novatek SOC RTC driver"
+	depends on PLAT_NOVATEK
+	help
+	  If you say yes here you get support for the RTC on the Novatek SOC.
+
 config RTC_DRV_ZYNQMP
 	tristate "Xilinx Zynq Ultrascale+ MPSoC RTC"
 	depends on OF

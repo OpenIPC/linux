@@ -18,6 +18,15 @@ config SECURITY_DMESG_RESTRICT
 
 	  If you are unsure how to answer this question, answer N.
 
+config SECURITY_PERF_EVENTS_RESTRICT
+	bool "Restrict unprivileged use of performance events"
+	depends on PERF_EVENTS
+	help
+	  If you say Y here, the kernel.perf_event_paranoid sysctl
+	  will be set to 3 by default, and no unprivileged use of the
+	  perf_event_open syscall will be permitted unless it is
+	  changed.
+
 config SECURITY
 	bool "Enable different security models"
 	depends on SYSFS
@@ -213,6 +222,25 @@ config DEFAULT_SECURITY
 	default "tomoyo" if DEFAULT_SECURITY_TOMOYO
 	default "apparmor" if DEFAULT_SECURITY_APPARMOR
 	default "" if DEFAULT_SECURITY_DAC
+
+config NVT_SECURITY
+	bool "Novatek Security"
+	default n
+	help
+	  This option for customer security settings.
+	  Any settings need be confirmed by customer.
+	  ..
+	  If unsure, select n.
+
+config DISABLE_SECBOOT_AUTH_BY_BS
+	bool "Disable Secure Boot Authentication by BS"
+	depends on NVT_SECURITY
+	default n
+	help
+	  Disable authentication depend on BS when secure boot.
+	  This option need the customer to confirm.
+	  We default disable this feature.
+	  If unsure, select n.
 
 endmenu
 

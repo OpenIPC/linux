@@ -75,6 +75,10 @@ struct dvb_demux_feed {
 		dmx_section_cb sec;
 	} cb;
 
+#ifdef CONFIG_NVT_DEMUX
+	dmx_ts_hdr_cb ts_hdr_cb;
+#endif
+
 	struct dvb_demux *demux;
 	void *priv;
 	int type;
@@ -136,6 +140,9 @@ struct dvb_demux {
 
 	ktime_t speed_last_time; /* for TS speed check */
 	uint32_t speed_pkts_cnt; /* for TS speed check */
+#ifdef CONFIG_NVT_DEMUX
+	u32 record_mode;
+#endif
 };
 
 int dvb_dmx_init(struct dvb_demux *dvbdemux);

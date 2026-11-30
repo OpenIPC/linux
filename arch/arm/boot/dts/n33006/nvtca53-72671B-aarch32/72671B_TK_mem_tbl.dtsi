@@ -1,0 +1,33 @@
+/* mem_tbl.dtsi - Device Tree Include file for NT72671b family SoC*/
+
+/{
+
+	memory_tbl {
+		#region-cells = <0x2>;
+		secure_os {         region = <0x00000000 0x02500000>; 	protect = "enable"; 	cma = "disable";};
+		hdmi_leon2 {        region = <0x02500000 0x00100000>; 	protect = "enable"; 	cma = "disable";};
+		pq_frc {            region = <0x02600000 0x00200000>; 	protect = "enable"; 	cma = "disable";};
+		l2dec {             region = <0x31100000 0x00200000>; 	protect = "disable"; 	cma = "disable";};
+		aud {               region = <0x31300000 0x00C00000>; 	protect = "enable"; 	cma = "disable";};
+		dsp {               region = <0x31F00000 0x01900000>; 	protect = "enable"; 	cma = "disable";};
+		demux {             region = <0x33800000 0x00C00000>; 	protect = "enable"; 	cma = "disable";};
+		osd {               region = <0x34400000 0x02C00000>; 	protect = "enable"; 	cma = "disable";};
+		atv_mau1 {          region = <0x37000000 0x08100000>; 	protect = "enable"; 	cma = "cma_zone_pre";};
+		pq_ldc {            region = <0x3F100000 0x00100000>; 	protect = "disable"; 	cma = "disable";};
+		vbi {               region = <0x3F200000 0x00040000>; 	protect = "enable"; 	cma = "disable";};
+		encrypt {           region = <0x3F240000 0x00040000>; 	protect = "enable"; 	cma = "disable";};
+		isdb_buffer {       region = <0x3F300000 0x00680000>; 	protect = "enable"; 	cma = "disable";};
+		encoder_n {         region = <0x3F980000 0x00180000>; 	protect = "disable"; 	cma = "disable";};
+		encoder_s {         region = <0x3FB00000 0x00500000>; 	protect = "disable"; 	cma = "disable";};
+		video_es {          region = <0x83800000 0x01400000>; 	protect = "disable"; 	cma = "disable";};
+		va {                region = <0x84C00000 0x00200000>; 	protect = "disable"; 	cma = "disable";};
+		dtv {               region = <0x84E00000 0x0B200000>; 	protect = "disable"; 	cma = "cma_zone_dtv";};
+		scs {               region = <0x33800000 0x00C00000>; 	protect = "disable"; 	cma = "disable";};
+		sbm {               region = <0x33800000 0x00C00000>; 	protect = "disable"; 	cma = "disable";};
+		atv {               region = <0x84E00000 0x05900000>; 	protect = "disable"; 	cma = "disable";};
+		osd2 {              region = <0x8A700000 0x01000000>; 	protect = "disable"; 	cma = "disable";};
+		fr2ip_dma_w {       region = <0x29000000 0x04000000>; 	protect = "enable"; 	cma = "cma_zone_fr2ip";};
+		pre_cma {           region = <0x2D000000 0x04000000>; 	protect = "enable"; 	cma = "cma_zone_pre";};
+		dtv_cma {           region = <0x80000000 0x03800000>; 	protect = "disable"; 	cma = "cma_zone_dtv";};
+	};
+};

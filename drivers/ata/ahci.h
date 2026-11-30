@@ -257,7 +257,13 @@ enum {
 	ICH_MAP				= 0x90, /* ICH MAP register */
 
 	/* em constants */
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	/* when connect to PM<port-id_15>
+	   the pp->em_priv[link->pmp=15] seems be overflow when set EM_MAX_SLOTS to 8 */
+	EM_MAX_SLOTS			= 16,
+#else
 	EM_MAX_SLOTS			= 8,
+#endif
 	EM_MAX_RETRY			= 5,
 
 	/* em_ctl bits */
@@ -364,6 +370,25 @@ struct ahci_host_priv {
 	int			(*get_irq_vector)(struct ata_host *host,
 						  int port);
 };
+
+struct ahci_nvt_plat_data {
+	void __iomem *gpio_ctrl;
+	void __iomem *phy_va_base;
+	int  gpio_num0;
+	int  gpio_num1;
+	int  gpio_num2;
+	int  gpio_num3;
+	int  gpio_num4;
+	u32 *temp_mem;
+	u32 out_range;
+	u32 skip_one;
+	u32 ata_hrst;
+	u32 *id_bitmap;
+	u32 powoffchk;
+	struct ata_host *host;
+	struct task_struct *powdet;
+};
+
 
 extern int ahci_ignore_sss;
 

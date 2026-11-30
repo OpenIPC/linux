@@ -2,6 +2,7 @@
 #define __LINUX_FOTG210_H
 
 #include <linux/usb/ehci-dbgp.h>
+#include <linux/clk.h>
 
 /* definitions used for the EHCI driver */
 
@@ -71,6 +72,14 @@ enum fotg210_hrtimer_event {
 	FOTG210_HRTIMER_NUM_EVENTS	/* Must come last */
 };
 #define FOTG210_HRTIMER_NO_EVENT	99
+
+/*
+ * Channel ID list.
+ */
+enum fotg210_channel_id {
+	FOTG210_0,
+	FOTG210_1,
+};
 
 struct fotg210_hcd {			/* one per controller */
 	/* timing support */
@@ -183,6 +192,11 @@ struct fotg210_hcd {			/* one per controller */
 
 	/* debug files */
 	struct dentry		*debug_dir;
+	struct clk              *clk;
+	struct clk              *phy_clk;
+	int                     channel;
+	void __iomem            *base_addr;
+	void __iomem            *phy_base_addr;
 };
 
 /* convert between an HCD pointer and the corresponding FOTG210_HCD */

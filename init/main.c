@@ -89,6 +89,10 @@
 #include <asm/sections.h>
 #include <asm/cacheflush.h>
 
+#if defined(CONFIG_NVT_GIT_INFO)
+#include <generated/nvt_kconfig.h>
+#endif
+
 static int kernel_init(void *);
 
 extern void init_IRQ(void);
@@ -504,6 +508,14 @@ asmlinkage __visible void __init start_kernel(void)
 	boot_cpu_init();
 	page_address_init();
 	pr_notice("%s", linux_banner);
+#if defined(CONFIG_NVT_GIT_INFO)
+	if (strlen(nvt_git_info))
+		pr_crit("NVT GIT info : %s\n", nvt_git_info);
+	pr_info("NVT Kconfig  : %s\n", NVT_KCONFIG_NAME);
+#endif
+#if defined(CONFIG_NVT_RELEASED_MODE)
+	pr_crit("Release mode of kernel\n");
+#endif
 	setup_arch(&command_line);
 	mm_init_cpumask(&init_mm);
 	setup_command_line(command_line);

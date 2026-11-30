@@ -139,6 +139,18 @@ config MMC_SDHCI_OF_AT91
 	help
 	  This selects the Atmel SDMMC driver
 
+config MMC_NVT_IVOT_SDC 
+	tristate "MMC_NVT_IVOT_SDC Secure Digital Host Controller Interface support"	
+	depends on MMC_SDHCI_PLTFM
+	depends on NVT_IVOT_PLAT_NA51068_CA53 || NVT_IVOT_PLAT_NA51068 || PLATFORM_NA51039 || PLATFORM_GM8296
+	help
+	  This selects the novatek ivot sdc controller.
+
+	  If you have a novatek ivot sdc SD Host Controller, say Y or M here. You
+	  also need to enable an appropriate bus interface.
+
+	  If unsure, say N.
+
 config MMC_SDHCI_OF_ESDHC
 	tristate "SDHCI OF support for the Freescale eSDHC controller"
 	depends on MMC_SDHCI_PLTFM
@@ -188,6 +200,135 @@ config MMC_SDHCI_ESDHC_IMX
 	  If you have a controller with this interface, say Y or M here.
 
 	  If unsure, say N.
+
+config MMC_SDHCI_NVT
+	tristate "NVT Multimedia Card Interface support"
+	depends on MMC_SDHCI_PLTFM
+	select MMC_SDHCI_IO_ACCESSORS
+	help
+	  This selects the Secure Digital Host Controller Interface (SDHCI)
+	  support present in Novatek SOCs. The controller supports
+	  SD/MMC devices.
+
+	  If you have a controller with this interface, say Y or M here.
+
+	  If unsure, say N.
+
+config MMC_NVT_CMD_LOG
+	bool "NVT MMC COMMAND LOG"
+	depends on MMC_SDHCI_NVT
+	help
+	  This configuation is just for debug.
+	  To log number of ALL_LOG_CMD mmc command for debug.
+	  If you have a controller with this interface, say Y or M here.
+	  If unsure, say N.
+
+
+config MMC_NVT_ADMA_ERR_DUMP
+	bool "NVT ADMA error dump"
+	depends on MMC_SDHCI_NVT
+	help
+	  To dump adma error descriptor table when adma error occur.
+	  The dram address will be dump to confirm.
+	  If you have a controller with this interface, say Y or M here.
+	  If unsure, say N.
+
+
+config MMC_SDHCI_NVT_HS200
+	bool "NVT MMC controller HS200 mode"
+	depends on MMC_SDHCI_NVT
+	help
+	  This asks Novatek's mmc controller to enable HS200 speed mode for eMMC
+
+config MMC_SDHCI_NVT_HS400
+	bool "NVT MMC controller HS400 mode"
+	depends on MMC_SDHCI_NVT_HS200
+	help
+	  This asks Novatek's mmc controller to enable HS400 speed mode for eMMC
+
+config MMC_SDHCI_NVT_HS400_RDQS_TUNING
+	bool "NVT MMC controller HS400 RDQS tuning"
+	depends on MMC_SDHCI_NVT_HS400
+	help
+	  This asks Novatek's mmc controller to enable HS400  RDQS tuning for eMMC
+
+config NVT_MMC_IO
+	bool "NVT EMMC IO DRIVING"
+	depends on MMC_SDHCI_NVT
+	help
+	  This asks Novatek's mmc controller to set IO driving
+
+config MMC_SDHCI_NVT_PIO_MODE
+	bool "NVT data R/W by CPU, not ADMA"
+	depends on MMC_SDHCI_NVT
+	help
+	  This asks Novatek's mmc controller use CPU to read/write data.
+
+config MMC_SDHCI_NVT_OPEN_ENDED_RW
+	bool "use open-ended RW in NVT mmc controller"
+	depends on MMC_SDHCI_NVT
+	help
+	  This enables AUTO CMD12 to stop multiple read/write, default is using predefined command.
+
+config MMC_SDHCI_NVT_ENABLE_DEV_CACHE
+	bool "enable emmc device's cache mode with Novatek's controller"
+	depends on MMC_SDHCI_NVT
+	help
+	  This enables emmc's device cache mode.
+
+config NVT_MMC_CLKGATE
+	bool "enable emmc host layer clkgate for novatek mmc contorlller"
+	depends on MMC_SDHCI_NVT
+	help
+	  This enables emmc's host clk gating for novatek sdhci.
+
+config NVT_MMC_CLK_CHANGE
+	bool "host layer clk dynamic change.  "
+	depends on MMC_SDHCI_NVT && NVT_MMC_CLKGATE
+	help
+	  Clk change when request done.
+	  Clk restore when command start to send.
+
+
+config NVT_HS200_LOW_FREQ_RESET
+	bool "enable emmc low frequency reset for novatek mmc contorller"
+	depends on MMC_SDHCI_NVT
+	help
+	  This is the HS200 setup flow for novatek 668/656  sdhci.
+
+config MMC_CQ_HCI
+	tristate "Command Queue Support"
+	depends on HAS_DMA
+	help
+	  This selects the Command Queue Host Controller Interface (CQHCI)
+	  support present in host controllers of Qualcomm Technologies, Inc
+	  amongst others.
+	  This controller supports eMMC devices with command queue support.
+
+config MMC_SDHCI_NVT_SDCARD
+	bool "NVT SDCARD driver support"
+	depends on MMC_SDHCI_NVT
+	help
+	  This selects enable Novatek SD card driver support.
+	  If you have a platform with SD devices, say
+	  Y or M here.
+
+	  If unsure, say N.
+
+config NVT_SDCARD_CLKGATE
+	bool "enable SD host layer clkgate for novatek sdhci contorlller"
+	depends on MMC_SDHCI_NVT_SDCARD
+	help
+	  This enables SD's host clk gating for novatek sdhci.
+
+config MMC_SDHCI_NVT_SD_SW_CD
+	bool "NVT SD CARD driver use gpio pin as card detection"
+	depends on MMC_SDHCI_NVT_SDCARD
+	help
+	Use gpio pin as sd card detection
+	  This selects enable gpio pin as sd card detection.
+	  If you have a platform with SD devices, say
+	  Y or M here.
 
 config MMC_SDHCI_DOVE
 	tristate "SDHCI support on Marvell's Dove SoC"
@@ -462,6 +603,15 @@ config MMC_DAVINCI
           This selects the TI DAVINCI Multimedia card Interface.
           If you have an DAVINCI board with a Multimedia Card slot,
           say Y or M here.  If unsure, say N.
+
+config MMC_NA51055
+	tristate "Novatek NA51055 Multimedia Card Interface support"
+	depends on NVT_IVOT_PLAT_NA51055
+	help
+	  This selects the Novatek NA51055 Multimedia card Interface.
+	  If you have an NA51055 board with a Multimedia Card slot,
+	  say Y or M here.If unsure, say N.
+	  (M:module, Y:build in, N: unsure)
 
 config MMC_GOLDFISH
 	tristate "goldfish qemu Multimedia Card Interface support"

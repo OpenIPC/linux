@@ -163,6 +163,27 @@ static int
 dtv_property_legacy_params_sync(struct dvb_frontend *fe,
 				const struct dtv_frontend_properties *c,
 				struct dvb_frontend_parameters *p);
+#ifdef CONFIG_NVT_DEMOD
+static int dtv_get_packet_err(struct dvb_frontend *fe, __u32 *data);
+static int dtv_get_lock_time(struct dvb_frontend *fe, __u32 *data);
+static int dtv_get_sync_time(struct dvb_frontend *fe, __u32 *data);
+static int dtv_get_strm_id_list(struct dvb_frontend *fe,
+			    __u32 *cnt, unsigned char *data);
+static int dtv_send_positioner_cmd(struct dvb_frontend *fe,
+			    unsigned char *data);
+static int dtv_send_satcr_cmd(struct dvb_frontend *fe, unsigned char *data);
+static int dtv_set_lnb_power(struct dvb_frontend *fe, bool data);
+static int dtv_get_lnb_power(struct dvb_frontend *fe, __u32 *data);
+static int dtv_get_ber(struct dvb_frontend *fe, int *data);
+static int dtv_get_reference_ber(struct dvb_frontend *fe, int *data);
+static int dtv_get_bit_errorlevel(struct dvb_frontend *fe, unsigned int *data);
+static int dtv_get_signal_quality_margin(struct dvb_frontend *fe, int *data);
+static int dtv_get_signal_strength_margin(struct dvb_frontend *fe, int *data);
+static int dtv_get_cellid(struct dvb_frontend *fe, int *data);
+static int dtv_get_signal_strength(struct dvb_frontend *fe, int *data);
+static int dtv_get_signal_quality(struct dvb_frontend *fe, int *data);
+static int dtv_get_streamid(struct dvb_frontend *fe, int *data);
+#endif
 
 static bool has_get_frontend(struct dvb_frontend *fe)
 {
@@ -306,6 +327,17 @@ static void dvb_frontend_clear_events(struct dvb_frontend *fe)
 	events->eventr = events->eventw;
 	mutex_unlock(&events->mtx);
 }
+
+#ifdef CONFIG_NVT_DEMOD
+static int dvb_frontend_dbg_cmd(struct dvb_frontend *fe, struct fe_dbg_cmd *cmd)
+{
+	if (fe->ops.send_dbg_cmd) {
+		return fe->ops.send_dbg_cmd(fe, cmd);
+	} else {
+		return -EINVAL;
+	}
+}
+#endif
 
 static void dvb_frontend_init(struct dvb_frontend *fe)
 {
@@ -1045,6 +1077,20 @@ static struct dtv_cmds_h dtv_cmds[DTV_MAX_COMMAND + 1] = {
 	_DTV_CMD(DTV_DVBT2_PLP_ID_LEGACY, 1, 0),
 	_DTV_CMD(DTV_LNA, 1, 0),
 
+#ifdef CONFIG_NVT_DEMOD
+	_DTV_CMD(DTV_SCAN_MODE, 1, 0),
+	_DTV_CMD(DTV_SAT_POSITIONER, 1, 0),
+	_DTV_CMD(DTV_LNB_HI_OSC, 1, 0),
+	_DTV_CMD(DTV_LNB_LOW_OSC, 1, 0),
+	_DTV_CMD(DTV_DISEQC_MODE, 1, 0),
+	_DTV_CMD(DTV_SAT_LINECOMPENSATION, 1, 0),
+	_DTV_CMD(DTV_SAT_BW_FREQ, 1, 0),
+	_DTV_CMD(DTV_SATCR_CONFIG, 1, 0),
+	_DTV_CMD(DTV_SEND_POSITIONER_COMMAND, 1, 0),
+	_DTV_CMD(DTV_SEND_SATCR_COMMAND, 1, 0),
+	_DTV_CMD(DTV_LNB_POWER, 1, 0),
+#endif
+
 	/* Get */
 	_DTV_CMD(DTV_DISEQC_SLAVE_REPLY, 0, 1),
 	_DTV_CMD(DTV_API_VERSION, 0, 0),
@@ -1077,6 +1123,17 @@ static struct dtv_cmds_h dtv_cmds[DTV_MAX_COMMAND + 1] = {
 	_DTV_CMD(DTV_STAT_POST_TOTAL_BIT_COUNT, 0, 0),
 	_DTV_CMD(DTV_STAT_ERROR_BLOCK_COUNT, 0, 0),
 	_DTV_CMD(DTV_STAT_TOTAL_BLOCK_COUNT, 0, 0),
+
+#ifdef CONFIG_NVT_DEMOD
+	_DTV_CMD(DTV_STAT_BER, 0, 0),
+	_DTV_CMD(DTV_STAT_REFERENCE_BER, 0, 0),
+	_DTV_CMD(DTV_STAT_BITERRORLEVEL, 0, 0),
+	_DTV_CMD(DTV_STAT_SQI_MARGIN, 0, 0),
+	_DTV_CMD(DTV_STAT_SSI_MARGIN, 0, 0),
+	_DTV_CMD(DTV_STAT_CELLID, 0, 0),
+	_DTV_CMD(DTV_STAT_SQI, 0, 0),
+	_DTV_CMD(DTV_STAT_SSI, 0, 0),
+#endif
 };
 
 static void dtv_property_dump(struct dvb_frontend *fe,
@@ -1290,6 +1347,37 @@ static int dvb_frontend_ioctl_legacy(struct file *file,
 static int dvb_frontend_ioctl_properties(struct file *file,
 			unsigned int cmd, void *parg);
 
+#ifdef CONFIG_COMPAT
+
+struct compat_dtv_property {
+	__u32 cmd;
+	__u32 reserved[3];
+	union {
+		__u32 data;
+		struct dtv_fe_stats st;
+		struct {
+			__u8 data[32];
+			__u32 len;
+			__u32 reserved1[3];
+			compat_uptr_t reserved2;
+		} buffer;
+	} u;
+	int result;
+} __attribute__ ((packed));
+
+struct compat_dtv_properties {
+	__u32 num;
+	compat_uptr_t props;
+};
+
+#define COMPAT_FE_SET_PROPERTY    _IOW('o', 82, struct compat_dtv_properties)
+#define COMPAT_FE_GET_PROPERTY    _IOR('o', 83, struct compat_dtv_properties)
+
+
+static int dvb_frontend_compat_ioctl_properties(struct file *file,
+			unsigned int cmd, void *parg);
+#endif
+
 static int dtv_property_process_get(struct dvb_frontend *fe,
 				    const struct dtv_frontend_properties *c,
 				    struct dtv_property *tvp,
@@ -1420,7 +1508,11 @@ static int dtv_property_process_get(struct dvb_frontend *fe,
 	/* Multistream support */
 	case DTV_STREAM_ID:
 	case DTV_DVBT2_PLP_ID_LEGACY:
+#ifdef CONFIG_NVT_DEMOD
+		r = dtv_get_streamid(fe, &tvp->u.data);
+#else
 		tvp->u.data = c->stream_id;
+#endif
 		break;
 
 	/* ATSC-MH */
@@ -1499,6 +1591,92 @@ static int dtv_property_process_get(struct dvb_frontend *fe,
 	case DTV_STAT_TOTAL_BLOCK_COUNT:
 		tvp->u.st = c->block_count;
 		break;
+#ifdef CONFIG_NVT_DEMOD
+
+	case DTV_STAT_PKT_ERR:
+		r = dtv_get_packet_err(fe, &tvp->u.data);
+		break;
+	case DTV_LOCK_TIME:
+		r = dtv_get_lock_time(fe, &tvp->u.data);
+		break;
+	case DTV_SYNC_TIME:
+		r = dtv_get_sync_time(fe, &tvp->u.data);
+		break;
+	case DTV_SCAN_MODE:
+		tvp->u.data = c->scan_mode;
+		break;
+	case DTV_STREAM_ID_LIST:
+		r = dtv_get_strm_id_list(fe, &tvp->u.buffer.len,
+			tvp->u.buffer.data);
+		break;
+	case DTV_SAT_POSITIONER:
+		tvp->u.buffer.data[0] = c->fe_sat_prop.position.posCommand;
+		tvp->u.buffer.data[1] =
+			(c->fe_sat_prop.position.posParameter & 0xff);
+		tvp->u.buffer.data[2] =
+			(c->fe_sat_prop.position.posParameter>>8) & 0xff;
+		tvp->u.buffer.data[3] =
+			(c->fe_sat_prop.position.posParameter>>16) & 0xff;
+		tvp->u.buffer.data[4] =
+			(c->fe_sat_prop.position.posParameter>>24) & 0xff;
+		tvp->u.buffer.data[5] = c->fe_sat_prop.position.UsePositioner;
+		break;
+	case DTV_LNB_HI_OSC:
+		tvp->u.data = c->fe_sat_prop.lnb_hi_osc;
+		break;
+
+	case DTV_LNB_LOW_OSC:
+		tvp->u.data = c->fe_sat_prop.lnb_lo_osc;
+		break;
+	case DTV_DISEQC_MODE:
+		tvp->u.data = c->fe_sat_prop.diseqc_mode;
+		break;
+	case DTV_SAT_LINECOMPENSATION:
+		tvp->u.data = c->fe_sat_prop.LineCompensation;
+		break;
+	case DTV_SAT_BW_FREQ:
+		tvp->u.data = c->fe_sat_prop.bandSwitchFrequency;
+		break;
+	case DTV_SATCR_CONFIG:
+		tvp->u.buffer.data[0] = c->fe_satcr_config.SatCR_Enable;
+		tvp->u.buffer.data[1] = c->fe_satcr_config.slotNumber;
+		tvp->u.buffer.data[2] =
+			(c->fe_sat_prop.position.posParameter) & 0xff;
+		tvp->u.buffer.data[3] =
+			(c->fe_sat_prop.position.posParameter>>8) & 0xff;
+		tvp->u.buffer.data[4] =
+			(c->fe_sat_prop.position.posParameter>>16) & 0xff;
+		tvp->u.buffer.data[5] =
+			(c->fe_sat_prop.position.posParameter>>24) & 0xff;
+		break;
+	case DTV_LNB_POWER:
+		r = dtv_get_lnb_power(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_BER:
+		r = dtv_get_ber(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_REFERENCE_BER:
+		r = dtv_get_reference_ber(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_BITERRORLEVEL:
+		r = dtv_get_bit_errorlevel(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_SQI_MARGIN:
+		r = dtv_get_signal_quality_margin(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_SSI_MARGIN:
+		r = dtv_get_signal_strength_margin(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_CELLID:
+		r = dtv_get_cellid(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_SSI:
+		r = dtv_get_signal_strength(fe, &tvp->u.data);
+		break;
+	case DTV_STAT_SQI:
+		r = dtv_get_signal_quality(fe, &tvp->u.data);
+		break;
+#endif
 	default:
 		dev_dbg(fe->dvb->device,
 			"%s: FE property %d doesn't exist\n",
@@ -1772,8 +1950,17 @@ static int dtv_property_process_set(struct dvb_frontend *fe,
 		c->state = tvp->cmd;
 		dev_dbg(fe->dvb->device, "%s: Finalised property cache\n",
 				__func__);
+#ifdef CONFIG_NVT_DEMOD
+		c->tv_mode = FE_TV_MODE_DTV;
 
+		if (fe->ops.tune)  {
+			fe_status_t s;
+
+			fe->ops.tune(fe, true, 0, NULL, &s);
+		}
+#else
 		r = dtv_set_frontend(fe);
+#endif
 		break;
 	case DTV_FREQUENCY:
 		c->frequency = tvp->u.data;
@@ -1909,6 +2096,66 @@ static int dtv_property_process_set(struct dvb_frontend *fe,
 			c->lna = LNA_AUTO;
 		break;
 
+#ifdef CONFIG_NVT_DEMOD
+	case DTV_SCAN_MODE:
+		c->scan_mode = (u8)tvp->u.data;
+		break;
+
+	case DTV_SAT_POSITIONER:
+		c->fe_sat_prop.position.posCommand =
+			(unsigned char)(tvp->u.buffer.data[0]);
+		c->fe_sat_prop.position.posParameter =
+			(int)((tvp->u.buffer.data[1]) |
+			(tvp->u.buffer.data[2] << 8) |
+			(tvp->u.buffer.data[3] << 16) |
+			(tvp->u.buffer.data[4] << 24));
+		c->fe_sat_prop.position.UsePositioner =
+			(bool)(tvp->u.buffer.data[5]);
+		break;
+
+	case DTV_LNB_HI_OSC:
+		c->fe_sat_prop.lnb_hi_osc = tvp->u.data;
+		break;
+
+	case DTV_LNB_LOW_OSC:
+		c->fe_sat_prop.lnb_lo_osc = tvp->u.data;
+		break;
+
+	case DTV_DISEQC_MODE:
+		c->fe_sat_prop.diseqc_mode = tvp->u.data;
+		break;
+
+	case DTV_SAT_LINECOMPENSATION:
+		c->fe_sat_prop.LineCompensation = tvp->u.data;
+		break;
+
+	case DTV_SAT_BW_FREQ:
+		c->fe_sat_prop.bandSwitchFrequency = tvp->u.data;
+		break;
+
+	case DTV_SATCR_CONFIG:
+
+		c->fe_satcr_config.SatCR_Enable = (bool)(tvp->u.buffer.data[0]);
+		c->fe_satcr_config.slotNumber =
+				(unsigned char)(tvp->u.buffer.data[1]);
+		c->fe_satcr_config.slotFrequency =
+				(int)((tvp->u.buffer.data[2]) |
+				(tvp->u.buffer.data[3] << 8) |
+				(tvp->u.buffer.data[4] << 16) |
+				(tvp->u.buffer.data[5] << 24));
+		break;
+	case DTV_SEND_POSITIONER_COMMAND:
+		r = dtv_send_positioner_cmd(fe, tvp->u.buffer.data);
+		break;
+
+	case DTV_SEND_SATCR_COMMAND:
+		r = dtv_send_satcr_cmd(fe, tvp->u.buffer.data);
+		break;
+
+	case DTV_LNB_POWER:
+		r = dtv_set_lnb_power(fe, (bool)tvp->u.data);
+		break;
+#endif
 	default:
 		return -EINVAL;
 	}
@@ -1943,6 +2190,10 @@ static int dvb_frontend_ioctl(struct file *file,
 
 	if ((cmd == FE_SET_PROPERTY) || (cmd == FE_GET_PROPERTY))
 		err = dvb_frontend_ioctl_properties(file, cmd, parg);
+#ifdef CONFIG_COMPAT
+	else if ((cmd == COMPAT_FE_SET_PROPERTY) || (cmd == COMPAT_FE_GET_PROPERTY))
+		err = dvb_frontend_compat_ioctl_properties(file, cmd, parg);
+#endif
 	else {
 		c->state = DTV_UNDEFINED;
 		err = dvb_frontend_ioctl_legacy(file, cmd, parg);
@@ -2409,6 +2660,9 @@ static int dvb_frontend_ioctl_legacy(struct file *file,
 		break;
 
 	case FE_SET_FRONTEND:
+#ifdef CONFIG_NVT_DEMOD
+		c->tv_mode = FE_TV_MODE_DTV;
+#endif
 		err = dvbv3_set_delivery_system(fe);
 		if (err)
 			break;
@@ -2438,11 +2692,270 @@ static int dvb_frontend_ioctl_legacy(struct file *file,
 		fepriv->tune_mode_flags = (unsigned long) parg;
 		err = 0;
 		break;
+#ifdef CONFIG_NVT_DEMOD
+	case FE_SEND_DBG_CMD:
+		err = dvb_frontend_dbg_cmd(fe, (struct fe_dbg_cmd *)parg);
+		break;
+#endif
 	}
 
 	return err;
 }
 
+#ifdef CONFIG_COMPAT
+
+static int dvb_frontend_compat_ioctl_properties(struct file *file,
+			unsigned int cmd, void *parg)
+{
+	struct dvb_device *dvbdev = file->private_data;
+	struct dvb_frontend *fe = dvbdev->priv;
+	struct dvb_frontend_private *fepriv = fe->frontend_priv;
+	struct dtv_frontend_properties *c = &fe->dtv_property_cache;
+	int i, err = 0;
+
+	struct compat_dtv_properties *c_tvps = parg;
+	struct compat_dtv_property *c_tvp = NULL;
+
+	if (cmd == COMPAT_FE_SET_PROPERTY) {
+		dev_dbg(fe->dvb->device, "%s: properties.num = %d\n", __func__, c_tvps->num);
+		//dev_dbg(fe->dvb->device, "%s: properties.props = %p\n", __func__, c_tvps->props);
+
+		/* Put an arbitrary limit on the number of messages that can
+		 * be sent at once */
+		if ((c_tvps->num == 0) || (c_tvps->num > DTV_IOCTL_MAX_MSGS))
+			return -EINVAL;
+
+		c_tvp = memdup_user(compat_ptr(c_tvps->props), c_tvps->num * sizeof(*c_tvp));
+		if (IS_ERR(c_tvp))
+			return PTR_ERR(c_tvp);
+
+		for (i = 0; i < c_tvps->num; i++) {
+			(c_tvp + i)->result = 0;
+			err = dtv_property_process_set(fe, (struct dtv_property *)c_tvp + i, file);
+			if (err < 0)
+				goto out;
+			//(c_tvp + i)->result = err;
+		}
+
+		if (c->state == DTV_TUNE)
+			dev_dbg(fe->dvb->device, "%s: Property cache is full, tuning\n", __func__);
+
+	} else if (cmd == COMPAT_FE_GET_PROPERTY) {
+		struct dtv_frontend_properties getp = fe->dtv_property_cache;
+
+		dev_dbg(fe->dvb->device, "%s: properties.num = %d\n", __func__, c_tvps->num);
+		//dev_dbg(fe->dvb->device, "%s: properties.props = %p\n", __func__, tvps->props);
+
+		/* Put an arbitrary limit on the number of messages that can
+		 * be sent at once */
+		if ((c_tvps->num == 0) || (c_tvps->num > DTV_IOCTL_MAX_MSGS))
+			return -EINVAL;
+
+		c_tvp = memdup_user(compat_ptr(c_tvps->props), c_tvps->num * sizeof(*c_tvp));
+		if (IS_ERR(c_tvp))
+			return PTR_ERR(c_tvp);
+
+		/*
+		 * Let's use our own copy of property cache, in order to
+		 * avoid mangling with DTV zigzag logic, as drivers might
+		 * return crap, if they don't check if the data is available
+		 * before updating the properties cache.
+		 */
+		if (fepriv->state != FESTATE_IDLE) {
+			err = dtv_get_frontend(fe, &getp, NULL);
+			if (err < 0)
+				goto out;
+		}
+		for (i = 0; i < c_tvps->num; i++) {
+			(c_tvp + i)->result = 0;
+			err = dtv_property_process_get(fe, &getp, (struct dtv_property *)c_tvp + i, file);
+			if (err < 0)
+				goto out;
+			//(c_tvp + i)->result = err;
+		}
+
+		if (copy_to_user((void __user *)compat_ptr(c_tvps->props), c_tvp,
+				 c_tvps->num * sizeof(struct compat_dtv_property))) {
+			err = -EFAULT;
+			goto out;
+		}
+
+	} else
+		err = -EOPNOTSUPP;
+
+out:
+	kfree(c_tvp);
+	return err;
+
+}
+#endif
+
+
+#ifdef CONFIG_NVT_DEMOD
+static int dtv_get_packet_err(struct dvb_frontend *fe, __u32 *data)
+{
+	if (fe->ops.get_packet_err)
+		return fe->ops.get_packet_err(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_lock_time(struct dvb_frontend *fe, __u32 *data)
+{
+	if (fe->ops.get_lock_time)
+		return fe->ops.get_lock_time(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_sync_time(struct dvb_frontend *fe, __u32 *data)
+{
+	if (fe->ops.get_sync_time)
+		return fe->ops.get_sync_time(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_strm_id_list(
+	struct dvb_frontend *fe, __u32 *cnt, unsigned char *data)
+{
+	if (fe->ops.get_stream_id_list)
+		return fe->ops.get_stream_id_list(fe, cnt, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_send_positioner_cmd(struct dvb_frontend *fe, unsigned char *data)
+{
+	unsigned char cmd;
+	int param;
+
+	cmd = data[0];
+	param = (data[1] | (data[2] << 8) | (data[3] << 16) | (data[4] << 24));
+
+	if (fe->ops.send_positioner_cmd)
+		return fe->ops.send_positioner_cmd(fe, cmd, param);
+	else
+		return -EINVAL;
+}
+
+static int dtv_send_satcr_cmd(struct dvb_frontend *fe, unsigned char *data)
+{
+	unsigned char cmd;
+	bool  SatCR_Enable;
+	unsigned char slotNumber;
+	int slotFrequency;
+
+	SatCR_Enable = (bool)data[0];
+	slotNumber = (unsigned char)data[1];
+	slotFrequency = (int)(data[2] | (data[3] << 8) |
+		(data[4] << 16) | (data[5] << 24));
+	cmd = data[6];
+
+	if (fe->ops.send_satcr_cmd) {
+		return fe->ops.send_satcr_cmd(fe, cmd, SatCR_Enable,
+		slotNumber, slotFrequency);
+	} else
+		return -EINVAL;
+}
+
+static int dtv_set_lnb_power(struct dvb_frontend *fe, bool bLNBPower)
+{
+	if (fe->ops.set_lnb_power)
+		return fe->ops.set_lnb_power(fe, bLNBPower);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_lnb_power(struct dvb_frontend *fe, __u32 *data)
+{
+	int r;
+	bool bLNBPower;
+
+	if (fe->ops.get_lnb_power) {
+		r = fe->ops.get_lnb_power(fe, &bLNBPower);
+		*data = (__u32)bLNBPower;
+		return r;
+	} else
+		return -EINVAL;
+}
+
+
+static int dtv_get_ber(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_ber)
+		return fe->ops.get_ber(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_reference_ber(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_reference_ber)
+		return fe->ops.get_reference_ber(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_bit_errorlevel(struct dvb_frontend *fe, unsigned int *data)
+{
+	if (fe->ops.get_bit_errorlevel)
+		return fe->ops.get_bit_errorlevel(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_signal_quality_margin(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_signal_quality_margin)
+		return fe->ops.get_signal_quality_margin(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_signal_strength_margin(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_signal_strength_margin)
+		return fe->ops.get_signal_strength_margin(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_signal_quality(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_signal_quality)
+		return fe->ops.get_signal_quality(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_signal_strength(struct dvb_frontend *fe, int *data)
+{
+	int r;
+
+	if (fe->ops.get_signal_strength) {
+		r = fe->ops.get_signal_strength(fe, data);
+		return r;
+	} else
+		return -EINVAL;
+}
+
+static int dtv_get_cellid(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_cellid)
+		return fe->ops.get_cellid(fe, data);
+	else
+		return -EINVAL;
+}
+
+static int dtv_get_streamid(struct dvb_frontend *fe, int *data)
+{
+	if (fe->ops.get_stream_id)
+		return fe->ops.get_stream_id(fe, data);
+	else
+		return -EINVAL;
+}
+#endif
 
 static unsigned int dvb_frontend_poll(struct file *file, struct poll_table_struct *wait)
 {
@@ -2610,6 +3123,9 @@ static int dvb_frontend_release(struct inode *inode, struct file *file)
 static const struct file_operations dvb_frontend_fops = {
 	.owner		= THIS_MODULE,
 	.unlocked_ioctl	= dvb_generic_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl = dvb_compat_generic_ioctl,
+#endif
 	.poll		= dvb_frontend_poll,
 	.open		= dvb_frontend_open,
 	.release	= dvb_frontend_release,

@@ -1777,6 +1777,16 @@ void ubifs_compress(const struct ubifs_info *c, const void *in_buf, int in_len,
 int ubifs_decompress(const struct ubifs_info *c, const void *buf, int len,
 		     void *out, int *out_len, int compr_type);
 
+/* UBI Secureity */
+#ifdef CONFIG_MTD_UBI_SECURITY
+extern int ubi_security_verify_by_volume(struct ubi_volume_desc *vol_desc);
+extern int nvt_security_secbooting(void);
+#endif
+
+#ifdef CONFIG_UBIFS_MTD_VHASH
+extern int run_nvt_vhash_check(void);
+#endif
+
 #include "debug.h"
 #include "misc.h"
 #include "key.h"

@@ -16,3 +16,9 @@ obj-$(CONFIG_ARCH_TEGRA)	+= tegra/
 obj-$(CONFIG_SOC_TI)		+= ti/
 obj-$(CONFIG_ARCH_U8500)	+= ux500/
 obj-$(CONFIG_PLAT_VERSATILE)	+= versatile/
+
+ifeq ($(CONFIG_ARCH_NVT_V7), y)
+	obj-$(CONFIG_PLAT_NOVATEK)	+= nvt/
+else ifeq ($(CONFIG_ARCH_NVT_IVOT_V7), y)
+	obj-$(CONFIG_PLAT_NOVATEK)	+= nvt/
+endif

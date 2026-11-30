@@ -41,6 +41,8 @@ struct plat_serial8250_port {
 	void		(*pm)(struct uart_port *, unsigned int state,
 			      unsigned old);
 	void		(*handle_break)(struct uart_port *);
+	unsigned int	hw_flowctrl;	/* NVT hardware flowcontol */
+	unsigned int	rx_trig_level;	/* NVT rx trigger level */
 };
 
 /*
@@ -124,6 +126,13 @@ struct uart_8250_port {
 	unsigned char		msr_saved_flags;
 
 	struct uart_8250_dma	*dma;
+	bool			rts_gpio_enable;
+	int			rts_gpio;
+	bool			rts_default_value;
+	bool			rts_active_high;
+	__u32 			delay_rts_before_send;
+	__u32 			delay_rts_after_send;
+	bool			rs485_rx_during_tx;
 	const struct uart_8250_ops *ops;
 
 	/* 8250 specific callbacks */

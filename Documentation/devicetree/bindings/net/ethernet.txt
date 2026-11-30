@@ -49,3 +49,14 @@ Child nodes of the Ethernet controller are typically the individual PHY devices
 connected via the MDIO bus (sometimes the MDIO bus controller is separate).
 They are described in the phy.txt file in this same directory.
 For non-MDIO PHY management see fixed-link.txt.
+
+ethernet@fd160000 {
+	compatible = "nvt,synopsys-mac";
+	//MAC & DMA & GPIO mux & Clock pad-in mux & Clock control
+	reg = <0xfd160000 0x0ffc>,
+	      <0xfd161000 0x0054>,
+	      <0xfd100400 0x4>,
+	      <0xfc040bf0 0x4>,
+	      <0xfc040bf4 0x4>;
+	interrupts = <0 42 4>;
+};

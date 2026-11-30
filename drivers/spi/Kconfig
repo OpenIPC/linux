@@ -719,6 +719,12 @@ config SPI_ZYNQMP_GQSPI
 	help
 	  Enables Xilinx GQSPI controller driver for Zynq UltraScale+ MPSoC.
 
+config SPI_NA51055
+	tristate "Novatek SPI controller"
+	depends on NVT_IVOT_PLAT_NA51055
+	help
+	  SPI driver for Novatek ARM SoCs
+
 #
 # Add new SPI master controllers in alphabetical order above this line
 #

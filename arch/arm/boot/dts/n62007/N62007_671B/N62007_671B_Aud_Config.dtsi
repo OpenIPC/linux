@@ -1,0 +1,57 @@
+/*
+ * 72673_TK_Aud_Config.dtsi - Device Tree Include file for NT72670 family SoC
+ *             
+ */
+
+/
+{
+    aud_config_tbl {
+        /*memory correlation*/
+        /*echo_on            { u32ConfVal = <0>;         };*/   /*VA_DTB_NODE_NAME_ECHO_ON*/
+        sup_dual_uniplayer { u32ConfVal = <1>;         };   /*VA_DTB_NODE_NAME_SUP_DUAL_UNIPLAYER*/
+        /*virt_opu_num       { u32ConfVal = <5>;         };*/   /*VA_DTB_NODE_NAME_VIRT_OPU_NUM*/
+        sup_multi_ch       { u32ConfVal = <3>;         };   /*VA_DTB_NODE_NAME_SUP_MULTI_CH*/ /*(0:VA_MULTI_CH_NONE, 1:VA_MULTI_CH_MS11, 2:VA_MULTI_CH_MS12, 3:VA_MULTI_CH_MS12_V22)*/
+        /*sup_enc_effect_snd { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_SUP_ENC_EFFECT_SND*/
+		sup_hdmi_hbr       { u32ConfVal = <1>;         };   /*VA_DTB_NODE_NAME_SUP_HDMI_HBR*/
+        /*ipuaxi_bufsize_mul { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_IPUAXI_BUFSIZE_MUL*/
+        /*ipu_adc_buf_mul    { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_IPU_ADC_BUF_MUL*/
+        /*ipu_sif_buf_mul    { u32ConfVal = <2>;         };*/   /*VA_DTB_NODE_NAME_IPU_SIF_BUF_MUL*/
+        /*ipu_iis_buf_mul    { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_IPU_IIS_BUF_MUL*/
+        /*ipu_hdmi0_buf_mul  { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_IPU_HDMI0_BUF_MUL*/
+        /*ipu_hdmi1_buf_mul  { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_IPU_HDMI1_BUF_MUL*/
+        /*ipu_spdif_buf_mul  { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_IPU_SPDIF_BUF_MUL*/
+        /*sup_capture        { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_SUP_CAPTURE*/
+        dec_mch_out        { u32ConfVal = <2>;         };   /*VA_DTB_NODE_NAME_DEC_MCH_OUT_ONLY*/ /*(0:VA_MULTI_CH_NONE, 1:VA_MULTI_CH_MS11, 2:VA_MULTI_CH_MS12)*/
+        /*ipu_buffer         { u32ConfVal = <2>;         };*/   /*VA_DTB_NODE_NAME_IPU_BUFFER*/ /*(0:no retry, 1:always retry, 2: retry once)*/
+        /*opu_dynamic_hw     { u32ConfVal = <0>;         };*/   /*VA_DTB_NODE_NAME_OPU_DYNAMIC_HW*/ /*0:off, 1:speaker+headphone, 2:speaker+scart*/
+        /*opu_hw_buf         { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_OPU_HW_BUF*/
+        /*alsa_multi_path    { u32ConfVal = <0>;         };*/   /*VA_DTB_NODE_NAME_ALSA_MULTI_PATH*/ /*0:only 1 decoder, 1: support 2nd decoder, 2: support 3rd decoder*/
+
+        /*funtion config correlation*/
+        /*fastboot           { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_FASTBOOT*/
+        /*multi_stc          { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_MULTI_STC*/
+        /*dual_dtv           { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_DUAL_DTV*/
+        /*pre_pp             { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_PRE_PP*/
+        /*sup_dsp_monitor    { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_SUP_DSP_MONITOR*/
+        /*sup_asbm           { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_SUP_ASBM*/
+        /*spdif_autoswitch   { u32ConfVal = <0>;         };*/   /*VA_DTB_NODE_NAME_SPDIF_AUTOSWITCH*/
+        /*tsunami_mode       { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_TSUNAMI_MODE*/
+
+        /*value setting correlation*/
+        /*adc_setting        { u32ConfVal = <3>;         };*/   /*VA_DTB_NODE_NAME_ADC_SETTING*/
+        /*dac_setting        { u32ConfVal = <2>;         };*/   /*VA_DTB_NODE_NAME_DAC_SETTING*/
+        /*dac1_mode_sel      { u32ConfVal = <0>;         };*/   /*VA_DTB_NODE_NAME_DAC1_MODE_SELECT*/ /*(0:VA_128FS, 1:VA_256FS)*/
+        /*dac2_mode_sel      { u32ConfVal = <0>;         };*/   /*VA_DTB_NODE_NAME_DAC2_MODE_SELECT*/ /*(0:VA_128FS, 1:VA_256FS)*/
+
+        /*alsa fake card*/
+        /*fake_card0         { u32ConfVal = <1>;         };*/   /*VA_DTB_NODE_NAME_FAKE_CARD0*/
+        /*fake_card1         { u32ConfVal = <0xFFFFFFFF>;};*/   /*VA_DTB_NODE_NAME_FAKE_CARD1*/
+        /*fake_card2         { u32ConfVal = <0xFFFFFFFF>;};*/   /*VA_DTB_NODE_NAME_FAKE_CARD2*/
+		iis2_ch_sel        	 { u32ConfVal = <0>;         };   /*VA_DTB_NODE_NAME_IIS2_CH_SEL*/
+		int_mic_array 		 { u32ConfVal = <1>; 		 };		 /*VA_DTB_NODE_NAME_INT_MIC_ARRAY*/ /* 0:no internal microphone array, 1:mic_type_1(in:2*[pdm/16kHz/2ch/24bits],out:1*[16kHz/2/16bits]), ... */
+
+
+        project_info{ ac8Project = "Android_EUTK"; ac8IC = "NT72671B"; ac8Version = "AUD_CONF_0.0.004"; ac8Date = "20190111"; };
+    };
+};
+

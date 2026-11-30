@@ -1,0 +1,30 @@
+/dts-v1/;
+
+///include/ "nvtca53-72673-aarch64-mem.dtsi"
+/include/ "nvtca53-72673-aarch64-bsp.dtsi"
+/include/ "nvtca53-72673-aarch64-peripherals.dtsi"
+
+/ {
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF000000 0x0>,  //REG_MUXSEL_1 GPH22
+			<0xFD100048 0x0 0x400000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x400000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x400000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x400000>;  //REG_CLEAR
+	};
+
+};
+
+#include "android-o_fstab.dtsi"

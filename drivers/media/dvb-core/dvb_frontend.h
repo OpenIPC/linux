@@ -177,6 +177,21 @@ enum dvbfe_search {
 	DVBFE_ALGO_SEARCH_ERROR		= (1 << 31),
 };
 
+#ifdef CONFIG_NVT_DEMOD
+/* values for TV_FE_MODE */
+enum fe_tv_mode {
+    FE_TV_MODE_DTV = 0,
+    FE_TV_MODE_ATV = 1,
+};
+
+/* Just same as v4l2_tuner_type */
+enum fe_tuner_type {
+	FE_TUNER_RADIO	     = 1,
+	FE_TUNER_ANALOG_TV	     = 2,
+	FE_TUNER_DIGITAL_TV	     = 3,
+};
+#endif
+
 /**
  * struct dvb_tuner_ops - Tuner information and callbacks
  *
@@ -453,8 +468,11 @@ struct dvb_frontend_ops {
 	int (*ts_bus_ctrl)(struct dvb_frontend* fe, int acquire);
 	int (*set_lna)(struct dvb_frontend *);
 
-	/*
-	 * These callbacks are for devices that implement their own
+#ifdef CONFIG_NVT_DEMOD
+	int (*get_packet_err)(struct dvb_frontend *fe, int *status);
+#endif
+
+	/* These callbacks are for devices that implement their own
 	 * tuning algorithms, rather than a simple swzigzag
 	 */
 	enum dvbfe_search (*search)(struct dvb_frontend *fe);
@@ -464,6 +482,27 @@ struct dvb_frontend_ops {
 
 	int (*set_property)(struct dvb_frontend* fe, struct dtv_property* tvp);
 	int (*get_property)(struct dvb_frontend* fe, struct dtv_property* tvp);
+
+#ifdef CONFIG_NVT_DEMOD
+	int (*send_dbg_cmd)(struct dvb_frontend* fe, struct fe_dbg_cmd* cmd);
+	int (*get_lock_time)(struct dvb_frontend* fe, __u32 *ms);
+	int (*get_sync_time)(struct dvb_frontend* fe, __u32 *ms);
+	int (*get_stream_id_list)(struct dvb_frontend* fe, unsigned int *cnt, unsigned char *data);
+	int (*send_positioner_cmd)(struct dvb_frontend* fe, unsigned char cmd, int param);
+	int (*send_satcr_cmd)(struct dvb_frontend* fe, unsigned char cmd, bool  SatCR_Enable, unsigned char slotNumber, int slotFrequency);
+	int (*set_lnb_power)(struct dvb_frontend* fe, bool bLNBPower);
+	int (*get_lnb_power)(struct dvb_frontend* fe, bool *bLNBPower);
+	int (*get_ber)(struct dvb_frontend* fe, int *data);
+	int (*get_reference_ber)(struct dvb_frontend* fe, int *data);
+	int (*get_bit_errorlevel)(struct dvb_frontend* fe, unsigned int *data);
+	int (*get_signal_quality_margin)(struct dvb_frontend* fe, int *data);
+	int (*get_signal_strength_margin)(struct dvb_frontend* fe, int *data);
+	int (*get_cellid)(struct dvb_frontend* fe, int *data);
+	int (*get_demod_hierarchy)(struct dvb_frontend* fe, int *data);
+	int (*get_signal_quality)(struct dvb_frontend* fe, int *data);
+	int (*get_signal_strength)(struct dvb_frontend* fe, int *data);
+	int (*get_stream_id)(struct dvb_frontend* fe, int *data);
+#endif
 };
 
 #ifdef __DVB_CORE__
@@ -478,6 +517,51 @@ struct dvb_fe_events {
 	wait_queue_head_t	  wait_queue;
 	struct mutex		  mtx;
 };
+#endif
+
+#ifdef CONFIG_NVT_DEMOD
+typedef struct  {
+	int posParameter;
+	unsigned char posCommand;
+	bool UsePositioner;
+}fe_sat_positioner_t;
+
+struct fe_sat_parameter_t {
+
+//DTV_POSITIONER
+	fe_sat_positioner_t position;
+
+
+//no used::	unsigned int 		orbital_position;		//!< Orbital position [1/10 deg].
+
+	// Satellite settings.
+//no used::	bool 			east;				//!< East part of orbit if TRUE.
+
+//DTV_LNB_HI_OSC
+   unsigned int 		lnb_hi_osc;			//!< Lnb hi oscillator freq [kHz].
+
+//DTV_LNB_LOW_OSC
+	unsigned int 		lnb_lo_osc;			//!< Lnb low oscillator freq [kHz].
+
+//DTV_DISEQC_MODE
+	int 				diseqc_mode;		//!< DiseqC mode.
+
+//DTV_TONE
+	int 				tone_22_khz;		//!< Tone 22 kHz for LNB. //dtv_tone
+//no used::		int 				roll_off;				//!< Roll-off factor used in DVB-S2.
+
+//etc
+	bool 				LineCompensation;//!< Compensate for the voltage loss in very long cables.
+	unsigned int		bandSwitchFrequency;  //!< Frequency of switching satellite bands from low to high in [MHz].
+};
+
+/* JUR add */
+typedef struct  {
+	// SatCR parameters.
+	int slotFrequency;				// [MHz]
+	bool  SatCR_Enable;
+	unsigned char slotNumber;		// 1 - 8 slot numbers are allowed
+} fe_satcr_config_t;
 #endif
 
 /**
@@ -628,6 +712,14 @@ struct dtv_frontend_properties {
 	/* Cache State */
 	u32			state;
 
+#ifdef CONFIG_NVT_DEMOD
+	int tv_mode;
+	struct analog_parameters fe_atv_prop;
+	u8			scan_mode;
+	struct fe_sat_parameter_t fe_sat_prop;
+	fe_satcr_config_t fe_satcr_config;
+#endif	
+
 };
 
 #define DVB_FE_NO_EXIT  0
@@ -662,6 +754,13 @@ struct dvb_frontend {
 	void *frontend_priv;
 	void *sec_priv;
 	void *analog_demod_priv;
+
+#ifdef CONFIG_NVT_DEMOD
+	void *config_data;
+	int  freq_prev;
+	int  dtv_lock_status_prev;
+	int  mft_prev;
+#endif	
 	struct dtv_frontend_properties dtv_property_cache;
 #define DVB_FRONTEND_COMPONENT_TUNER 0
 #define DVB_FRONTEND_COMPONENT_DEMOD 1

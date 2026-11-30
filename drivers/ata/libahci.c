@@ -49,6 +49,10 @@
 
 static int ahci_skip_host_reset;
 int ahci_ignore_sss;
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+static int msgon = 0;
+#endif
+
 EXPORT_SYMBOL_GPL(ahci_ignore_sss);
 
 module_param_named(skip_host_reset, ahci_skip_host_reset, int, 0444);
@@ -56,6 +60,19 @@ MODULE_PARM_DESC(skip_host_reset, "skip global host reset (0=don't skip, 1=skip)
 
 module_param_named(ignore_sss, ahci_ignore_sss, int, 0444);
 MODULE_PARM_DESC(ignore_sss, "Ignore staggered spinup flag (0=don't ignore, 1=ignore)");
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+module_param_named(msgon, msgon, int, 0444);
+MODULE_PARM_DESC(msgon, "link message on/off (0=0ff [default], 1=on)");
+
+int ahci_swrst_delay = 2000;
+module_param(ahci_swrst_delay, int, S_IRUGO | S_IWUSR);
+MODULE_PARM_DESC(ahci_swrst_delay, "oob link up to wait device ready,");
+
+int ahci_asrt_delay = 30;
+module_param(ahci_asrt_delay, int, S_IRUGO | S_IWUSR);
+MODULE_PARM_DESC(ahci_asrt_delay, "delay asrt for device stable");
+#endif
 
 static int ahci_set_lpm(struct ata_link *link, enum ata_lpm_policy policy,
 			unsigned hints);
@@ -97,6 +114,9 @@ static ssize_t ahci_activity_show(struct ata_device *dev, char *buf);
 static ssize_t ahci_activity_store(struct ata_device *dev,
 				   enum sw_activity val);
 static void ahci_init_sw_activity(struct ata_link *link);
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+static void ahci_init_sw_activity_all(struct ata_link *link);
+#endif
 
 static ssize_t ahci_show_host_caps(struct device *dev,
 				   struct device_attribute *attr, char *buf);
@@ -874,8 +894,11 @@ static void ahci_start_port(struct ata_port *ap)
 
 	if (ap->flags & ATA_FLAG_SW_ACTIVITY)
 		ata_for_each_link(link, ap, EDGE)
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+			ahci_init_sw_activity_all(link);
+#else
 			ahci_init_sw_activity(link);
-
+#endif
 }
 
 static int ahci_deinit_port(struct ata_port *ap, const char **emsg)
@@ -957,8 +980,9 @@ static void ahci_sw_activity(struct ata_link *link)
 		return;
 
 	emp->activity++;
-	if (!timer_pending(&emp->timer))
+	if (!timer_pending(&emp->timer)) {
 		mod_timer(&emp->timer, jiffies + msecs_to_jiffies(10));
+	}
 }
 
 static void ahci_sw_activity_blink(unsigned long arg)
@@ -1019,6 +1043,27 @@ static void ahci_init_sw_activity(struct ata_link *link)
 	if (emp->blink_policy)
 		link->flags |= ATA_LFLAG_SW_ACTIVITY;
 }
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+static void ahci_init_sw_activity_all(struct ata_link *link)
+{
+	struct ata_port *ap = link->ap;
+	struct ahci_port_priv *pp = ap->private_data;
+	int    pmport = link->pmp;
+
+	for(pmport = 0; pmport < EM_MAX_SLOTS; pmport++) {
+		struct ahci_em_priv *emp = &pp->em_priv[pmport];
+
+		/* init activity stats, setup timer */
+		emp->saved_activity = emp->activity = 0;
+		setup_timer(&emp->timer, ahci_sw_activity_blink, (unsigned long)link);
+
+		/* check our blink policy and set flag for link if it's enabled */
+		if (emp->blink_policy)
+			link->flags |= ATA_LFLAG_SW_ACTIVITY;
+	}
+}
+#endif
 
 int ahci_reset_em(struct ata_host *host)
 {
@@ -1165,6 +1210,12 @@ static ssize_t ahci_activity_store(struct ata_device *dev, enum sw_activity val)
 			port_led_state |= EM_MSG_LED_VALUE_ON; /* check this */
 			ap->ops->transmit_led_message(ap, port_led_state, 4);
 		}
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		ata_for_each_link(link, ap, EDGE)
+			ahci_init_sw_activity(link);
+#endif
+
 	}
 	emp->blink_policy = val;
 	return 0;
@@ -1379,6 +1430,9 @@ int ahci_do_softreset(struct ata_link *link, unsigned int *class,
 	struct ata_taskfile tf;
 	bool fbs_disabled = false;
 	int rc;
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	struct ahci_nvt_plat_data *plat_data = hpriv->plat_data;
+#endif
 
 	DPRINTK("ENTER\n");
 
@@ -1402,10 +1456,21 @@ int ahci_do_softreset(struct ata_link *link, unsigned int *class,
 	/* issue the first D2H Register FIS */
 	msecs = 0;
 	now = jiffies;
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	ata_msleep(ap, ahci_swrst_delay);
+#endif	
+
 	if (time_after(deadline, now))
 		msecs = jiffies_to_msecs(deadline - now);
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (plat_data->ata_hrst == 0) {
+		tf.ctl |= ATA_SRST;
+	}
+#else
 	tf.ctl |= ATA_SRST;
+#endif
+
 	if (ahci_exec_polled_cmd(ap, pmp, &tf, 0,
 				 AHCI_CMD_RESET | AHCI_CMD_CLR_BUSY, msecs)) {
 		rc = -EIO;
@@ -1414,7 +1479,11 @@ int ahci_do_softreset(struct ata_link *link, unsigned int *class,
 	}
 
 	/* spec says at least 5us, but be generous and sleep for 1ms */
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	ata_msleep(ap, ahci_asrt_delay);
+#else
 	ata_msleep(ap, 1);
+#endif
 
 	/* issue the second D2H Register FIS */
 	tf.ctl &= ~ATA_SRST;
@@ -1445,7 +1514,16 @@ int ahci_do_softreset(struct ata_link *link, unsigned int *class,
 	return 0;
 
  fail:
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+ 	if (plat_data->ata_hrst == 1) {
+		plat_data->ata_hrst = 0;
+	}
+	else {
+		ata_link_err(link, "softreset failed (%s)\n", reason);
+	}
+#else
 	ata_link_err(link, "softreset failed (%s)\n", reason);
+#endif
 	return rc;
 }
 
@@ -1471,6 +1549,7 @@ EXPORT_SYMBOL_GPL(ahci_do_softreset);
 
 static int ahci_bad_pmp_check_ready(struct ata_link *link)
 {
+	struct ata_port *ap = link->ap;
 	void __iomem *port_mmio = ahci_port_base(link->ap);
 	u8 status = readl(port_mmio + PORT_TFDATA) & 0xFF;
 	u32 irq_status = readl(port_mmio + PORT_IRQ_STAT);
@@ -1479,7 +1558,7 @@ static int ahci_bad_pmp_check_ready(struct ata_link *link)
 	 * There is no need to check TFDATA if BAD PMP is found due to HW bug,
 	 * which can save timeout delay.
 	 */
-	if (irq_status & PORT_IRQ_BAD_PMP)
+	if (sata_pmp_attached(ap) && (irq_status & PORT_IRQ_BAD_PMP))
 		return -EIO;
 
 	return ata_check_ready(status);
@@ -1702,7 +1781,10 @@ static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 
 	/* record irq stat */
 	ata_ehi_clear_desc(host_ehi);
-	ata_ehi_push_desc(host_ehi, "irq_stat 0x%08x", irq_stat);
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (msgon)
+#endif
+		ata_ehi_push_desc(host_ehi, "irq_stat 0x%08x", irq_stat);
 
 	/* AHCI needs SError cleared; otherwise, it might lock up */
 	ahci_scr_read(&ap->link, SCR_ERROR, &serror);
@@ -1732,7 +1814,10 @@ static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 
 		active_ehi->err_mask |= AC_ERR_HSM;
 		active_ehi->action |= ATA_EH_RESET;
-		ata_ehi_push_desc(active_ehi,
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+			ata_ehi_push_desc(active_ehi,
 				  "unknown FIS %08x %08x %08x %08x" ,
 				  unk[0], unk[1], unk[2], unk[3]);
 	}
@@ -1740,13 +1825,19 @@ static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 	if (sata_pmp_attached(ap) && (irq_stat & PORT_IRQ_BAD_PMP)) {
 		active_ehi->err_mask |= AC_ERR_HSM;
 		active_ehi->action |= ATA_EH_RESET;
-		ata_ehi_push_desc(active_ehi, "incorrect PMP");
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+			ata_ehi_push_desc(active_ehi, "incorrect PMP");
 	}
 
 	if (irq_stat & (PORT_IRQ_HBUS_ERR | PORT_IRQ_HBUS_DATA_ERR)) {
 		host_ehi->err_mask |= AC_ERR_HOST_BUS;
 		host_ehi->action |= ATA_EH_RESET;
-		ata_ehi_push_desc(host_ehi, "host bus error");
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+			ata_ehi_push_desc(host_ehi, "host bus error");
 	}
 
 	if (irq_stat & PORT_IRQ_IF_ERR) {
@@ -1757,12 +1848,18 @@ static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 			host_ehi->action |= ATA_EH_RESET;
 		}
 
-		ata_ehi_push_desc(host_ehi, "interface fatal error");
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+			ata_ehi_push_desc(host_ehi, "interface fatal error");
 	}
 
 	if (irq_stat & (PORT_IRQ_CONNECT | PORT_IRQ_PHYRDY)) {
 		ata_ehi_hotplugged(host_ehi);
-		ata_ehi_push_desc(host_ehi, "%s",
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+			ata_ehi_push_desc(host_ehi, "%s",
 			irq_stat & PORT_IRQ_CONNECT ?
 			"connection status changed" : "PHY RDY changed");
 	}
@@ -2341,6 +2438,14 @@ static int ahci_port_start(struct ata_port *ap)
 	mem = dmam_alloc_coherent(dev, dma_sz, &mem_dma, GFP_KERNEL);
 	if (!mem)
 		return -ENOMEM;
+
+	/////////////////////////////////////////////////////////
+	// KLINS: Test for using DRAM bit30
+	//mem_dma += 0x40000000;
+	//mem = ioremap_nocache(mem_dma, dma_sz);
+	//printk("1-0x%08X 2-0x%08X \r\n",(u32)mem,(u32)mem_dma);
+	/////////////////////////////////////////////////////////
+
 	memset(mem, 0, dma_sz);
 
 	/*

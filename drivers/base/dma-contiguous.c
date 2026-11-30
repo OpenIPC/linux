@@ -268,6 +268,9 @@ static int __init rmem_cma_setup(struct reserved_mem *rmem)
 	if (of_get_flat_dt_prop(node, "linux,cma-default", NULL))
 		dma_contiguous_set_default(cma);
 
+	if (of_get_flat_dt_prop(node, "gcma", NULL))
+		cma_set_to_gcma(cma);
+
 	rmem->ops = &rmem_cma_ops;
 	rmem->priv = cma;
 

@@ -64,6 +64,7 @@ UTS_VERSION="$UTS_VERSION $CONFIG_FLAGS $TIMESTAMP"
 UTS_LEN=64
 UTS_TRUNCATE="cut -b -$UTS_LEN"
 
+NVT_GIT_VER_INFO=$(LANG=C git rev-parse --verify --short HEAD)
 # Generate a temporary compile.h
 
 ( echo /\* This file is auto generated, version $VERSION \*/
@@ -77,6 +78,7 @@ UTS_TRUNCATE="cut -b -$UTS_LEN"
   echo \#define LINUX_COMPILE_HOST \"`echo $LINUX_COMPILE_HOST | $UTS_TRUNCATE`\"
 
   echo \#define LINUX_COMPILER \"`$CC -v 2>&1 | grep ' version '`\"
+  echo \#define NVT_GIT_VER_INFO \"$NVT_GIT_VER_INFO\"
 ) > .tmpcompile
 
 # Only replace the real compile.h if the new one is different,

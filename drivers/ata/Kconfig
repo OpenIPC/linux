@@ -98,6 +98,15 @@ config SATA_AHCI_PLATFORM
 
 	  If unsure, say N.
 
+config AHCI_NVT_IVOT
+	tristate "Novateck ivot AHCI SATA support"
+    depends on PLAT_NOVATEK
+	help
+	  This option enables support for the AHCI SATA3 controller found on
+	  Novateck ivot SoC's.
+
+	  If unsure, say N.
+      
 config AHCI_BRCM
 	tristate "Broadcom AHCI SATA support"
 	depends on ARCH_BRCMSTB || BMIPS_GENERIC || ARCH_BCM_NSP

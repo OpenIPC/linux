@@ -1,0 +1,582 @@
+/ {
+	ntkaxis {
+		interrupts = <0x0 0x50 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	axi_slv_intr_1 {
+		interrupts = <0 81 4>;
+		interrupt-affinity = <0>;
+	};
+
+	AUD_TOP_DI{
+		interrupts = <0x0 0x2 0x4>;
+		interrupt-affinity = <2>;
+	};
+
+	AUD_TOP_DO{
+		interrupts = <0x0 0x0 0x4>;
+		interrupt-affinity = <2>;
+	};
+
+	AUD_KRU_0{
+		interrupts = <0x0 0x1a 0x4>;
+		interrupt-affinity = <1>;
+	};
+
+	AUD_KRU_1{
+		interrupts = <0x0 0x1b 0x4>;
+		interrupt-affinity = <1>;
+	};
+
+	AUD_HDMI_0{
+		interrupts = <0x0 0xb 0x4>;
+		interrupt-affinity = <1>;
+	};
+
+	AUD_HDMI_1{
+		interrupts = <0x0 0xc 0x4>;
+		interrupt-affinity = <1>;
+	};
+
+	CI_IRQ{
+		interrupts = <0x0 0x46 0x4>;
+	};
+
+	CI14TSIF_IRQ{
+		interrupts = <0x0 0x74 0x4>;
+	};
+
+	CRYPTO_IRQ{
+		interrupts = <0x0 0x14 0x1>;
+		interrupt-affinity = <3>;
+	};
+
+	NT.MPEG2IP.MAIN{
+		interrupts = <0 13 1>;
+		interrupt-affinity = <2>;
+	};
+
+	NT.MPEG2IP.SUB {
+		interrupts = <0 14 1>;
+		interrupt-affinity = <1>;
+	};
+
+	NT.FRE{
+		interrupts = <0 104 1>;
+		interrupt-affinity = <3>;
+	};
+
+	ntkdispage{
+		interrupts = <0x0 0x75 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	ntkgpu{
+		interrupts = <0x0 0xf 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	ntkhdma{
+		interrupts = <0x0 0x3e 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	ntkxdma{
+		interrupts = <0x0 0x4e 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	ntk_serial{
+		interrupts = <0x0 0x2D 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	NTBLAST{
+		interrupts = <0x0 0x48 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	NTCEC{
+		interrupts = <0x0 0x49 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	NTIPC{
+		interrupts = <0x0 0x32 0x4>;
+		interrupt-affinity = <2>;
+	};
+
+	PSBM{
+		interrupts = <0x0 0x73 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	TVENC{
+		interrupts = <0x0 0x4 0x1>;
+		interrupt-affinity = <3>;
+	};
+
+	IMVQ0{
+		interrupts = <0x0 0x5 0x4>;
+		interrupt-affinity = <2>;
+	};
+	IMVQ1 {
+		interrupts = <0 71 4>;
+		interrupt-affinity = <2>;
+	};
+	DpVsync{
+		interrupts = <0x0 0x12 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	Plane1-OsdVsync{
+		interrupts = <0x0 0x6f 0x1>;
+		interrupt-affinity = <0>;
+	};
+
+	Plane2-OsdVsync{
+		interrupts = <0x0 0x70 0x1>;
+		interrupt-affinity = <0>;
+	};
+
+	Plane3-OsdVsync{
+		interrupts = <0x0 0x71 0x1>;
+		interrupt-affinity = <0>;
+	};
+
+	TconLed{
+		interrupts = <0x0 0xa 0x4>;
+		interrupt-affinity = <1>;
+	};
+
+	Ip0Vsync{
+		interrupts = <0x0 0x9 0x4>;
+		interrupt-affinity = <1>;
+	};
+    
+	Ip1Vsync{
+		interrupts = <0x0 0x11 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	LbmNLine{
+		interrupts = <0x0 0x17 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	ATVMiddle{
+		interrupts = <0x0 0x18 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	SubDpVsync{
+		interrupts = <0x0 0x16 0x4>;
+		interrupt-affinity = <1>;
+	};
+
+	PQHLine{
+		interrupts = <0x0 0x30 0x1>;
+		interrupt-affinity = <3>;
+	};
+
+    DOLBY_VISION {
+        interrupts = <0 140 4>;
+		interrupt-affinity = <3>;
+    };
+
+	imvq-venc-h264{
+		interrupts = <0x0 0x76 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	imvq-venc-jpeg{
+		interrupts = <0x0 0x79 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	NTIRQ_TSMUX{
+		interrupts = <0x0 0x67 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	NTHDMI_A{
+		interrupts = <0x0 0x3a 0x4>;
+		interrupt-affinity = <0>;
+	};
+        NTHDMI_B {
+                interrupts = <0x0 0x3b 0x4>;
+		interrupt-affinity = <0>;
+        };
+        NTHDMI_C {
+                interrupts = <0x0 0x3c 0x4>;
+		interrupt-affinity = <0>;
+        };
+	NTHDMI_D {
+		interrupts = <0 0x3d 0x4>;
+		interrupt-affinity = <0>;
+	};
+        HDMI_LEON2ARM{
+                interrupts = <0 0x8D 0x4>;
+		interrupt-affinity = <0>;
+        };
+        HDMI_LEON{
+                interrupts = <0 0x8E 0x4>;
+		interrupt-affinity = <0>;
+        };
+        HDMI_LEONEM_A{
+                interrupts = <0 0x90 0x4>;
+		interrupt-affinity = <0>;
+        };
+        HDMI_LEONEM_B{
+                interrupts = <0 0x91 0x4>;
+		interrupt-affinity = <0>;
+        };
+        NTHDMI_MCU{
+                interrupts = <0 0x92 0x4>;
+		interrupt-affinity = <0>;
+        };
+
+
+    axi.hdmi.0{
+        interrupts = <0x0 0xb 0x4>;
+		interrupt-affinity = <0>;
+    };
+    axi.hdmi.1{
+        interrupts = <0x0 0xc 0x4>;
+		interrupt-affinity = <0>;
+    };
+	NTMHL_CBUS{
+		interrupts = <0x0 0x8 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	mali_event_int {
+		interrupts = <0x0 0x1f 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	mali_job_int {
+		interrupts = <0x0 0x20 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	mali_mmu_int {
+		interrupts = <0x0 0x21 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	mali_gpu_int {
+		interrupts = <0x0 0x22 0x4>;
+		interrupt-affinity = <0>;
+	};
+
+	TSP_IRQ{
+		interrupts = <0x0 0x7 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	DEMUX_IRQ{
+		interrupts = <0x0 0x3 0x4>;
+		interrupt-affinity = <3>;
+	};
+
+	NT_CPE{
+		interrupts = <0x0 0x1 0x1>;
+		interrupt-affinity = <3>;
+	};
+
+	PQ_FRC {
+		interrupts = <0 83 4>;
+		interrupt-affinity = <3>;
+	};
+
+	L2FRC {
+		interrupts = <0 6 4>;
+	};
+	L2HDMI {
+		interrupts = <0 142 4>;
+	};
+	L2DEC {
+		interrupts = <0 158 4>;
+	};
+	L2PAR {
+		interrupts = <0 159 4>;
+	};
+
+	gpioa: gpio@fd0f0000 {
+		compatible = "nvt,nt726xx-gpio";
+		reg = <0xfd0f0000 0x18>,
+		<0xfd0f0200 0x18>,
+		<0xfd100000 0x18>,
+		<0xfd110000 0x18>,
+		<0xfd110200 0x18>;
+		nvt,hwmods = "gpioa";
+		nvt,gpio-always-on;
+		gpio-controller;
+		#gpio-cells = <2>;
+		};
+
+  i2c0: i2c@fd000000 {
+    compatible = "nvt,nt726xx_i2c.0";
+    nvt,hwmods = "i2c0";
+    reg = <0xfd000000 0x100>;
+    interrupts = <0x0 0x43 0x4>;
+    clock-frequency = <400>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+  };
+
+  i2c1: i2c@fd000100 {
+    compatible = "nvt,nt726xx_i2c.1";
+    nvt,hwmods = "i2c1";
+    reg = <0xfd000100 0x100>;
+    interrupts = <0x0 0x43 0x4>;
+    clock-frequency = <400>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+  };
+
+  i2c2: i2c@fd000200 {
+    compatible = "nvt,nt726xx_i2c.2";
+    nvt,hwmods = "i2c2";
+    reg = <0xfd000200 0x100>;
+    interrupts = <0x0 0x43 0x4>;
+    clock-frequency = <400>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+  };
+
+  i2c3: i2c@fd000300 {
+    compatible = "nvt,nt726xx_i2c.3";
+    nvt,hwmods = "i2c3";
+    reg = <0xfd000300 0x100>;
+    interrupts = <0x0 0x43 0x4>;
+    clock-frequency = <400>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+  };
+  
+  i2c4: i2c@fd000400 {
+    compatible = "nvt,nt726xx_i2c.4";
+    nvt,hwmods = "i2c4";
+    reg = <0xfd000400 0x100>;
+    interrupts = <0x0 0x43 0x4>;
+    clock-frequency = <400>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+  };
+
+  i2c5: i2c@fd000500 {
+    compatible = "nvt,nt726xx_i2c.5";
+    nvt,hwmods = "i2c5";
+    reg = <0xfd000500 0x100>;
+    interrupts = <0x0 0x43 0x4>;
+    clock-frequency = <400>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+  };
+	
+	
+	usben {
+                 compatible = "samsung,nvt-usben";
+                 status = "okay";
+                 samsung,usb-enable = <&gpioa 44 0>;
+                 samsung,usb-don-enable = <&gpioa 45 0>;
+         };
+		 
+	tztv_tuner {
+		compatible = "samsung,tztv-tuner";
+		tuner-list-atsc = <&tuner_list_atsc>;
+		tuner-list-dvb = <&tuner_list_dvb>;
+		tuner-list-isdb = <&tuner_list_isdb>;
+		tuner-list-ew = <&tuner_list_ew>;
+		tuner-list-cn = <&tuner_list_cn>;
+		
+		tuner_i2c_bus = <0>;
+		tuner_reset_gpio = <0x0c06>;
+		lnb_slave_addr = <0x10>;
+		
+		tuner_list_atsc:tuner-list-atsc {};
+		tuner_list_dvb:tuner-list-dvb {};
+		tuner_list_isdb:tuner-list-isdb {};
+		tuner_list_ew:tuner-list-ew {};
+		tuner_list_cn:tuner-list-cn {};
+	};
+
+	tztv_jackident {
+		compatible = "samsung,tztv-jackident";
+		samsung,hp-jackident = <&gpioa 51 0>;
+		samsung,av1-jackident = <&gpioa 7  0>;
+		samsung,comp1-jackident = <&gpioa 8 0>;
+	};
+
+	tztv_kfactory {
+		compatible = "samsung,tztv-kfactory";
+		samsung,sw-pvcc = <&gpioa 50 0>;
+		samsung,usb_enable = <&gpioa 44 0>;
+		samsung,usb_don_enable = <&gpioa 36 0>;
+	};
+
+	tztv_bootmode@B {
+		compatible = "tztv-bootmode";
+		reg = <0xB>;
+		communication-mode = "reg";
+		ew-select = <0xfc040124>;
+	};
+
+	tztv-micom {
+		compatible = "samsung,uart-micom";
+		status = "okay";
+	};
+
+  OTP_TBL {
+		PROD {
+			LEAKAGE_CURRENT = <0x50 0x2 0>;
+			PACKAGE_TYPE8 = <0x5a 0x1 0>;
+			LEAKAGE_CURRENT_BK = <0x5b 0x2 0>;
+			CHIP_INFO_PKG_DC_ASM = <0x60 0x2 0>;
+			BONDING_TYP = <0x74d 0x1 0>;
+			CP_FT_PROG_CTRL = <0x7b4 0x8 0>;
+			LEAKAGE_CURRENT_HIGH = <0xf9a 0x2 0>;
+			LEAKAGE_CURRENT_HIGH_BK = <0xf9c 0x2 0>;
+		};
+		DDR {
+			TRIM1_DDRPHY_H = <0x80 0x1 0>;
+			TRIM1_DDRPHY_Y = <0x81 0x1 0>;
+			TRIM2_DDRPHY_H = <0x88 0x1 0>;
+			TRIM2_DDRPHY_Y = <0x89 0x1 0>;
+			TRIM3_DDRPHY_H = <0x90 0x1 0>;
+			TRIM3_DDRPHY_Y = <0x91 0x1 0>;
+			DDRPHY_H_TRIM1_VALID = <0x98 0 0x1>;
+			DDRPHY_H_TRIM2_VALID = <0x98 0 0x2>;
+			DDRPHY_H_TRIM3_VALID = <0x98 0 0x4>;
+			DDRPHY_V_TRIM1_VALID = <0x98 0 0x8>;
+			DDRPHY_V_TRIM2_VALID = <0x98 0 0x10>;
+			DDRPHY_V_TRIM3_VALID = <0x98 0 0x20>;
+		};
+		TEMP {
+			TRIM1_TEMP_SENSOR = <0x82 0x1 0>;
+			TRIM2_TEMP_SENSOR = <0x8a 0x1 0>;
+			TRIM3_TEMP_SENSOR = <0x92 0x1 0>;
+			TEMP_SENSOR_TRIM1_VALID = <0x98 0 0x40>;
+			TEMP_SENSOR_TRIM2_VALID = <0x98 0 0x80>;
+			TEMP_SENSOR_TRIM3_VALID = <0x99 0 0x1>;
+		};
+		USB {
+			TRIM1_USB_25_U3_BIAS_ICDR_SEL = <0x85 0x1 0>;
+			TRIM2_USB_25_U3_BIAS_ICDR_SEL = <0x8d 0x1 0>;
+			TRIM3_USB_25_U3_BIAS_ICDR_SEL = <0x95 0x1 0>;
+			TRIM1_USB_05_U3_1A = <0x754 0x1 0>;
+			TRIM1_USB_23_U3_1B = <0x757 0x1 0>;
+			TRIM2_USB_05_U3_1A = <0x75c 0x1 0>;
+			TRIM2_USB_23_U3_1B = <0x75f 0x1 0>;
+			TRIM3_USB_05_U3_1A = <0x764 0x1 0>;
+			TRIM3_USB_23_U3_1B = <0x767 0x1 0>;
+			USB_05_U3_1A_TRIM1_VALID = <0x7c4 0 0x8>;
+			USB_05_U3_1A_TRIM2_VALID = <0x7c5 0 0x1>;
+			USB_05_U3_1A_TRIM3_VALID = <0x7c5 0 0x20>;
+			USB_23_U3_1B_TRIM1_VALID = <0x7c6 0 0x10>;
+			USB_23_U3_1B_TRIM2_VALID = <0x7c6 0 0x20>;
+			USB_23_U3_1B_TRIM3_VALID = <0x7c6 0 0x40>;
+			USB_TRIM_EN = <0x7c7 0 0x4>;
+			USB2_U3_1B_ICDR_TRIM1_VALID = <0x99 0 0x80>;
+			USB2_U3_1B_ICDR_TRIM2_VALID = <0x9a 0 0x1>;
+			USB2_U3_1B_ICDR_TRIM3_VALID = <0x9a 0 0x2>;
+			USB5_U3_1A_ICDR_TRIM1_VALID = <0x9a 0 0x4>;
+			USB5_U3_1A_ICDR_TRIM2_VALID = <0x9a 0 0x8>;
+			USB5_U3_1A_ICDR_TRIM3_VALID = <0x9a 0 0x10>;
+		};
+		CBUS {
+			TRIM1_CBUS = <0x86 0x1 0>;
+			TRIM2_CBUS = <0x8e 0x1 0>;
+			TRIM3_CBUS = <0x96 0x1 0>;
+			CBUS_TRIM1_VALID = <0x9a 0 0x20>;
+			CBUS_TRIM2_VALID = <0x9a 0 0x40>;
+			CBUS_TRIM3_VALID = <0x9a 0 0x80>;
+		};
+		HDMI {
+			HDMI_SERDES_TRIM1_VALID = <0xa8 0x1 0>;
+			HDMI_SERDES_TRIM2_VALID = <0xa9 0x1 0>;
+			HDMI_TRIM1 = <0xb8 0x24 0>;
+			HDMI_TRIM2 = <0xdc 0x24 0>;
+			HDCP_READY = <0x74c 0x1 0>;
+		};
+		UID {
+			UID_1 = <0x6e8 0x10 0>;
+			UID_2 = <0x720 0x10 0>;
+			CHIP_ID_1 = <0x74e 0x1 0>;
+			CHIP_ID_2 = <0x74f 0x1 0>;
+		};
+		VDAC {
+			TRIM1_VDAC = <0x750 0x1 0>;
+			TRIM2_VDAC = <0x758 0x1 0>;
+			TRIM3_VDAC = <0x760 0x1 0>;
+			VDAC_TRIM1_VALID = <0x7c4 0 0x1>;
+			VDAC_TRIM2_VALID = <0x7c4 0 0x20>;
+			VDAC_TRIM3_VALID = <0x7c5 0 0x4>;
+		};
+		ETH {
+			TRIM1_ETH_RTER = <0x755 0x1 0>;
+			TRIM1_ETH_TX = <0x756 0x1 0>;
+			TRIM2_ETH_RTER = <0x75d 0x1 0>;
+			TRIM2_ETH_TX = <0x75e 0x1 0>;
+			TRIM3_ETH_RTER = <0x765 0x1 0>;
+			TRIM3_ETH_TX = <0x766 0x1 0>;
+			ETH_RTER_TRIM1_VALID = <0x7c4 0 0x4>;
+			ETH_TX_ROUT_TRIM1_VALID = <0x7c4 0 0x10>;
+			ETH_RTER_TRIM2_VALID = <0x7c4 0 0x80>;
+			ETH_TX_ROUT_TRIM2_VALID = <0x7c5 0 0x2>;
+			ETH_RTER_TRIM3_VALID = <0x7c5 0 0x10>;
+			ETH_TX_ROUT_TRIM3_VALID = <0x7c5 0 0x40>;
+			ETH_TX_SWING_TRIM1_VALID = <0x7c6 0 0x80>;
+			ETH_TX_SWING_TRIM2_VALID = <0x7c7 0 0x1>;
+			ETH_TX_SWING_TRIM3_VALID = <0x7c7 0 0x2>;
+		};
+		KGAIN {
+			KGAIN_TAG1 = <0x76c 0x1 0>;
+			KGAIN_TAG2 = <0x76d 0x1 0>;
+			KGAIN_VER1 = <0x76e 0x1 0>;
+			KGAIN_VER2 = <0x76f 0x1 0>;
+			KGAIN_ANALOG_GAIN1 = <0x770 0x8 0>;
+			KGAIN_ANALOG_GAIN2 = <0x778 0x8 0>;
+			KGAIN_DIGITAL_GAIN1 = <0x780 0xe 0>;
+			KGAIN_DIGITAL_GAIN2 = <0x78e 0xe 0>;
+			KGAIN_DATA1_CRC16 = <0x79c 0x2 0>;
+			KGAIN_DATA2_CRC16 = <0x79e 0x2 0>;
+		};
+		MID {
+			Partno_ID1  = <0x7cc 0x1 0>;
+			Partno_ID2 = <0x7cd 0x1 0>;
+			Partno_ID3 = <0x7ce 0x1 0>;
+			Partno_ID4  = <0x7cf 0x1 0>;
+			MID1_VALID = <0x7c6 0 0x1>;
+			MID2_VALID = <0x7c6 0 0x2>;
+			MID3_VALID = <0x7c6 0 0x4>;
+			MID4_VALID = <0x7c6 0 0x8>;
+		};
+		TRAN {
+			TRAN_SEL = <0x7c5 0 0x80>;
+		};
+		DEMOD {
+			TRAN1_DVB_S2_SW_DIS = <0x7c8 0 0x1>;
+			TRAN1_DVB_T2_SW_DIS = <0x7c8 0 0x2>;
+			TRAN1_DVB_DTMB_SW_DIS = <0x7c8 0 0x4>;
+			TRAN2_DVB_S2_SW_DIS = <0x7ca 0 0x1>;
+			TRAN2_DVB_T2_SW_DIS = <0x7ca 0 0x2>;
+			TRAN2_DVB_DTMB_SW_DIS = <0x7ca 0 0x4>;
+		};
+		TCON {
+			TRAN1_TCON_DIS = <0x7c8 0 0x8>;
+			TRAN2_TCON_DIS = <0x7ca 0 0x8>;
+		};
+		ARM {
+			TRAN1_ARM_CORE_NO = <0x7c8 0 0x10>;
+			TRAN2_ARM_CORE_NO = <0x7ca 0 0x10>;
+		};
+		MALI {
+			TRAN1_MALI_CORE_NO = <0x7c8 0 0x20>;
+			TRAN2_MALI_CORE_NO = <0x7ca 0 0x20>;
+		};
+	};
+};

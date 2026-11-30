@@ -80,6 +80,13 @@
 ENTRY(stext)
  ARM_BE8(setend	be )			@ ensure we are in BE8 mode
 
+#if defined(CONFIG_ARCH_NVT_V7) && defined (CONFIG_SUSPEND)
+	b stext_start
+.extern nt72668_cpu_resume
+	b nt72668_cpu_resume
+stext_start:
+#endif
+
  THUMB(	badr	r9, 1f		)	@ Kernel is always entered in ARM.
  THUMB(	bx	r9		)	@ If this is a Thumb-2 kernel,
  THUMB(	.thumb			)	@ switch to Thumb now.

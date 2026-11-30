@@ -38,11 +38,14 @@
 #include <linux/uaccess.h>
 #include <linux/pm_runtime.h>
 #include <linux/timer.h>
+#include <linux/gpio.h>
 
 #include <asm/io.h>
 #include <asm/irq.h>
 
 #include "8250.h"
+
+#include "plat/nvt_serial.h"
 
 /*
  * Debugging.
@@ -81,11 +84,11 @@ static const struct serial8250_config uart_config[] = {
 	},
 	[PORT_16550A] = {
 		.name		= "16550A",
-		.fifo_size	= 16,
-		.tx_loadsz	= 16,
+		.fifo_size	= 64,
+		.tx_loadsz	= 64,
 		.fcr		= UART_FCR_ENABLE_FIFO | UART_FCR_R_TRIG_10 |
 				  UART_FCR_CLEAR_RCVR | UART_FCR_CLEAR_XMIT,
-		.rxtrig_bytes	= {1, 4, 8, 14},
+		.rxtrig_bytes	= {1, 16, 48, 56},
 		.flags		= UART_CAP_FIFO,
 	},
 	[PORT_CIRRUS] = {
@@ -1361,11 +1364,31 @@ static void autoconfig_irq(struct uart_8250_port *up)
 	irqs = probe_irq_on();
 	serial8250_out_MCR(up, 0);
 	udelay(10);
-	if (port->flags & UPF_FOURPORT) {
-		serial8250_out_MCR(up, UART_MCR_DTR | UART_MCR_RTS);
+	if (port->hw_flowctrl) {
+#ifdef NVT_BK
+		if (port->flags & UPF_FOURPORT) {
+			serial8250_out_MCR(up, UART_MCR_DTR);
+			serial_out(up, UART_IER, serial_in(up, UART_IER) | UART_MCR_AFC);
+		} else {
+			serial8250_out_MCR(up,
+				UART_MCR_DTR | UART_MCR_OUT2);
+			serial_out(up, UART_IER, serial_in(up, UART_IER) | UART_MCR_AFC);
+		}
+#else
+		if (port->flags & UPF_FOURPORT) {
+			serial8250_out_MCR(up, UART_MCR_DTR | UART_MCR_AFC);
+		} else {
+			serial8250_out_MCR(up,
+				UART_MCR_DTR | UART_MCR_AFC | UART_MCR_OUT2);
+		}
+#endif
 	} else {
-		serial8250_out_MCR(up,
-			UART_MCR_DTR | UART_MCR_RTS | UART_MCR_OUT2);
+		if (port->flags & UPF_FOURPORT) {
+			serial8250_out_MCR(up, UART_MCR_DTR | UART_MCR_RTS);
+		} else {
+			serial8250_out_MCR(up,
+				UART_MCR_DTR | UART_MCR_RTS | UART_MCR_OUT2);
+		}
 	}
 	serial_out(up, UART_IER, 0x0f);	/* enable all intrs */
 	serial_in(up, UART_LSR);
@@ -1454,16 +1477,42 @@ static void __stop_tx_rs485(struct uart_8250_port *p)
 
 static inline void __do_stop_tx(struct uart_8250_port *p)
 {
+	/* Add for rts gpio */
+	if (p->rts_gpio_enable) {
+		int ret;
+
+		ret = p->rts_active_high ? 0 : 1;
+		if (gpio_get_value(p->rts_gpio) != ret) {
+			if (p->delay_rts_after_send > 0)
+				mdelay(p->delay_rts_after_send);
+			gpio_set_value(p->rts_gpio, ret);
+		}
+	}
+
 	if (p->ier & UART_IER_THRI) {
 		p->ier &= ~UART_IER_THRI;
 		serial_out(p, UART_IER, p->ier);
 		serial8250_rpm_put_tx(p);
+	}
+
+	/* Add for rts gpio */
+	if (p->rts_gpio_enable && !(p->rs485_rx_during_tx)) {
+		/*
+		 * Empty the RX FIFO, we are not interested in anything
+		 * received during the half-duplex transmission.
+		 */
+		serial_out(p, UART_FCR, p->fcr | UART_FCR_CLEAR_RCVR);
+		/* Re-enable RX interrupts */
+		p->ier |= UART_IER_RLSI | UART_IER_RDI;
+		p->port.read_status_mask |= UART_LSR_DR;
+		serial_out(p, UART_IER, p->ier);
 	}
 }
 
 static inline void __stop_tx(struct uart_8250_port *p)
 {
 	struct uart_8250_em485 *em485 = p->em485;
+	struct uart_port *port = &p->port;
 
 	if (em485) {
 		unsigned char lsr = serial_in(p, UART_LSR);
@@ -1481,7 +1530,17 @@ static inline void __stop_tx(struct uart_8250_port *p)
 
 		__stop_tx_rs485(p);
 	}
-	__do_stop_tx(p);
+
+	if (p->rts_gpio_enable) {
+		/* It must wait for both FIFO and shift register are empty to ensure that rts signal is switched correctly */
+		while((serial_in(p, UART_LSR) & BOTH_EMPTY) != BOTH_EMPTY) {
+			;
+		}
+
+		__do_stop_tx(p);
+	} else {
+		__do_stop_tx(p);
+	}
 }
 
 static void serial8250_stop_tx(struct uart_port *port)
@@ -1501,6 +1560,7 @@ static void serial8250_stop_tx(struct uart_port *port)
 	serial8250_rpm_put(up);
 }
 
+static void serial8250_stop_rx(struct uart_port *port);
 static inline void __start_tx(struct uart_port *port)
 {
 	struct uart_8250_port *up = up_to_u8250p(port);
@@ -1509,6 +1569,23 @@ static inline void __start_tx(struct uart_port *port)
 		return;
 
 	if (!(up->ier & UART_IER_THRI)) {
+
+		/* Add for rts gpio */
+		if (up->rts_gpio_enable) {
+			int ret;
+
+			ret = up->rts_active_high ? 1 : 0;
+			if (gpio_get_value(up->rts_gpio) != ret) {
+				gpio_set_value(up->rts_gpio, ret);
+				if (up->delay_rts_before_send > 0)
+					mdelay(up->delay_rts_before_send);
+			}
+
+			if (!(up->rs485_rx_during_tx)) {
+				serial8250_stop_rx(port);
+			}
+		}
+
 		up->ier |= UART_IER_THRI;
 		serial_port_out(port, UART_IER, up->ier);
 
@@ -1720,6 +1797,7 @@ void serial8250_tx_chars(struct uart_8250_port *up)
 	struct uart_port *port = &up->port;
 	struct circ_buf *xmit = &port->state->xmit;
 	int count;
+	struct tty_struct *tty = port->state->port.tty;
 
 	if (port->x_char) {
 		serial_out(up, UART_TX, port->x_char);
@@ -1728,6 +1806,11 @@ void serial8250_tx_chars(struct uart_8250_port *up)
 		return;
 	}
 	if (uart_tx_stopped(port)) {
+		if(tty->hw_stopped) {
+			if (port->hw_flowctrl)
+				tty->hw_stopped = 0;
+		}
+
 		serial8250_stop_tx(port);
 		return;
 	}
@@ -1945,16 +2028,33 @@ void serial8250_do_set_mctrl(struct uart_port *port, unsigned int mctrl)
 	struct uart_8250_port *up = up_to_u8250p(port);
 	unsigned char mcr = 0;
 
-	if (mctrl & TIOCM_RTS)
-		mcr |= UART_MCR_RTS;
-	if (mctrl & TIOCM_DTR)
-		mcr |= UART_MCR_DTR;
+	if (port->hw_flowctrl) {
+#ifdef NVT_BK
+		serial_out(up, UART_IER, serial_in(up, UART_IER) | UART_MCR_AFC);
+#else
+		if (mctrl & TIOCM_RTS)
+			mcr |= UART_MCR_AFC;
+		if (mctrl & TIOCM_DTR)
+			mcr |= UART_MCR_AFC;
+#endif
+	} else {
+		if (mctrl & TIOCM_RTS)
+			mcr |= UART_MCR_RTS;
+		if (mctrl & TIOCM_DTR)
+			mcr |= UART_MCR_DTR;
+	}
+
 	if (mctrl & TIOCM_OUT1)
 		mcr |= UART_MCR_OUT1;
 	if (mctrl & TIOCM_OUT2)
 		mcr |= UART_MCR_OUT2;
 	if (mctrl & TIOCM_LOOP)
 		mcr |= UART_MCR_LOOP;
+
+#if 1
+       // Enable FTUART010 DMAmode2, or the DMA handshake will no effect.
+	up->mcr |= 0x20;
+#endif
 
 	mcr = (mcr & up->mcr_mask) | up->mcr_force | up->mcr;
 
@@ -2313,11 +2413,15 @@ dont_test_tx_en:
 	 * Request DMA channels for both RX and TX.
 	 */
 	if (up->dma) {
+		up->dma->rx_size = uart_config[port->type].rxtrig_bytes[port->rx_trig_level];
 		retval = serial8250_request_dma(up);
 		if (retval) {
 			pr_warn_ratelimited("ttyS%d - failed to request DMA\n",
 					    serial_index(port));
 			up->dma = NULL;
+		} else {
+		    pr_warn_ratelimited("ttyS%d - success to request DMA [NVT: rx_size = %d]\n",
+					    serial_index(port), up->dma->rx_size);
 		}
 	}
 
@@ -2585,10 +2689,24 @@ serial8250_do_set_termios(struct uart_port *port, struct ktermios *termios,
 	 * deasserted when the receive FIFO contains more characters than
 	 * the trigger, or the MCR RTS bit is cleared.
 	 */
-	if (up->capabilities & UART_CAP_AFE) {
-		up->mcr &= ~UART_MCR_AFE;
-		if (termios->c_cflag & CRTSCTS)
-			up->mcr |= UART_MCR_AFE;
+	if (port->hw_flowctrl) {
+		if (up->capabilities & UART_CAP_AFE) {
+#ifdef NVT_BK
+			up->ier &= ~UART_MCR_AFC;
+			if (termios->c_cflag & CRTSCTS)
+				up->ier |= UART_MCR_AFC;
+#else
+			up->mcr &= ~UART_MCR_AFC;
+			if (termios->c_cflag & CRTSCTS)
+				up->mcr |= UART_MCR_AFC;
+#endif
+		}
+	} else {
+		if (up->capabilities & UART_CAP_AFE) {
+			up->mcr &= ~UART_MCR_AFE;
+			if (termios->c_cflag & CRTSCTS)
+				up->mcr |= UART_MCR_AFE;
+		}
 	}
 
 	/*
@@ -2681,10 +2799,23 @@ serial8250_do_set_termios(struct uart_port *port, struct ktermios *termios,
 }
 EXPORT_SYMBOL(serial8250_do_set_termios);
 
+static int do_set_rxtrig(struct tty_port *port, unsigned char bytes);
 static void
 serial8250_set_termios(struct uart_port *port, struct ktermios *termios,
 		       struct ktermios *old)
 {
+	struct tty_port *tport = &port->state->port;
+	int ret;
+
+	ret = do_set_rxtrig(tport, uart_config[port->type].rxtrig_bytes[port->rx_trig_level]);
+	if (ret) {
+		pr_err("ttyS%d set rxtrig to %d failed, ret = %d\n", serial_index(port), uart_config[port->type].rxtrig_bytes[port->rx_trig_level], ret);
+	}
+
+	if (port->hw_flowctrl) {
+		termios->c_cflag |= CRTSCTS;
+	}
+
 	if (port->set_termios)
 		port->set_termios(port, termios, old);
 	else
@@ -3123,7 +3254,16 @@ static void serial8250_console_restore(struct uart_8250_port *up)
 
 	serial8250_set_divisor(port, baud, quot, frac);
 	serial_port_out(port, UART_LCR, up->lcr);
-	serial8250_out_MCR(up, UART_MCR_DTR | UART_MCR_RTS);
+	if (port->hw_flowctrl) {
+#ifdef NVT_BK
+		serial8250_out_MCR(up, UART_MCR_DTR);
+		serial_out(up, UART_IER, serial_in(up, UART_IER) | UART_MCR_AFC);
+#else
+		serial8250_out_MCR(up, UART_MCR_DTR | UART_MCR_AFC);
+#endif
+	} else {
+		serial8250_out_MCR(up, UART_MCR_DTR | UART_MCR_RTS);
+	}
 }
 
 /*

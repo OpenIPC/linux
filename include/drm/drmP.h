@@ -428,6 +428,9 @@ struct drm_file {
 	struct list_head pending_event_list;
 	struct list_head event_list;
 	int event_space;
+#ifdef CONFIG_NVT_DRM
+	pid_t drm_pid;
+#endif
 
 	struct mutex event_read_lock;
 

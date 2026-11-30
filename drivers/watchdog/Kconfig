@@ -203,6 +203,20 @@ config ZIIRAVE_WATCHDOG
 	  To compile this driver as a module, choose M here: the
 	  module will be called ziirave_wdt.
 
+config NOVATEK_IVOT_WATCHDOG
+	tristate "Novatek iVot Watchdog"
+	depends on (NVT_IVOT_PLAT_NA51055 || NVT_IVOT_PLAT_NA51068)
+	select WATCHDOG_CORE
+	help
+	  Support for Novatek watch dog timer.  Say 'Y'
+	  here to enable the Novatek watchdog timer.
+
+config NOVATEK_WATCHDOG_EXTERNAL_RESET
+	bool "Support External Reset"
+	depends on NOVATEK_IVOT_WATCHDOG
+	help
+	  Support for Novatek watchdog external reset
+
 # ALPHA Architecture
 
 # ARM Architecture
@@ -1554,7 +1568,6 @@ config PIC32_DMT
 
 	  To compile this driver as a loadable module, choose M here.
 	  The module will be called pic32-dmt.
-
 # PARISC Architecture
 
 # POWERPC Architecture

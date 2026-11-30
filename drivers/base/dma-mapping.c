@@ -22,7 +22,10 @@ struct dma_devres {
 	dma_addr_t	dma_handle;
 };
 
-static void dmam_coherent_release(struct device *dev, void *res)
+#ifndef CONFIG_NVT_DEVICE
+static
+#endif
+void dmam_coherent_release(struct device *dev, void *res)
 {
 	struct dma_devres *this = res;
 

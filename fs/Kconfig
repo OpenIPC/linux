@@ -203,6 +203,23 @@ config HUGETLB_PAGE
 config ARCH_HAS_GIGANTIC_PAGE
 	bool
 
+config MOUNT_UNMOUNT_UEVENT
+	bool "MOUNT UNMOUNT UEVENT"
+	default n
+	help
+	  If this config be enable, file system will send a
+	  mount/umount uevent message when fs mount/unmount a block
+	  device to user program, but kernel will send a umount uevent
+	  before mount uevent
+
+config UEVENT_FULL_DEVPATH
+	bool "UEVENT FULL DEVPATH"
+	default n
+	help
+		Enabling this option kernel will not strip the DEVPATH
+		in add/remount/change/mount/umount uevent message,
+		otherwish DEVPATH will like /block/sdxx
+		
 source "fs/configfs/Kconfig"
 source "fs/efivarfs/Kconfig"
 
@@ -227,11 +244,13 @@ source "fs/orangefs/Kconfig"
 source "fs/adfs/Kconfig"
 source "fs/affs/Kconfig"
 source "fs/ecryptfs/Kconfig"
+source "fs/sdcardfs/Kconfig"
 source "fs/hfs/Kconfig"
 source "fs/hfsplus/Kconfig"
 source "fs/befs/Kconfig"
 source "fs/bfs/Kconfig"
 source "fs/efs/Kconfig"
+source "fs/yaffs2/Kconfig"
 source "fs/jffs2/Kconfig"
 # UBIFS File system configuration
 source "fs/ubifs/Kconfig"

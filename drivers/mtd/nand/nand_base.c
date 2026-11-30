@@ -46,6 +46,9 @@
 #include <linux/io.h>
 #include <linux/mtd/partitions.h>
 #include <linux/of.h>
+#ifdef CONFIG_NVT_MTD_EC_STATISTIC
+#include <linux/mtd/mtd_nand_statistic.h>
+#endif
 
 static int nand_get_device(struct mtd_info *mtd, int new_state);
 
@@ -3247,6 +3250,10 @@ int nand_erase_nand(struct mtd_info *mtd, struct erase_info *instr,
 	}
 	instr->state = MTD_ERASE_DONE;
 
+#ifdef CONFIG_NVT_MTD_EC_STATISTIC
+	mtd_nand_ec_add(instr->addr);
+#endif
+
 erase_exit:
 
 	ret = instr->state == MTD_ERASE_DONE ? 0 : -EIO;
@@ -4467,6 +4474,10 @@ int nand_scan_ident(struct mtd_info *mtd, int maxchips,
 	/* Store the number of chips and calc total size for mtd */
 	chip->numchips = i;
 	mtd->size = i * chip->chipsize;
+
+#ifdef CONFIG_NVT_MTD_EC_STATISTIC
+	mtd_nand_statistic_init(mtd->size, mtd->erasesize);
+#endif
 
 	return 0;
 }

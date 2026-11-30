@@ -265,6 +265,10 @@ int test_pages_isolated(unsigned long start_pfn, unsigned long end_pfn,
 		if (page && get_pageblock_migratetype(page) != MIGRATE_ISOLATE)
 			break;
 	}
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+	if (pfn < end_pfn)
+		dump_page_owner_reason(pfn_to_page(pfn), "PFN is not MIGRATE_ISOLATE migratetype.");
+#endif
 	page = __first_valid_page(start_pfn, end_pfn - start_pfn);
 	if ((pfn < end_pfn) || !page)
 		return -EBUSY;
@@ -276,6 +280,11 @@ int test_pages_isolated(unsigned long start_pfn, unsigned long end_pfn,
 	spin_unlock_irqrestore(&zone->lock, flags);
 
 	trace_test_pages_isolated(start_pfn, end_pfn, pfn);
+
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+	if (pfn < end_pfn)
+		dump_page_owner_reason(pfn_to_page(pfn), "PFN is not on a free list.");
+#endif
 
 	return pfn < end_pfn ? -EBUSY : 0;
 }

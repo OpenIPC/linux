@@ -1,0 +1,35 @@
+/dts-v1/;
+
+///include/ "nvtca53-72671-aarch64-mem.dtsi"
+/include/ "nvtca53-72671-aarch64-bsp.dtsi"
+/include/ "nvtca53-72671-aarch64-peripherals.dtsi"
+
+/ {
+	chosen {
+		nvt_id_str = "72671B_TK";
+	};
+
+    memory {
+        reg = <0x02800000 0x11000000 0xAE000000 0x0E800000>;
+        device_type = "memory";
+    };
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1 GPH23
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x800000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x800000>;  //REG_CLEAR
+	};
+};

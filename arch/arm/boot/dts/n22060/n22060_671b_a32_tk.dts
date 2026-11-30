@@ -1,0 +1,282 @@
+/dts-v1/;
+
+#include <dt-bindings/thermal/thermal.h>
+
+/include/ "../nvtca53-72671-aarch32-bsp.dtsi"
+/include/ "../nvtca53-72671-aarch32-peripherals.dtsi"
+#include "n62002_671B_TK/n22060_gpio.dtsi"
+#include "n62002_671B_TK/n22060_Aud_Config.dtsi"
+#include "n62002_671B_TK/n22060_i2c.dtsi"
+#include "n62002_671B_TK/n22060_Scaler_FB.dtsi"
+#include "n62002_671B_TK/n22060_Scaler_Src.dtsi"
+#include "n62002_671B_TK/n22060_dtv_demux.dtsi"
+#include "n62002_671B_TK/n22060_mem_tbl.dtsi"
+#include "n62002_671B_TK/n22060_dtv_decoder.dtsi"
+#include "n62002_671B_TK/n22060_video_es.dtsi"
+
+/ {
+	chosen {
+		bootargs = "console=ttyS0,115200 mem=768M@40M mem=56M@2048M root=/dev/mmcblk0p7 ro rootfstype=ext4 maxcpus=4 rootwait no_console_suspend";
+		nvt_id_str = "N22060_671B_A32_TK";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			operating-points-v2 = <&ca53_opp>;
+			/*
+			#cooling-cells = <2>;
+			cooling-min-level = <1>; // min OPP freq
+			cooling-max-level = <0>; // max OPP freq
+			*/
+		};
+
+		cpu1: cpu@1 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <100000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp01 {
+			opp-hz = /bits/ 64 <500000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp02 {
+			opp-hz = /bits/ 64 <800000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp03 {
+			opp-hz = /bits/ 64 <900000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp04 {
+			opp-hz = /bits/ 64 <1000000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+		opp05 {
+			opp-hz = /bits/ 64 <1050000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+	};
+
+	thermal-zones {
+		cpu_thermal_zone {
+			polling-delay = <0>;
+			polling-delay-passive = <0>;
+			thermal-sensors = <&tsensor 0>;
+
+			/*
+			trips {
+				// threshold for enabling interrupt
+				trip_threshold: trip-point@0 {
+					temperature = <65000>;
+					hysteresis = <0>;
+					type = "passive";
+				};
+
+				// target for cpu cooling
+				trip_target: trip-point@1 {
+					temperature = <75000>;
+					hysteresis = <0>;
+					type = "passive";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					cooling-device =
+						<&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+					trip = <&trip_target>;
+				};
+			};
+			*/
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0800000>;
+			alignment = <0x800000>;
+			linux,cma-default;
+		};
+
+		//cma_isdb
+		cma1: cma_1 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2D400000 0x00800000>;
+		};
+
+	/*
+		//cma_demux
+		cma2: cma_2 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2A800000 0x01000000>;
+		};
+
+		//cma_encoder
+		cma3: cma_3 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x30800000 0x01000000>;
+		};
+   */
+		//cma_osd
+		cma4: cma_4 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2B400000 0x02000000>;
+		};
+
+		//cma_atv
+		cma5: cma_5 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2DC00000 0x00400000>;
+		};
+
+		//capture_cma
+		cma6: cma_6 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2E000000 0x00800000>;
+		};
+
+		//pre_cma
+		cma7: cma_7 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2E800000 0x04000000>;
+		};
+
+
+		//cma_zone_dtv
+		cma3: cma_3 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x80000000 0x03800000>;
+		};
+
+
+	};
+
+	cma_isdb {
+		compatible = "nvt_cma";
+		memory-region = <&cma1>;
+		cma_zone_name = "cma_zone_demod";
+	};
+
+/*
+	cma_demux {
+		compatible = "nvt_cma";
+		memory-region = <&cma2>;
+		cma_zone_name = "cma_zone_demux";
+	};
+
+	cma_encoder {
+		compatible = "nvt_cma";
+		memory-region = <&cma3>;
+		cma_zone_name = "cma_zone_enc";
+	};
+*/
+
+	cma_osd {
+		compatible = "nvt_cma";
+		memory-region = <&cma4>;
+		cma_zone_name = "cma_zone_osd";
+	};
+
+
+	cma_atv {
+		compatible = "nvt_cma";
+		memory-region = <&cma5>;
+		cma_zone_name = "cma_zone_atv";
+	};
+
+	cma_capture_atv {
+		compatible = "nvt_cma";
+		memory-region = <&cma6>;
+		cma_zone_name = "cma_zone_capture";
+	};
+
+	fr2ip_dma_w {
+    compatible = "nvt_cma";
+    memory-region = <&cma7>;
+    cma_zone_name = "cma_zone_fr2ip";
+    };
+
+
+	cma_pre_atv {
+		compatible = "nvt_cma";
+		memory-region = <&cma7>;
+		cma_zone_name = "cma_zone_pre";
+	};
+
+	cma_subdec {
+		compatible = "nvt_cma";
+		memory-region = <&cma3>;
+		cma_zone_name = "cma_zone_dtv";
+	};
+
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1 GPH23
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x800000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x800000>;  //REG_CLEAR
+	};
+
+	/* below usb setting is for 671 only */
+	xhci@fc200000 { /* port 2 */
+		usb3_enable = "1";
+	};
+
+	xhci@fc500000 { /* port 5 */
+		usb3_enable = "0";
+	};
+
+};

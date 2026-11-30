@@ -323,6 +323,7 @@ static void usb_dev_complete(struct device *dev)
 	usb_resume_complete(dev);
 }
 
+#if !defined(CONFIG_USB_NVT_COMPAT) || !defined(CONFIG_USB_NVT_EHCI_HCD)
 static int usb_dev_suspend(struct device *dev)
 {
 	return usb_suspend(dev, PMSG_SUSPEND);
@@ -332,6 +333,7 @@ static int usb_dev_resume(struct device *dev)
 {
 	return usb_resume(dev, PMSG_RESUME);
 }
+#endif
 
 static int usb_dev_freeze(struct device *dev)
 {
@@ -356,8 +358,13 @@ static int usb_dev_restore(struct device *dev)
 static const struct dev_pm_ops usb_device_pm_ops = {
 	.prepare =	usb_dev_prepare,
 	.complete =	usb_dev_complete,
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	.suspend =	usb_dev_poweroff,
+	.resume =	usb_dev_restore,
+#else
 	.suspend =	usb_dev_suspend,
 	.resume =	usb_dev_resume,
+#endif
 	.freeze =	usb_dev_freeze,
 	.thaw =		usb_dev_thaw,
 	.poweroff =	usb_dev_poweroff,

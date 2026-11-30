@@ -110,6 +110,11 @@ endif
 
 %_defconfig: $(obj)/conf
 	$(Q)$< $(silent) --defconfig=arch/$(SRCARCH)/configs/$@ $(Kconfig)
+	$(Q)mkdir -p include/generated
+	$(Q)echo "#ifndef __NVT_KCONFIG_NAME__" > include/generated/nvt_kconfig.h
+	$(Q)echo "#define __NVT_KCONFIG_NAME__" >> include/generated/nvt_kconfig.h
+	$(Q)echo "#define NVT_KCONFIG_NAME \"$@\"" >> include/generated/nvt_kconfig.h
+	$(Q)echo "#endif" >> include/generated/nvt_kconfig.h
 
 configfiles=$(wildcard $(srctree)/kernel/configs/$@ $(srctree)/arch/$(SRCARCH)/configs/$@)
 

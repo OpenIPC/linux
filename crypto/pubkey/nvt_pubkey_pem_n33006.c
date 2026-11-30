@@ -1,0 +1,9 @@
+char *pub_key = "-----BEGIN PUBLIC KEY-----\n"
+"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsF8IVkjCzzhE+ycz0HAl\n"
+"ktTkGDJYgvTSsSiSvgN35ro/N4zKn94KDt5sgjUW8DaKjsS8PNcao6SfepXRnkv8\n"
+"7eZ2xGiOtbfIJNqtCN+URyY+XENdPPTWDhBStrkrVHik4GVgVVuwpw7YcdFGy3mq\n"
+"kRWzJVzV3329Y1/GKZeXec13GD+BLRTrFOQFvXZHVMf4WZiuR3WBASqNMp50DeY1\n"
+"urL2C/1HalRb+1fQCuJuAlCy1tl8eC5mNBhDimTiL5Ta7I7wkkXIl5VoXi/o1Zct\n"
+"9nB1DOJ22ZAJ/sppjNqS7PHn+fcFRoCVt5hyrKlZAnofg3pFnCFu5fX/dMfXsccf\n"
+"EwIDAQAB\n"
+"-----END PUBLIC KEY-----";

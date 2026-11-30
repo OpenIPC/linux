@@ -342,6 +342,14 @@ int of_reserved_mem_device_init_by_idx(struct device *dev,
 	if (!rmem || !rmem->ops || !rmem->ops->device_init)
 		return -EINVAL;
 
+#ifdef CONFIG_NVT_DEVICE_FOR_NTK
+	{
+		int nvt_device_register(struct device *dev);
+
+		nvt_device_register(dev);
+	}
+#endif
+
 	rd = kmalloc(sizeof(struct rmem_assigned_device), GFP_KERNEL);
 	if (!rd)
 		return -ENOMEM;
@@ -354,6 +362,10 @@ int of_reserved_mem_device_init_by_idx(struct device *dev,
 		mutex_lock(&of_rmem_assigned_device_mutex);
 		list_add(&rd->list, &of_rmem_assigned_device_list);
 		mutex_unlock(&of_rmem_assigned_device_mutex);
+
+#ifdef CONFIG_NVT_DEVICE
+		dev->rmem_name = rmem->name;
+#endif
 
 		dev_info(dev, "assigned reserved memory node %s\n", rmem->name);
 	} else {

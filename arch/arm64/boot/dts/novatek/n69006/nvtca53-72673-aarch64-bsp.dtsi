@@ -1,0 +1,403 @@
+/ {
+	model = "Novatek NT72673";
+	compatible = "novatek,ca53";
+	interrupt-parent = <&gic>;
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		bootargs = "";
+	};
+
+	cpus {
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x0>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0 0xfd0201c0>;
+			next-level-cache = <&A53_L2>;
+			numa-node-id = <0>;
+			clocks = <&nvt_clk 0>;
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x1>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0 0xfd0201c8>;
+			next-level-cache = <&A53_L2>;
+			numa-node-id = <0>;
+			clocks = <&nvt_clk 0>;
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x2>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0 0xfd0201d0>;
+			next-level-cache = <&A53_L2>;
+			numa-node-id = <0>;
+			clocks = <&nvt_clk 0>;
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x0 0x3>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0 0xfd0201d8>;
+			next-level-cache = <&A53_L2>;
+			numa-node-id = <0>;
+			clocks = <&nvt_clk 0>;
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		A53_L2: l2-cache0 {
+			compatible = "cache";
+		};
+	};
+
+	nvt_clk: nvt_clk {
+		compatible = "nvt,clk";
+		reg = <0xfd020000 0x3000>,
+		      <0xfd670000 0x1000>,
+		      <0xfd720000 0x400>,
+		      <0xfd0f0c18 0x4>;
+		#clock-cells = <1>; //for multiple clock output
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <100000000>;
+			//opp-microvolt = <700000>;
+			clock-latency-ns = <1000000>; // 1ms
+		};
+
+		opp01 {
+			opp-hz = /bits/ 64 <400000000>;
+			//opp-microvolt = <700000>;
+			clock-latency-ns = <1000000>; // 1ms
+		};
+
+		opp02 {
+			opp-hz = /bits/ 64 <700000000>;
+			//opp-microvolt = <700000>;
+			clock-latency-ns = <1000000>; // 1ms
+		};
+
+		opp03 {
+			opp-hz = /bits/ 64 <900000000>;
+			//opp-microvolt = <700000>;
+			clock-latency-ns = <1000000>; // 1ms
+		};
+
+		opp04 {
+			opp-hz = /bits/ 64 <1096000000>;
+			//opp-microvolt = <1000000>;
+			clock-latency-ns = <1000000>; // 1ms
+		};
+	};
+
+	pmu {
+		compatible = "arm,armv8-pmuv3";
+		interrupts = <0 105 4>,
+				<0 106 4>,
+				<0 107 4>,
+				<0 108 4>;
+		interrupt-affinity = <&cpu0>, <&cpu1>, <&cpu2>, <&cpu3>;
+	};
+
+	gic: interrupt-controller@ffd00000 {
+		compatible = "arm,cortex-a7-gic";
+		#interrupt-cells = <3>;
+		interrupt-controller;
+		reg =	<0xffd01000 0x1000>,/* GIC Dist */
+			<0xffd02000 0x1000>,/* GIC CPU */
+			<0xffd04000 0x2000>,/* GIC VCPU Control */
+			<0xffd06000 0x2000>;/* GIC VCPU */
+		interrupts = <1 9 0xf04>;/* GIC Maintenence IRQ */
+	};
+
+	timer {
+		compatible = "arm,armv7-timer";	/* active low level-sensitive */
+		interrupts = <1 13 0xf08>,	/* Secure */
+			     <1 14 0xf08>,	/* Non-secure */
+			     <1 11 0xf08>,	/* Virtual */
+			     <1 10 0xf08>;	/* Hypervisor */
+		clock-frequency = <0xb71b00>;
+		always-on;
+	};
+
+	serial@fd091000 {
+		device_type = "serial";
+		compatible = "ns16550a";
+		reg = <0xfd091000 0x1000>;
+		reg-shift = <2>;
+		reg-io-width = <4>;
+		no-loopback-test = <1>;
+		interrupt-parent = <&gic>;
+		interrupts = <0 29 4>;
+		clock-frequency = <100000000>;
+	};
+
+	serial@fd090000 {
+		device_type = "serial";
+		compatible = "ns16550a";
+		reg = <0xfd090000 0x1000>;
+		interrupts = <0 51 4>;
+		clocks = <&ahb_clk>;
+		baud = <115200>;
+		reg-shift = <2>;
+		reg-io-width = <4>;
+		no-loopback-test = <1>;
+	};
+
+	serial@fd092000 {
+		device_type = "serial";
+		compatible = "ns16550a";
+		reg = <0xfd092000 0x1000>;
+		interrupts = <0 45 4>;
+		clocks = <&ahb_clk>;
+		baud = <115200>;
+		reg-shift = <2>;
+		reg-io-width = <4>;
+		no-loopback-test = <1>;
+	};
+
+	mmc@fc048300 {
+		compatible = "nvt,hsmmc";
+		//    SDC                 NFC                 FCR
+		reg = <0xfc048300 0x100>,
+			<0xfc048000 0x200>,
+			<0xfc048200 0x100>;
+		interrupts = <0 63 4>;
+		max-bus-frequency = <180000000>;
+		adll-read-phase = <0x6>;
+		adll-write-phase = <0x1E>;
+		full-pwr-cycle;
+	};
+
+	mmc1@fc048400 {
+		compatible = "nvt,hsmmc1";
+		//    SDC                 NFC                 FCR
+		reg = <0xfc048400 0x100>,
+			<0xfc048000 0x200>,
+			<0xfc048200 0x100>;
+		interrupts = <0 63 4>;
+		max-bus-frequency = <33000000>;
+	};
+
+	nfc@0xfc048000 {
+		compatible = "nvt,nfc";
+		reg = <0xfc048000 0x200>,
+		      <0xfc3e0000 0x200>;
+		interrupts = <0 63 4>;
+	};
+
+	spi@fd081000 {
+		compatible = "nvt,nvt-spi";
+		reg = <0xfd081000 0x48>;
+		interrupts = <0 69 4>;
+	};
+
+	uio-spi@fd081000 {
+		compatible = "nvt,uio";
+		// SPI and STBC registers
+		// length must be aligned to page size
+		reg = <0xfd081000 0x1000>, <0xfc040000 0x1000>;
+		interrupts = <0 69 4>;
+		num_dynamic_regions = <2>;
+		dynamic_region_sizes = <0x2000 0x3000>; // length must be aligned to page size
+	};
+
+	clk_gen {
+		compatible = "nvt,clkgen";
+		reg = <0xfd020000 0x3000>,
+			<0xfd670000 0x1000>,
+			<0xfd720000 0x400>,
+			<0xfd0f0c18 0x4>;
+	};
+
+	periph_clk: periph_clk {
+			compatible = "nvt,periph_clk";
+			#clock-cells = <0>;
+			clock-output-names = "periph_clk";
+	};
+
+	ahb_clk: ahb_clk {
+			compatible = "nvt,ahb_clk";
+			#clock-cells = <0>;
+			clock-output-names = "ahb_clk";
+	};
+
+	ethernet@fd160000 {
+		compatible = "nvt,synopsys-mac";
+		//MAC & DMA & GPIO mux & Clock pad-in mux & Clock control
+		reg = <0xfd160000 0x0ffc>,
+		      <0xfd161000 0x0054>,
+		      <0xfd100400 0x4>,
+		      <0xfc040bf0 0x4>,
+		      <0xfc040bf4 0x4>;
+		interrupts = <0 42 4>;
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		compatible = "nvt,NT72668-usb3phy";
+		//    USB3 PHY                  USB3 APB
+		reg = <0xfd18c000 0x1000>, <0xfd188000 0x100>;
+		//offset mask value
+		nvt,phy_setting = <0x158 0xFFFFFFFF 0x74>; // usb 2.0 dis parameter
+		nvt,vbus-gpio;
+	};
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		compatible = "nvt,NT72668-usb2phy";
+		//    APB                 PONRST APB		PHY
+		reg = <0xfd170000 0x500>, <0xfd170000 0x500>,
+				<0xfd170400 0x500>;
+		//offset mask value
+		nvt,phy_setting = <0x18 0xe 0x0>,  //TX parameter
+				<0x18 0xc 0xc>,  //TX parameter
+				<0xdc 0x20 0x0>, //timing parameter
+				<0x14 0x3 0x3>;  //dis parameter
+		nvt,phy_group = <0>;
+	};
+
+	u2phy_2: nvt_usb2_phy@fd174000 {
+		compatible = "nvt,NT72668-usb2phy";
+		//    APB                 PONRST APB		PHY
+		reg = <0xfd174000 0x500>, <0xfd170000 0x500>,
+			<0xfd174400 0x500>;
+		//offset mask value
+		nvt,phy_setting = <0x18 0xe 0x0>,  //TX parameter
+				<0x18 0xc 0xc>,  //TX parameter
+				<0xdc 0x20 0x0>, //timing parameter
+				<0x14 0x3 0x3>;  //dis parameter
+		nvt,phy_group = <0>;
+	};
+
+	u2phy_3: nvt_usb2_phy@fd184000 {
+		compatible = "nvt,NT72668-usb2phy";
+		//    APB                 PONRST APB		PHY
+		reg = <0xfd184000 0x500>, <0xfd184000 0x500>,
+			<0xfd184400 0x500>;
+		//offset mask value
+		nvt,phy_setting = <0xdc 0x20 0x0>, //timing parameter
+				<0x14 0x3 0x3>;  //dis parameter
+		nvt,phy_group = <1>;
+	};
+
+	u2phy_4: nvt_usb2_phy@fd180000 {
+		compatible = "nvt,NT72668-usb2phy";
+		//    APB                 PONRST APB		PHY
+		reg = <0xfd180000 0x500>, <0xfd184000 0x500>,
+			<0xfd180400 0x500>;
+		//offset mask value
+		nvt,phy_setting = <0x18 0xe 0x0>,  //TX parameter
+				<0xdc 0x20 0x0>, //timing paramete
+				<0x14 0x3 0x3>;  //dis parameter
+		nvt,phy_group = <1>;
+	};
+
+	u2phy_5: nvt_usb2_phy@fd188000 {
+		compatible = "nvt,NT72668-usb2phy";
+		//    APB                 PONRST APB            PHY
+		reg = <0xfd188000 0x400>, <0xfd184000 0x400>, <0xfd189000 0x400>;
+		nvt,usb3_controller;
+		nvt,phy_group = <1>;
+	};
+
+
+	ehci@fc1f0000 {
+		compatible = "nvt,NT72668-ehci";
+		//    AHB
+		reg = <0xfc1f0000 0x200>;
+		interrupts = <0 76 4>;
+		id = <0>;
+		usb2phy = <&u2phy_1>;
+	};
+
+	ehci@fc000000 {
+		compatible = "nvt,NT72668-ehci";
+		//    AHB
+		reg = <0xfc000000 0x200>;
+		interrupts = <0 54 4>;
+		id = <1>;
+		usb2phy = <&u2phy_2>;
+	};
+
+	ehci@fc1a0000 {
+		compatible = "nvt,NT72668-ehci";
+		//    AHB
+		reg = <0xfc1a0000 0x200>;
+		interrupts = <0 56 4>;
+		id = <2>;
+		usb2phy = <&u2phy_3>;
+	};
+
+	ehci@fc350000 {
+		compatible = "nvt,NT72668-ehci";
+		//    AHB
+		reg = <0xfc350000 0x200>;
+		interrupts = <0 143 4>;
+		id = <3>;
+		usb2phy = <&u2phy_4>;
+	};
+
+	xhci@fc200000 {
+		compatible = "nvt,NT72668-xhci";
+		//    AHB
+		reg = <0xfc200000 0xd000>;
+		interrupts = <0 53 4>;
+		usb3phy = <&u3phy_1>;
+		usb2phy = <&u2phy_5>;
+	};
+
+	nvt_stbc_ipc: nvt_stbc_ipc@fc040000 {
+		compatible = "nvt,nvt-stbc-ipc";
+		reg = <0xfc040000 0x288>;
+		interrupts = <0x0 0x32 0x4>;
+	};
+
+	nvt_stbc: nvt_stbc_phy@fc040000 {
+		compatible = "novatek,nvt-stbc";
+		reg = <0xfc040000 0x288>;
+		download_reg_ofs = <0x0>;
+		upload_reg_ofs = <0x4>;
+		int_stat_reg_ofs = <0x8>;
+		stbc_patt_reg_ofs = <0x204>;
+		stbc_key_pass_reg_ofs = <0x208>;
+		rtc_base_reg_ofs = <0x100>;
+		rtc_sec_reg_ofs = <0x104>;
+		rtc_day_reg_ofs = <0x108>;
+		rtc_ctrl_reg_ofs = <0x114>;
+		rtc_switch_reg_ofs = <0x200>;
+		bootstrap_reg_ofs = <0x210>;
+	};
+
+	reset@0 {
+		compatible = "nvt,nvtsoc-reset";
+	};
+
+	shutdown@0 {
+		compatible = "nvt,nvtsoc-shutdown";
+	};
+
+	reboot@0 {
+		compatible = "nvt,nvtsoc-reboot";
+	};
+
+
+};

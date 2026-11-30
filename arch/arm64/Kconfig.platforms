@@ -230,4 +230,136 @@ config ARCH_ZYNQMP
 	help
 	  This enables support for Xilinx ZynqMP Family
 
+config PLAT_NOVATEK
+	bool
+
+config ARCH_NVT_V8
+	bool "Novatek ARMv8 Platform"
+	select PLAT_NOVATEK
+	select PINCTRL
+	select PINMUX
+	select PINCONF
+	select GENERIC_PINCONF
+	select THERMAL
+	help
+	  Support for Novatek ARMv8 SoCs
+
+choice
+	prompt "Novatek SoC Type"
+	depends on ARCH_NVT_V8
+	default ARCH_NVT72673
+
+config ARCH_NVT72671
+	bool "Novatek NVT72671"
+
+config ARCH_NVT72673
+	bool "Novatek NVT72673"
+
+config ARCH_NVT72675
+	bool "Novatek NVT72675"
+
+endchoice
+
+choice
+	prompt "Novatek Turnkey project selection"
+	depends on ARCH_NVT_V8
+	default MACH_NVT_TK_A64_72673
+
+config MACH_NVT_TK_A64_72673
+	bool "Novatek NT72673 A64 turnkey board"
+	depends on ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72673 A64 Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_O_A64_72673
+	bool "Novatek NT72673 A64 android Oreo turnkey board"
+	depends on ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72673 A64 Android Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_P_A64_72673
+	bool "Novatek NT72673 A64 android Pie turnkey board"
+	depends on ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72673 A64 Android Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_A64_72671
+	bool "Novatek NT72671 A64 turnkey board"
+	depends on ARCH_NVT72671
+	help
+	  This option enable select for Novatek NT72671 A64 Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_O_A64_72671
+	bool "Novatek NT72671 A64 android oreo turnkey board"
+	depends on ARCH_NVT72671
+	help
+	  This option enable select for Novatek NT72671 A64 Android Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_P_A64_72671
+	bool "Novatek NT72671 A64 android pie turnkey board"
+	depends on ARCH_NVT72671
+	help
+	  This option enable select for Novatek NT72671 A64 Android Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_O_A64_72671A
+	bool "Novatek NT72671A A64 android oreo turnkey board"
+	depends on ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72671A A64 Android Turnkey board reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_P_A64_72671A
+        bool "Novatek NT72671A A64 android pie turnkey board"
+        depends on ARCH_NVT72673
+        help
+          This option enable select for Novatek NT72671 A64 Android Turnkey board reference
+          kit selection
+
+config MACH_NVT_N69004_ANDROID_O_A64_72673
+        bool "N69004 NT72673 android board"
+        depends on ARCH_NVT72673
+        help
+          This option enable select for N69004 NT72673 Android board reference
+          kit selection
+
+config MACH_NVT_N69006_ANDROID_O_A64_72671
+        bool "N69006 NT72671 android board"
+        depends on ARCH_NVT72671
+        help
+          This option enable select for N69006 NT72671 Android board reference
+          kit selection
+
+config MACH_NVT_N62002_ANDROID_O_A64_72673
+        bool "N62002 NT72673 android board"
+        depends on ARCH_NVT72673
+        help
+          This option enable select for N62002 NT72673 Android board reference
+          kit selection
+
+config MACH_NVT_N62007_ANDROID_P_A64_72671
+        bool "N62007 NT72671 A64 android board"
+        depends on ARCH_NVT72671
+        help
+          This option enable select for N62007 A64 NT72671 Android board reference
+          kit selection
+
+config MACH_NVT_72675_FPGA
+        bool "Novatek NT72675 FPGA platform"
+        depends on ARCH_NVT72675
+        help
+          This option enable select for novatek NT72675 FPGA platform
+
+endchoice
+
+config FDT_OVERLAY_DTC
+        bool "Use FDT overlay DTC and DTC_FLAGS"
+        help
+          This option enable select for FDT overlay supported DTC and DTC_FLAGS
+
 endmenu

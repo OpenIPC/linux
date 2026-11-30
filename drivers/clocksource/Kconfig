@@ -305,6 +305,14 @@ config ARM_ARCH_TIMER_EVTSTREAM
 	  This must be disabled for hardware validation purposes to detect any
 	  hardware anomalies of missing events.
 
+config ARM_ARCH_TIMER_VCT_ACCESS
+	bool "Support for ARM architected timer virtual counter access in userspace"
+	default !ARM64
+	depends on ARM_ARCH_TIMER
+	help
+	  This option enables support for reading the ARM architected timer's
+	  virtual counter in userspace.
+
 config FSL_ERRATUM_A008585
 	bool "Workaround for Freescale/NXP Erratum A-008585"
 	default y
@@ -353,6 +361,12 @@ config ATMEL_ST
 	select MFD_SYSCON
 	help
 	  Support for the Atmel ST timer.
+
+config CLKSRC_ARM_GLOBAL_TIMER_BROADCAST
+	bool
+	depends on ARM_GLOBAL_TIMER
+	help
+	 Use ARM global timer clock source as broadcast clock device
 
 config CLKSRC_METAG_GENERIC
 	def_bool y if METAG
@@ -540,5 +554,13 @@ config CLKSRC_ST_LPC
 	help
 	  Enable this option to use the Low Power controller timer
 	  as clocksource.
+
+config FTTMR010
+	bool "FTTMR010 support"
+	depends on NVT_IVOT_PLAT_NA51068 || NVT_IVOT_PLAT_NA51068_CA53
+	default y
+	select CLKSRC_OF if OF
+	help
+	  This enables the NVT FTTMR010 timer for the NA51068 platform.
 
 endmenu

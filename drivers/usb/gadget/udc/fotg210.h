@@ -15,6 +15,10 @@
 #define FOTG210_MAX_NUM_EP	5 /* ep0...ep4 */
 #define FOTG210_MAX_FIFO_NUM	4 /* fifo0...fifo4 */
 
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+#define FOTG210_OTGCTRLSTS	0x80
+#endif
+
 /* Global Mask of HC/OTG/DEV interrupt Register(0xC4) */
 #define FOTG210_GMIR		0xC4
 #define GMIR_INT_POLARITY	0x8 /*Active High*/
@@ -50,7 +54,12 @@
 
 /* Cx configuration and FIFO Empty Status register(0x120) */
 #define FOTG210_DCFESR		0x120
-#define DCFESR_FIFO_EMPTY(fifo)	(1 << 8 << (fifo))
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+#define DCFESR_CX_DATAPORT_EN	(1 << 31)
+#define DCFESR_CX_FNT_OUT	(0x7F << 24)
+#define DCFESR_CX_FNT_IN	(0x7F << 16)
+#endif
+#define DCFESR_FIFO_EMPTY(fifo) (1 << 8 << (fifo))
 #define DCFESR_CX_EMP		(1 << 5)
 #define DCFESR_CX_CLR		(1 << 3)
 #define DCFESR_CX_STL		(1 << 2)
@@ -59,6 +68,11 @@
 
 /* Device IDLE Counter Register(0x124) */
 #define FOTG210_DICR		0x124
+
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+/* CX Data Port Register(0x128) */
+#define FOTG210_CXDATAPORT		0x128
+#endif
 
 /* Device Mask of Interrupt Group Register (0x130) */
 #define FOTG210_DMIGR		0x130
@@ -153,6 +167,9 @@
 #define INOUTEPMPSR_MPS(mps)	((mps) & 0x2FF)
 #define INOUTEPMPSR_STL_EP	(1 << 11)
 #define INOUTEPMPSR_RESET_TSEQ	(1 << 12)
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+#define INOUTEPMPSR_TX0BYTE_IEP	(1 << 15)
+#endif
 
 /* Device OUT Endpoint x MaxPacketSize Register(0x180+4*(x-1)) */
 #define FOTG210_OUTEPMPSR(ep)	(0x180 + 4 * ((ep) - 1))
@@ -161,8 +178,13 @@
 #define FOTG210_EPMAP		0x1A0
 #define EPMAP_FIFONO(ep, dir)		\
 	((((ep) - 1) << ((ep) - 1) * 8) << ((dir) ? 0 : 4))
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+#define EPMAP_FIFONOMSK(ep, dir)	\
+	((0xF << ((ep) - 1) * 8) << ((dir) ? 0 : 4))
+#else
 #define EPMAP_FIFONOMSK(ep, dir)	\
 	((3 << ((ep) - 1) * 8) << ((dir) ? 0 : 4))
+#endif
 
 /* Device FIFO Map Register (0x1A8) */
 #define FOTG210_FIFOMAP		0x1A8
@@ -200,10 +222,17 @@
 
 /* Device DMA Controller Parameter setting 1 Register (0x1C8) */
 #define FOTG210_DMACPSR1	0x1C8
-#define DMACPSR1_DMA_LEN(len)	(((len) & 0xFFFF) << 8)
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+#define DMACPSR1_DMA_LEN(len)	(((len) & 0x7FFFFF) << 8)
+#else
+#define DMACPSR1_DMA_LEN(len)  (((len) & 0x7FFFFF) << 8)
+#endif
 #define DMACPSR1_DMA_ABORT	(1 << 3)
 #define DMACPSR1_DMA_TYPE(dir_in)	(((dir_in) ? 1 : 0) << 1)
 #define DMACPSR1_DMA_START	(1 << 0)
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+#define DMACPSR1_DEVSUSPEND	(1 << 31)
+#endif
 
 /* Device DMA Controller Parameter setting 2 Register (0x1CC) */
 #define FOTG210_DMACPSR2	0x1CC
@@ -235,7 +264,9 @@ struct fotg210_ep {
 struct fotg210_udc {
 	spinlock_t		lock; /* protect the struct */
 	void __iomem		*reg;
-
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+	void __iomem		*phy_reg;
+#endif
 	unsigned long		irq_trigger;
 
 	struct usb_gadget		gadget;
@@ -248,6 +279,10 @@ struct fotg210_udc {
 	u8			ep0_dir;	/* 0/0x80  out/in */
 
 	u8			reenum;		/* if re-enumeration */
+#if defined(CONFIG_ARCH_NVT_IVOT_V7) || defined(CONFIG_ARCH_NVT_IVOT_V8)
+	struct tasklet_struct      *t1;
+	int                     channel;
+#endif
 };
 
 #define gadget_to_fotg210(g)	container_of((g), struct fotg210_udc, gadget)

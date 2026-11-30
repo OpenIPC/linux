@@ -33,6 +33,10 @@
 
 #include "sdhci.h"
 
+#ifdef CONFIG_NVT_AHBC_BARRIER
+#include <plat/nvt_ahbc.h>
+#endif
+
 #define DRIVER_NAME "sdhci"
 
 #define DBG(f, x...) \
@@ -47,6 +51,46 @@ static void sdhci_finish_data(struct sdhci_host *);
 
 static void sdhci_enable_preset_value(struct sdhci_host *host, bool enable);
 
+#if defined(CONFIG_MMC_NVT_CMD_LOG)
+static void mmc_cmd_log_dump(struct sdhci_host *host)
+{
+	u8 i;
+	struct mmc_host *mmc = host->mmc;
+
+	pr_info(DRIVER_NAME ": =========== MMC CMD LOG DUMP(last log idx(%d))"
+			"===========\n", mmc->last_log_idx);
+
+	for (i = 0; i < ALL_LOG_CMD; i++) {
+
+		pr_err("%s: starting CMD%u arg %08x flags %08x",
+				mmc_hostname(mmc), mmc->cmd_log[i].opcode,
+				mmc->cmd_log[i].arg, mmc->cmd_log[i].flags);
+		if (mmc->cmd_log[i].blocks)
+			pr_err("  %d blocks\n", mmc->cmd_log[i].blocks);
+		else
+			pr_err("\n");
+
+		pr_err("%s: req done (CMD%u): %d: %08x %08x %08x %08x\n",
+				mmc_hostname(mmc), mmc->cmd_log[i].opcode,
+				mmc->cmd_log[i].error,
+				mmc->cmd_log[i].resp[0],
+				mmc->cmd_log[i].resp[1],
+				mmc->cmd_log[i].resp[2],
+				mmc->cmd_log[i].resp[3]);
+
+		if (mmc->cmd_log[i].blocks)
+			pr_err("   %d bytes transferred: %d\n",
+			mmc->cmd_log[i].bytes_xfered,
+			mmc->cmd_log[i].data_error);
+		else
+			pr_err("\n");
+
+
+	}
+	pr_err(DRIVER_NAME ": ===========================================\n");
+
+}
+#endif
 static void sdhci_dumpregs(struct sdhci_host *host)
 {
 	pr_err(DRIVER_NAME ": =========== REGISTER DUMP (%s)===========\n",
@@ -101,6 +145,9 @@ static void sdhci_dumpregs(struct sdhci_host *host)
 	}
 
 	pr_err(DRIVER_NAME ": ===========================================\n");
+#if defined(CONFIG_MMC_NVT_CMD_LOG)
+	mmc_cmd_log_dump(host);
+#endif
 }
 
 /*****************************************************************************\
@@ -1153,6 +1200,10 @@ void sdhci_send_command(struct sdhci_host *host, struct mmc_command *cmd)
 		flags |= SDHCI_CMD_DATA;
 
 	sdhci_writew(host, SDHCI_MAKE_CMD(cmd->opcode, flags), SDHCI_COMMAND);
+
+#ifdef CONFIG_NVT_AHBC_BARRIER
+	ahbc_trigger_read();
+#endif
 }
 EXPORT_SYMBOL_GPL(sdhci_send_command);
 
@@ -1500,6 +1551,15 @@ static void sdhci_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	spin_lock_irqsave(&host->lock, flags);
 
 	sdhci_led_activate(host);
+
+#if defined(CONFIG_NVT_MMC_CLKGATE)
+	if (strcmp("mmc0", mmc_hostname(host->mmc)) == 0){
+#if defined(CONFIG_MMC_SDHCI_NVT_HS400)
+		if (host->clk_stable  == 1)
+#endif
+			nvt_mmc_clk_ungating(host, mrq->cmd);
+	}
+#endif
 
 	/*
 	 * Ensure we don't send the STOP for non-SET_BLOCK_COUNTED
@@ -2315,6 +2375,7 @@ static bool sdhci_request_done(struct sdhci_host *host)
 {
 	unsigned long flags;
 	struct mmc_request *mrq;
+	//struct mmc_host *mmc = host->mmc;
 	int i;
 
 	spin_lock_irqsave(&host->lock, flags);
@@ -2376,6 +2437,15 @@ static bool sdhci_request_done(struct sdhci_host *host)
 
 		host->pending_reset = false;
 	}
+
+#if defined(CONFIG_NVT_MMC_CLKGATE)
+	if (strcmp("mmc0", mmc_hostname(host->mmc)) == 0 && !mmc->want_poweroff){
+#if defined(CONFIG_MMC_SDHCI_NVT_HS400)
+		if (host->clk_stable  == 1)
+#endif
+			nvt_mmc_clk_gating(host, mrq->cmd);
+	}
+#endif
 
 	if (!sdhci_has_requests(host))
 		sdhci_led_deactivate(host);
@@ -2533,6 +2603,38 @@ static void sdhci_adma_show_error(struct sdhci_host *host)
 		if (dma_desc->cmd & cpu_to_le16(ADMA2_END))
 			break;
 	}
+}
+#elif defined(CONFIG_MMC_NVT_ADMA_ERR_DUMP)
+static void sdhci_adma_show_error(struct sdhci_host *host)
+{
+	const char *name = mmc_hostname(host->mmc);
+	void *desc = host->adma_table;
+
+	sdhci_dumpregs(host);
+
+	while (true) {
+		struct sdhci_adma2_64_desc *dma_desc = desc;
+
+		if (host->flags & SDHCI_USE_64_BIT_DMA)
+			pr_err("%s: %p: DMA 0x%08x%08x, LEN 0x%04x, Attr=0x%02x\n",
+			    name, desc, le32_to_cpu(dma_desc->addr_hi),
+			    le32_to_cpu(dma_desc->addr_lo),
+			    le16_to_cpu(dma_desc->len),
+			    le16_to_cpu(dma_desc->cmd));
+		else
+			pr_err("%s: %p: DMA 0x%08x, LEN 0x%04x, Attr=0x%02x\n",
+			    name, desc, le32_to_cpu(dma_desc->addr_lo),
+			    le16_to_cpu(dma_desc->len),
+			    le16_to_cpu(dma_desc->cmd));
+
+		desc += host->desc_sz;
+
+		if (dma_desc->cmd & cpu_to_le16(ADMA2_END))
+			break;
+	}
+		print_hex_dump(KERN_ERR, "adma_table:", DUMP_PREFIX_ADDRESS,
+				32, 8, host->adma_table,
+				(host->adma_table_sz), false);
 }
 #else
 static void sdhci_adma_show_error(struct sdhci_host *host) { }
@@ -2740,6 +2842,28 @@ static irqreturn_t sdhci_irq(int irq, void *dev_id)
 			host->thread_isr |= SDHCI_INT_CARD_INT;
 			result = IRQ_WAKE_THREAD;
 		}
+
+#ifdef CONFIG_NVT_MMC_IO
+        if ((intmask & SDHCI_INT_TIMEOUT) ||
+            (intmask & (SDHCI_INT_CRC | SDHCI_INT_END_BIT |
+            SDHCI_INT_INDEX)) ||
+            (intmask & SDHCI_INT_DATA_TIMEOUT) ||
+            (intmask & SDHCI_INT_DATA_END_BIT) ||
+            (intmask & SDHCI_INT_ADMA_ERROR) ||
+            ((intmask & SDHCI_INT_DATA_CRC) &&
+            SDHCI_GET_CMD(sdhci_readw(host, SDHCI_COMMAND))
+            != MMC_BUS_TEST_R)) {
+            if (host->mmc->card) {
+                if (mmc_card_present(host->mmc->card)) {
+                    pr_err("%s: %s error int_status 0x%x\n",
+                        mmc_hostname(host->mmc),
+                        __func__, intmask);
+                    sdhci_dumpregs(host);
+					nvt_handle_irq_error();
+                }
+            }
+        }
+#endif
 
 		intmask &= ~(SDHCI_INT_CARD_INSERT | SDHCI_INT_CARD_REMOVE |
 			     SDHCI_INT_CMD_MASK | SDHCI_INT_DATA_MASK |
@@ -3619,7 +3743,6 @@ int __sdhci_add_host(struct sdhci_host *host)
 		(host->flags & SDHCI_USE_SDMA) ? "DMA" : "PIO");
 
 	sdhci_enable_card_detection(host);
-
 	return 0;
 
 unled:

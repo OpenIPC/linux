@@ -1,0 +1,172 @@
+/*
+ * Novatek Ltd. 72671
+ *
+ * Cortex-A53 MPCore
+ *
+ */
+
+/dts-v1/;
+#include "../nvtca53-72671-aarch32-bsp.dtsi"
+#include "../nvtca53-72671-aarch32-peripherals.dtsi"
+#include "n69006_fstab.dtsi"
+
+#include "N69006_671B_SKY/72671B_TK_gpio_Q5A.dtsi"
+#include "N69006_671B_SKY/72671B_TK_Aud_Config.dtsi"
+#include "N69006_671B_SKY/72671B_TK_i2c.dtsi"
+#include "N69006_671B_SKY/72671B_TK_Scaler_FB.dtsi"
+#include "N69006_671B_SKY/72671B_TK_Scaler_Src.dtsi"
+#include "N69006_671B_SKY/72671B_TK_dtv_demux.dtsi"
+#include "N69006_671B_SKY/72671B_TK_mem_tbl.dtsi"
+#include "N69006_671B_SKY/72671B_TK_dtv_decoder.dtsi"
+
+
+/ {
+	chosen {
+		nvt_id_str = "N69006_671B_32_SKY_Q5A";
+		bootargs = "console=ttyS0,115200 root=/dev/mmcblk0p17 rootfstype=ext4 maxcpus=4 rootwait no_console_suspend androidboot.hardware=nt72671_a32 firmware_class.path=/system/lib/firmware vmalloc=400M quiet androidboot.selinux=permissive";
+	};
+
+	memory {
+		reg = <0x02600000 0x34000000 0x80000000 0x2F200000>;
+		device_type = "memory";
+	};
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			operating-points-v2 = <&ca53_opp>;
+			/*
+			#cooling-cells = <2>;
+			cooling-min-level = <1>; // min OPP freq
+			cooling-max-level = <0>; // max OPP freq
+			*/
+		};
+
+		cpu1: cpu@1 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <1100000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp01 {
+			opp-hz = /bits/ 64 <1200000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+	};
+
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		cma0: default_cma {
+	          compatible = "shared-dma-pool";
+		  reusable;
+		  reg = <0x2C400000 0x06000000>;
+		  linux,cma-default;
+		};
+		
+	
+		//cma_encoder_n 16MB
+		cma3: cma_3 {
+			compatible = "shared-dma-pool";
+			reusable;
+			reg = <0x32400000 0x01000000>;
+		};
+	
+		//cma_dtv_0 68MB
+		cma5: cma_5 {
+			compatible = "shared-dma-pool";
+			reusable;
+			reg = <0xA7C00000 0x04400000>;
+		};
+		//cma_atv 48MB
+		cma6: cma_6 {
+			compatible = "shared-dma-pool";
+			reusable;
+			reg = <0x33400000 0x03000000>;
+		};
+	};
+
+	cma_default {
+		compatible = "nvt_cma";
+		memory-region = <&cma0>;
+		cma_zone_name = "default_cma";
+	};
+
+	
+
+	
+	cma_encoder {
+		compatible = "nvt_cma";
+		memory-region = <&cma3>;
+		cma_zone_name = "cma_zone_enc";
+	};
+
+	cma_subdec {
+		compatible = "nvt_cma";
+		memory-region = <&cma5>;
+		cma_zone_name = "cma_zone_subdec";
+	};
+
+	cma_atv {
+		compatible = "nvt_cma";
+		memory-region = <&cma6>;
+		cma_zone_name = "cma_zone_atv";
+	};
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1 GPH23
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x800000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x800000>;  //REG_CLEAR
+	};
+
+	mmc_adll_phase{
+		adll-read-phase = <0x6>;
+		adll-write-phase = <0x1C>;
+
+	};
+
+	/* below usb setting is for 671 only */
+	xhci@fc200000 { /* port 2 */
+		usb3_enable = "0";
+	};
+
+	xhci@fc500000 { /* port 5 */
+		usb3_enable = "1";
+	};
+};
+

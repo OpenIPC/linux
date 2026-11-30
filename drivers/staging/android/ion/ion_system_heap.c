@@ -31,7 +31,7 @@
 static gfp_t high_order_gfp_flags = (GFP_HIGHUSER | __GFP_ZERO | __GFP_NOWARN |
 				     __GFP_NORETRY) & ~__GFP_RECLAIM;
 static gfp_t low_order_gfp_flags  = (GFP_HIGHUSER | __GFP_ZERO);
-static const unsigned int orders[] = {8, 4, 0};
+static const unsigned int orders[] = {8, 7, 6, 5, 3, 0};
 
 static int order_to_index(unsigned int order)
 {
@@ -65,6 +65,7 @@ static struct page *alloc_buffer_page(struct ion_system_heap *heap,
 				      unsigned long order)
 {
 	bool cached = ion_buffer_cached(buffer);
+	bool lowmem = ion_buffer_lowmem(buffer);
 	struct ion_page_pool *pool;
 	struct page *page;
 
@@ -73,7 +74,16 @@ static struct page *alloc_buffer_page(struct ion_system_heap *heap,
 	else
 		pool = heap->cached_pools[order_to_index(order)];
 
+	if(lowmem){		
+		pool->gfp_mask &= ~(__GFP_HIGHMEM);
+		ION_DEBUG_PRINT(3, ("allocate low memory gfp_mask = 0x%x\r\n", pool->gfp_mask));
+	}	
+	
 	page = ion_page_pool_alloc(pool);
+
+	if(!page){
+		return NULL;
+	}
 
 	if (cached)
 		ion_pages_sync_for_device(NULL, page, PAGE_SIZE << order,

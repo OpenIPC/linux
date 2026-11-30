@@ -49,6 +49,10 @@
 #include <trace/events/libata.h>
 #include "libata.h"
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+extern int msgon;
+#endif
+
 enum {
 	/* speed down verdicts */
 	ATA_EH_SPDN_NCQ_OFF		= (1 << 0),
@@ -819,7 +823,11 @@ void ata_scsi_port_error_handler(struct Scsi_Host *host, struct ata_port *ap)
 	else if (ap->pflags & ATA_PFLAG_SCSI_HOTPLUG)
 		schedule_delayed_work(&ap->hotplug_task, 0);
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if ((ap->pflags & ATA_PFLAG_RECOVERED) && msgon)
+#else
 	if (ap->pflags & ATA_PFLAG_RECOVERED)
+#endif
 		ata_port_info(ap, "EH complete\n");
 
 	ap->pflags &= ~(ATA_PFLAG_SCSI_HOTPLUG | ATA_PFLAG_RECOVERED);
@@ -2555,6 +2563,10 @@ static void ata_eh_link_report(struct ata_link *link)
 		snprintf(tries_buf, sizeof(tries_buf), " t%d",
 			 ap->eh_tries);
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (msgon)
+#endif
+	{
 	if (ehc->i.dev) {
 		ata_dev_err(ehc->i.dev, "exception Emask 0x%x "
 			    "SAct 0x%x SErr 0x%x action 0x%x%s%s\n",
@@ -2570,9 +2582,15 @@ static void ata_eh_link_report(struct ata_link *link)
 		if (desc)
 			ata_link_err(link, "%s\n", desc);
 	}
+	}
 
 #ifdef CONFIG_ATA_VERBOSE_ERROR
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (ehc->i.serror && msgon)
+#else
 	if (ehc->i.serror)
+#endif
 		ata_link_err(link,
 		  "SError: { %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s}\n",
 		  ehc->i.serror & SERR_DATA_RECOVERED ? "RecovData " : "",
@@ -2639,11 +2657,19 @@ static void ata_eh_link_report(struct ata_link *link)
 					      cdb, cdb_len);
 		} else {
 			const char *descr = ata_get_cmd_descript(cmd->command);
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+			if (descr && msgon)
+#else
 			if (descr)
+#endif
 				ata_dev_err(qc->dev, "failed command: %s\n",
 					    descr);
 		}
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+		{
 		ata_dev_err(qc->dev,
 			"cmd %02x/%02x:%02x:%02x:%02x:%02x/%02x:%02x:%02x:%02x:%02x/%02x "
 			"tag %d%s\n         %s"
@@ -2685,6 +2711,7 @@ static void ata_eh_link_report(struct ata_link *link)
 			  res->feature & ATA_IDNF ? "IDNF " : "",
 			  res->feature & ATA_ABORTED ? "ABRT " : "");
 #endif
+		}
 	}
 }
 
@@ -2889,6 +2916,13 @@ int ata_eh_reset(struct ata_link *link, int classify,
 			failed_link = link;
 			goto fail;
 		}
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if ((rc == 0) && (ehc->i.flags & ATA_EHI_QUIET)) {
+			ata_link_info(link, "%s resetting link\n",
+				      reset == softreset ? "soft" : "hard");
+		}
+#endif
 
 		/* hardreset slave link if existent */
 		if (slave && reset == hardreset) {
@@ -3827,7 +3861,7 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
 {
 	struct ata_link *link;
 	struct ata_device *dev;
-	int rc, nr_fails;
+	int rc, nr_fails=0;
 	unsigned long flags, deadline;
 
 	DPRINTK("ENTER\n");
@@ -3891,6 +3925,13 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
 
 		if (!(ehc->i.action & ATA_EH_RESET))
 			continue;
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (nr_fails)
+			ehc->i.flags &= ~ATA_EHI_QUIET;
+		else
+			ehc->i.flags |= ATA_EHI_QUIET;
+#endif
 
 		rc = ata_eh_reset(link, ata_link_nr_vacant(link),
 				  prereset, softreset, hardreset, postreset);

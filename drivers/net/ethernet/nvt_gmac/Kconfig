@@ -1,0 +1,25 @@
+#
+# NVT GMAC network device configuration
+#
+
+config NVT_GMAC
+	tristate "Novatek GigaBit Mac support"
+	help
+	  Support for Novatek GigaMac (with RTL8211F).
+	  This is the network dependent layer
+	  to handle network related functionality.
+	  To compile this driver as a module, choose M here.
+
+config NVT_GIGA_MAC_NAPI
+	bool "Novatek Giga Ethernet support NAPI"
+	depends on NVT_GMAC
+	default y
+
+#
+#config NVT_INTERNAL_PHY
+#	default n
+#
+#
+#config NVT_ETH_PHY_POWER_DOWN
+#	default n
+#

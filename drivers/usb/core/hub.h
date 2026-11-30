@@ -76,6 +76,9 @@ struct usb_hub {
 	u8			indicator[USB_MAXCHILDREN];
 	struct delayed_work	leds;
 	struct delayed_work	init_work;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_NVT_SEAGATE_BAD_RX_TERM_WK)
+	struct delayed_work seagate_1tb_wk_wq;
+#endif
 	struct work_struct      events;
 	struct usb_port		**ports;
 };

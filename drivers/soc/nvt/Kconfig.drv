@@ -1,0 +1,134 @@
+# "NVT TK Drvier"
+menuconfig NVT_TK_DRIVER
+	bool "Novatek TK drvier"
+	default y
+	help
+	  This is key option to enable support Novatek driver
+	  All NVT drivers depends on this option
+	  Default is y
+	  if unsure, say N
+
+if NVT_TK_DRIVER
+
+# Please add new option here.
+# Below is example:
+#
+# 
+# config NVT_ABCD
+#	bool "NVT ABCD support"
+#	default y
+#	depend on NVT_EFGH
+#	help
+#          NVT_XXXXX is for Novatek XXXXX driver
+#          That is convenient for us checking code patches.
+#          In Novatek TK project, this should be defined.
+#          If unsure, say N.
+config NVT_DRV_BASIC
+	bool "NVT driver basic kernel config"
+	default y
+	select MEDIA_SUPPORT
+	select MEDIA_CAMERA_SUPPORT
+	select VIDEO_DEV
+	select VIDEO_V4L2
+	select I2C
+	select I2C_CHARDEV
+	select TRACING
+	select GENERIC_TRACER
+	select CONTEXT_SWITCH_TRACER
+	select PROFILING
+	select HIGH_RES_TIMERS
+	select PERF_EVENTS
+	select HW_PERF_EVENTS
+	select FUNCTION_TRACER
+	select VIDEOBUF2_CORE
+	select VIDEOBUF2_VMALLOC
+	select CFG80211
+	select CFG80211_DEFAULT_PS
+	select CFG80211_WEXT
+	help
+          NVT_DRV_BASIC is Kernel configs need for Novatek driver 
+	
+
+config NVT_ALSA
+	bool "NVT ALSA support"
+	default y
+	select SND_RAWMIDI
+	select SND_COMPRESS_OFFLOAD
+	select SND_SOC_COMPRESS
+	select REGMAP
+	select REGMAP_I2C
+	select REGMAP_SPI
+	select SND_COMPRESS_OFFLOAD
+	select SND_JACK
+	select SND_SOC
+	select SND_SOC_I2C_AND_SPI
+	help
+          NVT_ALSA is for Novatek ALSA driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+
+config NVT_CI
+	bool "NVT CI support"
+	default y
+	help
+          NVT_CI is for Novatek CI driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+
+config NVT_DRM
+	bool "NVT DRM support"
+	default y
+	select FB
+	select DRM
+	select DRM_KMS_HELPER
+	select DRM_KMS_CMA_HELPER
+	select DRM_PANEL
+	select VIDEOMODE_HELPERS
+	select I2C_ALGOBIT
+  help
+          NVT_DRM is for Novatek DRM driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+		  
+config NVT_DEMOD
+	bool "NVT DEMOD support"
+	default y
+	help
+          NVT_DEMOD is for Novatek DEMOD driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+
+config NVT_DEMUX
+	bool "NVT DEMUX support"
+	default y
+	select DVB_CORE
+	select MEDIA_DIGITAL_TV_SUPPORT
+	help
+          NVT_DEMUX is for Novatek DEMOD driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+
+config NVT_FDT
+        bool "NVT FDT support"
+        default y
+        help
+          NVT_FDT is for Novatek FDT driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+          
+config NVT_BOOT_LOGO
+	bool "NVT bootlogo support"
+	default y
+	help
+          NVT_BOOT_LOGO is for Novatek DEMOD driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+
+endif #NVT_TK_DRIVER

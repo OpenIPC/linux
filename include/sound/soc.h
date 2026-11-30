@@ -1192,6 +1192,9 @@ struct snd_soc_card {
 	u32 pop_time;
 
 	void *drvdata;
+#ifdef CONFIG_NVT_ALSA
+	int card_num;
+#endif
 };
 
 /* SoC machine DAI configuration, glues a codec and cpu DAI together */

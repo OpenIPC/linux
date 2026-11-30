@@ -2112,7 +2112,7 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 	    (dirtytime && (inode->i_state & I_DIRTY_INODE)))
 		return;
 
-	if (unlikely(block_dump))
+	if (unlikely(block_dump > 1))
 		block_dump___mark_inode_dirty(inode);
 
 	spin_lock(&inode->i_lock);
@@ -2156,11 +2156,15 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 			bool wakeup_bdi = false;
 
 			wb = locked_inode_to_wb_and_lock_list(inode);
-
+#ifndef CONFIG_USB_NVT_COMPAT
 			WARN(bdi_cap_writeback_dirty(wb->bdi) &&
 			     !test_bit(WB_registered, &wb->state),
 			     "bdi-%s not registered\n", wb->bdi->name);
-
+#else
+			if (bdi_cap_writeback_dirty(wb->bdi) &&
+				!test_bit(WB_registered, &wb->state))
+				pr_err("bdi-%s not registered\n", wb->bdi->name);
+#endif
 			inode->dirtied_when = jiffies;
 			if (dirtytime)
 				inode->dirtied_time_when = jiffies;

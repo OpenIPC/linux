@@ -69,6 +69,15 @@
 #include <asm/futex.h>
 
 #include "locking/rtmutex_common.h"
+#ifdef CONFIG_KDEBUGD_FUTEX
+#include <linux/jiffies.h>
+#include <kdebugd/kdebugd.h>
+#include "kdebugd/kdbg-trace.h"
+#define OFFSET_OWNER 2
+#define OFFSET_CON   1
+#define FUTEX_HASHBITS (CONFIG_BASE_SMALL ? 4 : 8)
+#endif
+
 
 /*
  * READ this before attempting to hack on futexes!
@@ -244,6 +253,13 @@ struct futex_q {
 	struct rt_mutex_waiter *rt_waiter;
 	union futex_key *requeue_pi_key;
 	u32 bitset;
+#ifdef CONFIG_KDEBUGD_FUTEX
+	/* timestamp to be filled at time of futex_wait.
+	 * this shall be used to calculate the wait time */
+	u32 timestamp;
+	u32 possess;
+
+#endif
 };
 
 static const struct futex_q futex_q_init = {
@@ -380,6 +396,74 @@ static inline int hb_waiters_pending(struct futex_hash_bucket *hb)
 	return 1;
 #endif
 }
+
+#ifdef CONFIG_KDEBUGD_FUTEX
+#ifdef DBG_FUTEX_LIST
+#define dprintk printk
+#else
+#define dprintk(...) do {} while (0)
+#endif
+
+/* fill the waiter_array with thread info of threads waiting
+ * - for time more than wait_msec
+ * - with max limit as max_waiters
+ */
+int read_hash_queue(struct futex_waiter *waiter_array,
+					const int max_waiters, int wait_msec)
+{
+	int i = 0;
+	struct futex_hash_bucket *hb = NULL;
+	struct futex_q *this = NULL, *next = NULL;
+	struct plist_head *head = NULL;
+	unsigned int current_time;
+	unsigned int wait_time = 0;
+	int index = 0;
+
+	if ((wait_msec < 0) || (max_waiters <= 0) || !(waiter_array)) {
+		pr_err("Incorrect arguments to read_hash_queue\n");
+		dprintk("wait time: %d, max_waiters: %d, waiter_array: %p\n",
+				wait_msec, max_waiters, waiter_array);
+		return 0;
+	}
+
+	for (i = 0; i < ((1 << FUTEX_HASHBITS)); i++) {
+		hb = &futex_queues[i];
+		spin_lock(&hb->lock);
+		head = &hb->chain;
+
+		plist_for_each_entry_safe(this, next, head, list) {
+			current_time = (u32)jiffies;
+			if (this->task) {
+				dprintk("curr: %x, ts: %x\n",
+						current_time, this->timestamp);
+		wait_time = jiffies_to_msecs(current_time - this->timestamp);
+				if (wait_time >= wait_msec) {
+					dprintk("[HASH INDEX: %d], tid: %x",
+						i, this->task->pid);
+					dprintk("[%s],wait_time: %x\n",
+						this->task->comm, wait_time);
+				waiter_array[index].hash_key = i;
+				waiter_array[index].wait_msec = wait_time;
+				waiter_array[index].task = this->task;
+				index++;
+
+					if (index >= max_waiters) {
+						pr_notice("#### Futex List:: More waiters present. Increase the size!!!!!\n");
+						break;
+					}
+				}
+			} else {
+				pr_err("#### NULL (%3d)\n", i);
+			}
+		}
+		spin_unlock(&hb->lock);
+		if (index >= max_waiters)
+			break;
+
+	}
+	return index;
+}
+#endif /* CONFIG_KDEBUGD_FUTEX */
 
 /**
  * hash_futex - Return the hash bucket in the global hash
@@ -1245,6 +1329,386 @@ static int futex_lock_pi_atomic(u32 __user *uaddr, struct futex_hash_bucket *hb,
 	return attach_to_pi_owner(uval, key, ps);
 }
 
+#if defined(CONFIG_KDEBUGD_FUTEX) && defined(CONFIG_SPDEBUGD)
+struct futex_node {
+	struct task_struct *task;
+	u32 pid;
+	struct rb_node rb;
+	struct rb_root hooker_root;
+	int waittime;
+};
+struct rb_root futex_rbtree = RB_ROOT;
+spinlock_t futex_rbtree_lock;
+struct hrtimer spdbg_dl_static_tm;
+struct hrtimer spdbg_dl_menu_tm;
+void kdbg_futex_check_task(struct futex_q *q)
+{
+	struct task_struct *p = q->task;
+	unsigned int wait_jiffies;
+	unsigned int wait_time_msec;
+
+	if (!kdbg_futex_dbg_start ||
+			(kdbg_futex_dbg_pid != p->pid))
+		return;
+
+	wait_jiffies = jiffies - q->timestamp;
+	wait_time_msec = jiffies_to_msecs(wait_jiffies);
+
+	dprintk("Target pid: %d, current pid: %d\n",
+			kdbg_futex_dbg_pid, p->pid);
+	dprintk("waited for %u msec\n", wait_time_msec);
+
+	/* if condition is met */
+	if (wait_time_msec > kdbg_futex_config_min_wait_msec) {
+		pr_notice("Lock latency: %u msec\n", wait_time_msec);
+#if defined(CONFIG_KDEBUGD_TRACE)
+		show_user_backtrace_pid(p->pid, 0, 1, NULL);
+#endif
+	}
+
+	dprintk("####### Waking task: %s(%d)\n", p->comm, p->pid);
+}
+
+static bool is_red(struct rb_node *rb)
+{
+	return !(rb->__rb_parent_color & 1);
+}
+
+/*
+ * Detailed Level RB-tree:
+ * We need 2 sets of functions as their data structures are different
+ */
+int furbtree_insert(struct rb_root *root, struct futex_node *data)
+{
+	struct rb_node **new, *parent = NULL;
+
+	BUG_ON(!root);
+	BUG_ON(!data);
+
+	new = &root->rb_node;
+
+	while (*new) {
+		struct futex_node *this;
+
+		this = container_of(*new, struct futex_node, rb);
+		parent = *new;
+		if (this->pid == data->pid)
+			return -1;
+
+		if (this->pid > data->pid)
+			new = &(*new)->rb_left;
+		else
+			new = &(*new)->rb_right;
+	}
+	rb_link_node(&data->rb, parent, new);
+	rb_insert_color(&data->rb, root);
+
+	return 0;
+}
+
+struct futex_node *furbtree_search(struct rb_root *root, pid_t pid)
+{
+	struct rb_node *node;
+
+	BUG_ON(!root);
+	node = root->rb_node;
+
+	while (node) {
+		struct futex_node *data;
+
+		data = container_of(node, struct futex_node, rb);
+		if (data->pid > pid)
+			node = node->rb_left;
+		else if (data->pid < pid)
+			node = node->rb_right;
+		else
+			return data;
+	}
+	return NULL;
+}
+
+void furbtree_delete(struct rb_root *root, struct futex_node *data)
+{
+	BUG_ON(!root);
+	BUG_ON(!data);
+	rb_erase(&data->rb, root);
+}
+
+static void add_nodes(u32 node, u32 leaf,
+	struct task_struct *leaftask, int time)
+{
+	struct futex_node *pdeadlock_node;
+	struct futex_node *pdeadlock_leaf;
+
+	pdeadlock_node = kzalloc(sizeof(struct futex_node), GFP_KERNEL);
+	if (unlikely(NULL == pdeadlock_node)) {
+		pr_emerg("Cannot allocate node\n");
+		return;
+	}
+	pdeadlock_leaf = kzalloc(sizeof(struct futex_node), GFP_KERNEL);
+	if (unlikely(NULL == pdeadlock_leaf)) {
+		pr_emerg("Cannot allocate leaf\n");
+		return;
+	}
+	pdeadlock_node->pid = node;
+	pdeadlock_node->hooker_root = RB_ROOT;
+	pdeadlock_leaf->pid = leaf;
+	pdeadlock_leaf->task = leaftask;
+	pdeadlock_leaf->waittime = time;
+	furbtree_insert(&futex_rbtree, pdeadlock_node);
+	furbtree_insert(&pdeadlock_node->hooker_root, pdeadlock_leaf);
+}
+
+static void delete_node(pid_t node_id, pid_t leaf_id)
+{
+	struct futex_node *node;
+	struct futex_node *leaf;
+	struct rb_node *leaf_rb;
+
+	if (!RB_EMPTY_ROOT(&futex_rbtree)) {
+		node = furbtree_search(&futex_rbtree, node_id);
+		if (node) {
+			leaf = furbtree_search(&node->hooker_root, leaf_id);
+			leaf_rb = rb_first(&node->hooker_root);
+			if (leaf) {
+				furbtree_delete(&node->hooker_root, leaf);
+				kfree(leaf);
+				leaf_rb = rb_first(&node->hooker_root);
+				if (leaf_rb == NULL) {
+					furbtree_delete(&futex_rbtree, node);
+					kfree(node);
+				}
+			}
+		}
+	}
+}
+
+static void delete_tree(void)
+{
+	struct futex_node *node;
+	struct futex_node *leaf;
+	struct rb_node *node_rb;
+	struct rb_node *leaf_rb;
+
+	if (!RB_EMPTY_ROOT(&futex_rbtree)) {
+		node_rb = rb_first(&futex_rbtree);
+		while (node_rb) {
+			node = rb_entry(node_rb, struct futex_node, rb);
+			node_rb = rb_next(node_rb);
+			leaf_rb = rb_first(&node->hooker_root);
+			while (leaf_rb) {
+				leaf = rb_entry(leaf_rb, struct futex_node, rb);
+				leaf_rb = rb_next(leaf_rb);
+				furbtree_delete(&node->hooker_root, leaf);
+				kfree(leaf);
+			}
+			furbtree_delete(&futex_rbtree, node);
+			kfree(node);
+		}
+	}
+}
+
+static void spdbg_deadlock_dump(void)
+{
+	struct futex_node *node;
+	struct futex_node *leaf;
+	struct rb_node *node_rb;
+	struct rb_node *leaf_rb;
+
+	for (node_rb = rb_first(&futex_rbtree);
+			node_rb; node_rb = rb_next(node_rb)) {
+		node = rb_entry(node_rb, struct futex_node, rb);
+		PRINT_KD("************      DEAD LOCK DUMP");
+		PRINT_KD("     ********************************\n");
+		WARN_ON_ONCE(is_red(node_rb) &&
+			     (!rb_parent(node_rb) ||
+			     is_red(rb_parent(node_rb))));
+		for (leaf_rb = rb_first(&node->hooker_root); leaf_rb;
+			leaf_rb = rb_next(leaf_rb)) {
+			leaf = rb_entry(leaf_rb, struct futex_node, rb);
+			WARN_ON_ONCE(is_red(leaf_rb) &&
+					 (!rb_parent(leaf_rb) ||
+					 is_red(rb_parent(leaf_rb))));
+			PRINT_KD("%s (%d) wait %d ms\n",
+			leaf->task->comm, leaf->task->pid, leaf->waittime);
+		}
+		PRINT_KD("wait pid %d and try to dump %d as below\n",
+			node->pid, node->pid);
+		show_user_backtrace_pid(node->pid, 0, 1, NULL);
+	}
+}
+
+static enum hrtimer_restart spdbg_dl_show(struct hrtimer *t)
+{
+	struct futex_node *node;
+	struct futex_node *leaf;
+	struct task_struct *tsk = NULL;
+	struct rb_node *node_rb;
+	struct rb_node *leaf_rb;
+
+	PRINT_KD("\n**********************    DEAD LOCK TIME SHOW");
+	PRINT_KD("    ********************************\n");
+	for (node_rb = rb_first(&futex_rbtree);
+			node_rb; node_rb = rb_next(node_rb)) {
+		node = rb_entry(node_rb, struct futex_node, rb);
+		WARN_ON_ONCE(is_red(node_rb) &&
+			     (!rb_parent(node_rb) ||
+			     is_red(rb_parent(node_rb))));
+		for (leaf_rb = rb_first(&node->hooker_root); leaf_rb;
+			leaf_rb = rb_next(leaf_rb)) {
+			leaf = rb_entry(leaf_rb, struct futex_node, rb);
+			WARN_ON_ONCE(is_red(leaf_rb) &&
+					 (!rb_parent(leaf_rb) ||
+					 is_red(rb_parent(leaf_rb))));
+			PRINT_KD("%s (%d) took %d ms\n",
+			leaf->task->comm, leaf->task->pid, leaf->waittime);
+		}
+		tsk = bt_get_task_struct(node->pid);
+		if (IS_ERR(tsk))
+			PRINT_KD("[ERROR] No Thread pid = %d\n", node->pid);
+		else
+			PRINT_KD("wait %s (%d)\n", tsk->comm, node->pid);
+		PRINT_KD("**********************\n");
+	}
+	PRINT_KD("=======================================");
+	PRINT_KD("======================================\n");
+	if (spdbg_dl_show_menu == 1) {
+		hrtimer_add_expires(&spdbg_dl_menu_tm,
+			ktime_set(spdbg_dl_static_sec, 0));
+		return HRTIMER_RESTART;
+	} else {
+		return HRTIMER_NORESTART;
+	}
+}
+
+int spdbg_futex_check_deadlock_all(void)
+{
+	int i = 0;
+	struct futex_hash_bucket *hb = NULL;
+	struct futex_q *this = NULL, *next = NULL;
+	struct plist_head *head = NULL;
+	unsigned int wait_time = 0;
+	struct futex_node *mutex_node;
+
+	for (i = 0; i < ((1 << FUTEX_HASHBITS)); i++) {
+		hb = &futex_queues[i];
+		spin_lock(&hb->lock);
+		head = &hb->chain;
+		plist_for_each_entry_safe(this, next, head, list) {
+			if ((this->possess != this->task->pid) &&
+				(this->possess != 0)) {
+				wait_time =
+				jiffies_to_msecs(jiffies - this->timestamp);
+				mutex_node =
+				furbtree_search(&futex_rbtree, this->possess);
+				if (!mutex_node) {
+					add_nodes(this->possess,
+					this->task->pid, this->task, wait_time);
+				} else {
+					struct futex_node *leaf;
+
+				leaf = furbtree_search(&mutex_node->hooker_root,
+						this->task->pid);
+					if (!leaf) {
+						leaf =
+				kzalloc(sizeof(struct futex_node), GFP_KERNEL);
+				leaf->pid = this->task->pid;
+				leaf->task = this->task;
+				furbtree_insert(&mutex_node->hooker_root, leaf);
+					}
+					leaf->waittime = wait_time;
+				}
+			}
+		}
+		spin_unlock(&hb->lock);
+	}
+	spdbg_deadlock_dump();
+	delete_tree();
+	PRINT_KD("Finish mutex deadlock checking\n");
+	return 0;
+}
+EXPORT_SYMBOL_GPL(spdbg_futex_check_deadlock_all);
+
+static enum hrtimer_restart spdbg_dl_static(struct hrtimer *t)
+{
+	int i = 0;
+	struct futex_hash_bucket *hb = NULL;
+	struct futex_q *this = NULL, *next = NULL;
+	struct plist_head *head = NULL;
+	unsigned int wait_time = 0;
+	struct futex_node *mutex_node;
+	static u32 last_jiffies;
+
+	for (i = 0; i < ((1 << FUTEX_HASHBITS)); i++) {
+		hb = &futex_queues[i];
+		head = &hb->chain;
+		plist_for_each_entry_safe(this, next, head, list) {
+			if ((this->possess != this->task->pid) &&
+				(this->possess != 0)) {
+				wait_time =
+				jiffies_to_msecs(jiffies - last_jiffies);
+				mutex_node =
+				furbtree_search(&futex_rbtree, this->possess);
+				if (!mutex_node) {
+					add_nodes(this->possess,
+					this->task->pid, this->task,
+				jiffies_to_msecs(jiffies - this->timestamp));
+				} else {
+					struct futex_node *leaf;
+
+					leaf =
+		furbtree_search(&mutex_node->hooker_root, this->task->pid);
+					if (!leaf) {
+						leaf =
+				kzalloc(sizeof(struct futex_node), GFP_KERNEL);
+				leaf->pid = this->task->pid;
+				leaf->task = this->task;
+				furbtree_insert(&mutex_node->hooker_root, leaf);
+					}
+					if (leaf->waittime != 0)
+						leaf->waittime += wait_time;
+					else {
+						leaf->waittime =
+				jiffies_to_msecs(jiffies - this->timestamp);
+					}
+				}
+			}
+		}
+	}
+	if (spdbg_dl_show_menu == 1) {
+		hrtimer_add_expires(&spdbg_dl_static_tm,
+			ktime_set(0, 10 * NSEC_PER_MSEC));
+		last_jiffies = (u32)jiffies;
+		return HRTIMER_RESTART;
+	} else {
+		return HRTIMER_NORESTART;
+	}
+}
+
+int spdbg_dl_search(void)
+{
+	hrtimer_init(&spdbg_dl_static_tm, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	hrtimer_init(&spdbg_dl_menu_tm, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	spdbg_dl_static_tm.function = spdbg_dl_static;
+	hrtimer_start(&spdbg_dl_static_tm,
+		ktime_set(0, 10 * NSEC_PER_MSEC), HRTIMER_MODE_REL);
+	spdbg_dl_menu_tm.function = spdbg_dl_show;
+	hrtimer_start(&spdbg_dl_menu_tm,
+		ktime_set(spdbg_dl_static_sec, 0), HRTIMER_MODE_REL);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(spdbg_dl_search);
+
+int spdbg_dl_stop(void)
+{
+	hrtimer_cancel(&spdbg_dl_static_tm);
+	hrtimer_cancel(&spdbg_dl_menu_tm);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(spdbg_dl_stop);
+
+#endif
+
 /**
  * __unqueue_futex() - Remove the futex_q from its futex_hash_bucket
  * @q:	The futex_q to unqueue
@@ -1291,6 +1755,9 @@ static void mark_wake_futex(struct wake_q_head *wake_q, struct futex_q *q)
 	 */
 	smp_wmb();
 	q->lock_ptr = NULL;
+#if defined(CONFIG_KDEBUGD_FUTEX) && defined(CONFIG_SPDEBUGD)
+	delete_node(q->possess, p->pid);
+#endif
 }
 
 static int wake_futex_pi(u32 __user *uaddr, u32 uval, struct futex_q *this,
@@ -2080,6 +2547,9 @@ static inline void queue_me(struct futex_q *q, struct futex_hash_bucket *hb)
 	plist_node_init(&q->list, prio);
 	plist_add(&q->list, &hb->chain);
 	q->task = current;
+#ifdef CONFIG_KDEBUGD_FUTEX
+	q->timestamp = (u32)jiffies;
+#endif
 	spin_unlock(&hb->lock);
 }
 
@@ -2388,6 +2858,10 @@ static int futex_wait_setup(u32 __user *uaddr, u32 val, unsigned int flags,
 {
 	u32 uval;
 	int ret;
+#ifdef CONFIG_KDEBUGD_FUTEX
+	u32 muval;
+	unsigned long long int tseq;
+#endif
 
 	/*
 	 * Access the page AFTER the hash-bucket is locked.
@@ -2430,6 +2904,21 @@ retry_private:
 		put_futex_key(&q->key);
 		goto retry;
 	}
+
+#ifdef CONFIG_KDEBUGD_FUTEX
+	get_user(tseq, uaddr + OFFSET_CON);
+	get_user(muval, uaddr + OFFSET_OWNER);
+	if (tseq == uval)
+		q->possess = 0;
+	else if (uval == 2)
+		q->possess = muval;
+	else if (muval == uval)
+		q->possess = 0;
+	else if ((uval & FUTEX_TID_MASK) > 100)
+		q->possess = (uval & FUTEX_TID_MASK);
+	else
+		q->possess = 0;
+#endif
 
 	if (uval != val) {
 		queue_unlock(*hb);
@@ -2480,6 +2969,10 @@ retry:
 
 	/* If we were woken (and unqueued), we succeeded, whatever. */
 	ret = 0;
+#if defined(CONFIG_KDEBUGD_FUTEX) && defined(CONFIG_SPDEBUGD)
+	/* the futex is woken here... */
+	kdbg_futex_check_task(&q);
+#endif
 	/* unqueue_me() drops q.key ref */
 	if (!unqueue_me(&q))
 		goto out;
@@ -2609,6 +3102,12 @@ retry_private:
 	 */
 	if (!trylock) {
 		ret = rt_mutex_timed_futex_lock(&q.pi_state->pi_mutex, to);
+#if defined(CONFIG_KDEBUGD_FUTEX) && defined(CONFIG_SPDEBUGD)
+		/* this is non-atomic,
+		 * if trylock, we anyway return immediately
+		 */
+		kdbg_futex_check_task(&q);
+#endif
 	} else {
 		ret = rt_mutex_trylock(&q.pi_state->pi_mutex);
 		/* Fixup the trylock return value: */

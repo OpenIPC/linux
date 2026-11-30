@@ -511,6 +511,9 @@ int ahci_platform_init_host(struct platform_device *pdev,
 	const struct ata_port_info *ppi[] = { &pi, NULL };
 	struct ata_host *host;
 	int i, irq, n_ports, rc;
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	struct ahci_nvt_plat_data *nvt_plat_data = hpriv->plat_data;
+#endif
 
 	irq = platform_get_irq(pdev, 0);
 	if (irq <= 0) {
@@ -546,7 +549,9 @@ int ahci_platform_init_host(struct platform_device *pdev,
 		return -ENOMEM;
 
 	host->private_data = hpriv;
-
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	nvt_plat_data->host = host;
+#endif
 	if (!(hpriv->cap & HOST_CAP_SSS) || ahci_ignore_sss)
 		host->flags |= ATA_HOST_PARALLEL_SCAN;
 	else

@@ -1,0 +1,383 @@
+menu "NVT BSP Debug"
+
+config KDEBUGD
+	bool "KDEBUGD - core"
+	default n
+	depends on KDEBUGD_SHOW_FAULT_TRACE_INFO
+	depends on SERIAL_INPUT_MANIPULATION
+	help
+	  kdebugd - kernel debugging helper
+	  kdebugd is a good solution for kernel hacker who want to know
+	  kernel information easily.
+
+	  If unsure, say N.
+
+config KDEBUGD_BG
+	bool "KDEBUGD_BG - kdebugd run in background"
+	default y
+	depends on KDEBUGD
+	help
+	  kdebugd to run in background
+	  bgstart -Command to Run in Background through /proc/kdbd/nvt-kdbg
+	  .
+	  If unsure, say N.
+
+config KDEBUGD_FUTEX
+	bool "KDEBUGD - Futex List"
+	default y
+	depends on FUTEX
+	depends on KDEBUGD
+	help
+	 kdebugd - Futex List
+	  1. Dump the list of threads (with backtrace) waiting on futex
+	  .
+	  If unsure, say N.
+
+config KDEBUGD_MISC
+	bool "KDEBUGD - miscellaneous functions"
+	default y
+	depends on KDEBUGD
+	help
+	 kdebugd - kernel debugging helper
+	  1. A list of tasks and their relation information
+	  2. A list of tasks and their priority information
+	  3. A list of tasks and their inforamtion + backtrace(kernel)
+	  4. Turn On/Off O(1) Scheduler prints
+	  5. Dump task register with pid
+	  6. Dump task maps with pid
+	  7. Dump user stack with pid
+	  8. Trace thread execution(look at PC)
+	  9. Schedule history logger
+
+config KDEBUGD_COUNTER_MONITOR
+	bool "KDEBUGD - counter monitor"
+	default y
+	depends on KDEBUGD
+	help
+	 kdebugd - counter monitor
+	  1. CPU Usage (KDEBUGD_CPU_COUNTER_MONITOR)
+	  2. CPU Usage for each thread
+	  3. Memory Usage
+	  4. Disk Usage
+	  5. Network Usage
+	  6. PMU Events (Performance Monitoring Unit)
+
+config KDEBUGD_CPU_COUNTER_MONITOR
+	bool "CPU usage counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor CPU usage.
+	  To see each CPU usage.
+	  Dump CPU Usage history (120 sec)
+
+	  If unsure, say N.
+
+config KDEBUGD_CPUFREQ_COUNTER_MONITOR
+	bool "CPU frequency counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor CPU frequency
+	  To see CPU frequency every second
+	  and dump info on screen.
+	  If unsure, say N.
+
+config KDEBUGD_THREAD_COUNTER_MONITOR
+	bool "Threads counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor threads
+	  It is similar top info
+	  and easy to read
+	  If unsure, say N.
+
+config KDEBUGD_MEMUSAGE_COUNTER_MONITOR
+	bool "Memory usage counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor memory usage
+	  It can show memory usage history (120 sec)
+	  and dump info on screen
+	  If unsure, say N.
+
+config KDEBUGD_DISKUSAGE_COUNTER_MONITOR
+	bool "Disk usage counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor disk usage
+	  It can show disk usage history (120 sec)
+	  and dump info on screen
+	  If unsure, say N.
+
+config KDEBUGD_NETUSAGE_COUNTER_MONITOR
+	bool "Network usage counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor network usage
+	  It can show network usage history (120 sec)
+	  and dump info on screen
+	  If unsure, say N.
+
+config KDEBUGD_STACKUSAGE_COUNTER_MONITOR
+	bool "Stack usage counter monitor"
+	default y
+	depends on KDEBUGD_COUNTER_MONITOR
+	help
+	  A counter to monitor stack usage
+	  It can show stack usage
+	  and dump info on screen
+	  If unsure, say N.
+
+config KDEBUGD_SHOW_FAULT_TRACE_INFO
+        bool "Show trace info on user page fault"
+        default y
+        depends on ARM || ARM64
+        help
+	  Shows trace information when "Segmentation fault"
+	  or "Bus error" occurs. Prints registers, call stack,
+	  maps, user stack, etc.
+	  If unsure, say N.
+
+config DUMP_STACK_SIZE
+	int "Set size of User Stack to print"
+	default 51200
+	depends on KDEBUGD_SHOW_FAULT_TRACE_INFO
+	help
+	  Set size of User Stack to print.
+
+config TRACE_THREAD_PC
+	bool "Trace thread execution(look at PC)"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - Trace thread execution(look at PC)
+	  You can see and trace specified process
+	  .
+	  If unsure, say N.
+
+config SCHED_HISTORY
+	bool "show schedule history"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - Show schedule history logger
+	  To display system schedule history
+	  .
+	  If unsure, say N.
+
+config SERIAL_INPUT_MANIPULATION
+	bool "Manipulate serial input in N_TTY"
+	help
+	  Decide whether serial input by user is enabled or not.
+	  Kdebugd needs SERIAL_INPUT_MANIPULATION
+	  .
+	  .
+
+config SERIAL_INPUT_DISABLE_STRING
+	string "Serial input disable string"
+	default "~~bye"
+	depends on SERIAL_INPUT_MANIPULATION=y
+	help
+	  Default string that disable serial input by user.
+
+config SHOW_TASK_STATE
+	bool "Show task state"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - A list of tasks and their relation information
+	  Such as task name, pid, flag etc...
+	  .
+	  If unsure, say N.
+
+config SHOW_TASK_PRIORITY
+	bool "Show task priority"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - A list of tasks and their priority information
+	  Information like CPU, pid, prio, sprio etc...
+	  .
+	  If unsure, say N.
+
+config TASK_STATE_BACKTRACE
+	bool "Show task state backtrace"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - A list of tasks and their inforamtion + backtrace(kernel).
+	  You can see and trace specified process
+	  .
+	  If unsure, say N.
+
+config TASK_FOR_COREDUMP
+	bool "Kill task to coredump"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - Kill the task to create coredump
+	  You can see and kill specified process
+	  .
+	  If unsure, say N.
+
+config SHOW_USER_THREAD_REGS
+	bool "Dump task register with pids"
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - Dump task register with pid
+	  You can see specified task register
+	  .
+	  If unsure, say N.
+
+config SHOW_USER_MAPS_WITH_PID
+	bool "Dump task maps with pid "
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - Dump task maps with pid
+	  You can see specified process map.
+	  .
+	  If unsure, say N.
+
+config SHOW_USER_STACK_WITH_PID
+	bool "Dump task stack with pid "
+	default y
+	depends on KDEBUGD_MISC
+	help
+	  kdebugd - Dump task stack with pid
+	  You can see specified process stack.
+	  .
+	  If unsure, say N.
+
+config KDEBUGD_TRACE
+	bool "KDEBUGD - backtrace"
+	default y
+	depends on KDEBUGD
+	help
+	 kdebugd - backtrace
+	  1. Dump backtrace(User)
+	  .
+	  If unsure, say N.
+
+config ELF_MODULE
+	bool "KDEBUGD - ELF Module"
+	default y
+	depends on KDEBUGD
+	help
+	  Options are:
+	  1 Load All ELF from USB - Recursive (aop_bin/)
+	  2 Unload ELF Database
+	  3 List Database Stats
+	  4 Search USB Mount paths
+	  5 Load symbols with pid
+	  6 Enable/ Disable ELF reading in file (for low-memory) for symbol name
+	  7 ELF Loading options
+	  8 Runtime Setting to Enable/ Disable ELF Module
+	  9 Set ELF Update as Additive or Destructive(Default is Additive)
+
+config KDEBUGD_RSS_INFO
+	bool "Support to print rss,rss max information of process memory"
+	default y
+	depends on KDEBUGD
+	help
+	  Enable to print information of rss (memory usage) for the provided
+	  process pid in terms of sections like
+	  code, data, heap, stack etc.
+	  If unsure, say N.
+
+config KDEBUGD_CPUUSAGE_BUFFER_SIZE
+	int "CPU usage buffer size"
+	default 120
+	depends on KDEBUGD_COUNTER_MONITOR
+
+config KDEBUGD_TOPTHREAD_BUFFER_SIZE
+	int "Topthread buffer size"
+	default 120
+	depends on KDEBUGD_COUNTER_MONITOR
+
+config KDEBUGD_MEMUSAGE_BUFFER_SIZE
+	int "Memory usage buffer size"
+	default 120
+	depends on KDEBUGD_COUNTER_MONITOR
+
+config KDEBUGD_NETUSAGE_BUFFER_SIZE
+	int "Network usage buffer size"
+	default 120
+	depends on KDEBUGD_COUNTER_MONITOR
+
+config KDEBUGD_CORESIGHT_TMC
+	bool "Save TMC(ETB) info"
+	depends on KDEBUGD && CORESIGHT_LINK_AND_SINK_TMC
+	default y
+	help
+	  Save Coresight TMC info to file
+	  We can trigger saving info from Kdebugd
+	  or system is abnormal.
+	  If unsure, say N.
+
+config KDEBUGD_CORESIGHT_DEFAULT_ENABLE
+	bool "Let TMC(ETB) defalut is enable "
+	depends on KDEBUGD && CORESIGHT_LINK_AND_SINK_TMC
+	default y
+	help
+	  Let TMC of croesight default is enable.
+	  If not, we need to turn it on by manual.
+	  .
+	  If unsure, say N.
+
+config KDEBUGD_WATCHPOINT
+	bool "Enable/configure watchpoint for debuging"
+	depends on KDEBUGD && HAVE_HW_BREAKPOINT
+	default y
+	help
+	  This item is for you to easy use watch point.
+	  We can set watch address, value and repeat count via kdebugd.
+	  Then, we enable/disable watchpoint.
+	  If unsure, say N.
+
+config ADVANCE_OPROFILE
+	bool "KDEBUGD - Advance OProfile"
+	default y
+	depends on KDEBUGD
+	depends on OPROFILE
+
+if ADVANCE_OPROFILE
+choice
+	prompt "aop_granularity(us)"
+	default AOP_GRANULARITY_4ms
+
+config AOP_GRANULARITY_100us
+	bool "100 us granularity"
+	help
+	  100 us granularity.
+	  This sets the granularity to 100us
+	  Sampling interval is 100us
+	  .
+
+config AOP_GRANULARITY_1ms
+	bool "1 milli second granularity"
+	help
+	  1 milli second granularity
+	  This sets the granularity to 1 milli second
+	  Sampling interval is 1 ms
+	  .
+
+config AOP_GRANULARITY_4ms
+	bool "4 milli second granularity"
+	help
+	  4 milli second granularity
+	  This sets the granularity to 4 milli second
+	  Sampling interval is 4 ms
+	  .
+
+endchoice # "aop_granularity(us)"
+
+endif
+
+endmenu

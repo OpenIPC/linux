@@ -1,0 +1,48 @@
+/*
+ * nt16m_mem_tbl.dtsi - Device Tree Include file for NT72673 family SoC
+ *             
+ */
+
+/ {
+	memory_tbl {
+		#region-cells = <0x2>;
+        secure_os {	    region = <0x00000000 0x02600000>;	protect = "enable";	cma = "disable";};
+        l2dec    {	    region = <0x02600000 0x00200000>;	protect = "enable";	cma = "disable";};		
+        osd_cma {           region = <0x2B400000 0x02000000>;   protect = "enable";     cma = "cma_zone_osd";};
+		isdb_buffer {       region = <0x2D400000 0x00800000>;   protect = "enable";     cma = "cma_zone_demod";};
+                atv_cma {           region = <0x2DC00000 0x00400000>;   protect = "enable";     cma = "cma_zone_atv";};
+		capture_cma {       region = <0x2E000000 0x00800000>;   protect = "enable";     cma = "cma_zone_capture";};
+		fr2ip_dma_w { region = <0x2E800000 0x04000000>; protect = "enable"; cma = "cma_zone_fr2ip";};
+		pre_cma {           region = <0x2E800000 0x04000000>;   protect = "enable";     cma = "cma_zone_pre";};
+	        jpeg_vid_enc {      region = <0x32800000 0x00000000>; protect = "disable"; cma = "disable";};
+                encoder_n {         region = <0x32800000 0x00180000>; protect = "disable";    cma = "disable";};
+                encoder_s {         region = <0x32800000 0x00500000>; protect = "disable"; cma = "disable";};
+                hw_rotate {         region = <0x00000000 0x00000000>; protect = "disable"; cma = "disable";};
+				dsp {               region = <0x32E80000 0x01500000>;   protect = "enable";     cma = "disable";}; 
+                aud {               region = <0x34380000 0x00C00000>;   protect = "enable";     cma = "disable";};                
+                mm_aud {            region = <0x34F80000 0x00000000>;   protect = "enable";     cma = "disable";};
+                muxer {             region = <0x34F80000 0x00000000>;   protect = "disable";    cma = "disable";};
+                vbi {               region = <0x34F80000 0x00040000>;   protect = "enable";     cma = "disable";};   
+                encrypt {           region = <0x34FC0000 0x00040000>;   protect = "enable";     cma = "disable";};
+                demux {             region = <0x35000000 0x00C00000>;   protect = "enable";     cma = "disable";};
+                scs {               region = <0x35000000 0x00C00000>;   protect = "disable";    cma = "disable";};
+                sbm {               region = <0x35000000 0x00C00000>;   protect = "disable";    cma = "disable";};  
+                atv_mau1 {          region = <0x35C00000 0x07600000>;   protect = "enable";     cma = "cma_zone_atv";}; 
+                osd {               region = <0x3D200000 0x02A00000>;   protect = "enable";     cma = "cma_zone_osd";}; 	
+		tcon_od {           region = <0x3FC00000 0x00000000>;	protect = "enable";     cma = "disable";};	
+		demura {            region = <0x3FC00000 0x00000000>;	protect = "enable";     cma = "disable";};
+		data_sync {	    region = <0x3FC00000 0x00000000>;	protect = "disable";    cma = "disable";};
+		pq_frc {            region = <0x3FC00000 0x00200000>;	protect = "enable";     cma = "disable";};
+		local_dimming {     region = <0x3FE00000 0x00100000>;	protect = "enable";     cma = "disable";};
+		hdmi_leon2 {        region = <0x3FF00000 0x00100000>;	protect = "enable";     cma = "disable";};		
+		
+		dtv_cma {        region = <0x80000000 0x03800000>;	protect = "enable";     cma = "cma_zone_dtv";};	
+		video_es {         region = <0x83800000 0x001400000>; protect = "disable"; cma = "disable";};
+	    va {         region = <0x84C00000 0x00200000>; protect = "disable"; cma = "disable";};
+		dtv {               region = <0x84E00000 0x0B200000>;	protect = "disable";	cma = "cma_zone_dtv";};
+		img {               region = <0x84E00000 0x0B200000>;   protect = "disable";    cma = "disable";};
+		atv {               region = <0x84E00000 0x05900000>;	protect = "enable";     cma = "disable";};    
+		
+	};
+
+};

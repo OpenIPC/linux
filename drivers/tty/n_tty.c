@@ -52,6 +52,15 @@
 #include <linux/ratelimit.h>
 #include <linux/vmalloc.h>
 
+#ifdef CONFIG_KDEBUGD
+#include <kdebugd/kdebugd.h>
+
+#ifdef CONFIG_KDEBUGD_LIFE_TEST
+#include <kdbg_key_test_player.h>
+#endif
+
+#endif
+
 
 /* number of characters left in xmit buffer before select has we have room */
 #define WAKEUP_CHARS 256
@@ -154,6 +163,17 @@ static inline unsigned char *echo_buf_addr(struct n_tty_data *ldata, size_t i)
 	return &ldata->echo_buf[i & (N_TTY_BUF_SIZE - 1)];
 }
 
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+struct tty_struct *INPUT_tty;
+#ifdef CONFIG_SERIAL_INPUT_ENABLE_ONLY_NUMBER
+#define MAX_ARRAY 19
+int allow_char[] = { 48, 49, 50, 51, 52, 53, 54, 55, 56, 57 /* 0~9 */,
+					65, 66, 67, 68, 69, 70 /* A~F */,
+					32 /*space*/,
+					13 /*enter*/,
+					8  /*backspace*/ };
+#endif
+#endif
 static int tty_copy_to_user(struct tty_struct *tty, void __user *to,
 			    size_t tail, size_t n)
 {
@@ -1423,6 +1443,27 @@ n_tty_receive_char_fast(struct tty_struct *tty, unsigned char c)
 {
 	struct n_tty_data *ldata = tty->disc_data;
 
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+	if (tty == INPUT_tty) {
+
+#ifdef CONFIG_SERIAL_INPUT_ENABLE_ONLY_NUMBER
+		int check, i;
+		/* additional checking 0~9, space, enter, backspace,
+			SPTEAM 2010-02-07 */
+		check = i = 0;
+		while (i < MAX_ARRAY) {
+			if (allow_char[i] == c) {
+				check = 1;
+				break;
+			}
+			i++;
+		}
+
+		if (!check)
+			return;
+#endif
+	}
+#endif
 	if (tty->stopped && !tty->flow_stopped && I_IXON(tty) && I_IXANY(tty)) {
 		start_tty(tty);
 		process_echoes(tty);
@@ -1591,6 +1632,10 @@ n_tty_receive_buf_fast(struct tty_struct *tty, const unsigned char *cp,
 			flag = *fp++;
 		if (likely(flag == TTY_NORMAL)) {
 			unsigned char c = *cp++;
+#ifdef CONFIG_KDEBUGD
+			if (check_debug_mode(tty, c))
+				continue;
+#endif
 
 			if (!test_bit(c, ldata->char_map))
 				n_tty_receive_char_fast(tty, c);

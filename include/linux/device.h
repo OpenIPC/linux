@@ -855,6 +855,12 @@ struct device {
 	struct iommu_group	*iommu_group;
 	struct iommu_fwspec	*iommu_fwspec;
 
+#if defined(CONFIG_NVT_DEVICE)
+	const char*		rmem_name;
+	void*			dev_data;
+	struct list_head	dev_list;
+#endif
+
 	bool			offline_disabled:1;
 	bool			offline:1;
 };

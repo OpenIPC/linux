@@ -1,0 +1,25 @@
+/*
+ * Novatek Ltd. 72668
+ *
+ * Cortex-A9 MPCore
+ *
+ */
+
+/dts-v1/;
+
+/include/ "nvtca9-72668-bsp.dtsi"
+/include/ "n78001-668-a32-peripherals.dtsi"
+
+/ {
+	chosen { };
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xfd100414 0x4000 0x0>,	//REG_MUXSEL_1 GPH20
+			<0xfd100408 0x100000 0x100000>,		//REG_IODIR
+			<0xfd100404 0x100000 0x100000>;		//REG_SET
+
+		vbus-off = <0xfd100414 0x4000 0x0>,	//REG_MUXSEL_1
+			<0xfd100408 0x100000 0x100000>,  //REG_IODIR
+			<0xfd100400 0x100000 0x100000>;  //REG_CLEAR
+	};
+};

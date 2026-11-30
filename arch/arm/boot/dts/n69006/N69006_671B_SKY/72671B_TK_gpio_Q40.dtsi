@@ -1,0 +1,163 @@
+/{
+func_pin_tbl {
+
+TUNER_IIC_SDA{gpio_fun_pin = <0 0 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA0    Fun1 */
+TUNER_IIC_SCL{gpio_fun_pin = <0 1 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA1    Fun1 */
+PANEL_M0{gpio_fun_pin = <0 2 255>; gpio_mode = "output"; normal = "low"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA2    GPIO */
+PANEL_M1{gpio_fun_pin = <0 3 255>; gpio_mode = "output"; normal = "low"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA3    GPIO */
+GPA4_NC{gpio_fun_pin = <0 4 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA4    GPIO */
+GPA5_NC{gpio_fun_pin = <0 5 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA5    GPIO */
+GPA6_NC{gpio_fun_pin = <0 6 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA6    GPIO */
+GPA7_NC{gpio_fun_pin = <0 7 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA7    GPIO */
+GPA8_NC{gpio_fun_pin = <0 8 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA8    GPIO */
+GPA9_NC{gpio_fun_pin = <0 9 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA9    GPIO */
+IISOUTA_DATA{gpio_fun_pin = <0 10 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA10    Fun1 */
+IISOUTA_WS{gpio_fun_pin = <0 11 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA11    Fun1 */
+IISOUTA_BCLK{gpio_fun_pin = <0 12 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA12    Fun1 */
+GPA13_NC{gpio_fun_pin = <0 13 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA13    GPIO */
+TUNER_AGC{gpio_fun_pin = <0 14 5>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA14    Fun5 */
+GPA15_NC{gpio_fun_pin = <0 15 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA15    GPIO */
+GPA16_NC{gpio_fun_pin = <0 16 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA16    GPIO */
+LD_EN{gpio_fun_pin = <0 17 255>; gpio_mode = "output"; normal = "low"; active = "low"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA17    GPIO */
+GPA18_NC{gpio_fun_pin = <0 18 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA18    GPIO */
+GPA19_NC{gpio_fun_pin = <0 19 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPA19    GPIO */
+FRC_SDA{gpio_fun_pin = <0 20 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA20    Fun1 */
+FRC_SCL{gpio_fun_pin = <0 21 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPA21    Fun1 */
+
+GPB0_NC{gpio_fun_pin = <1 22 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPB0    GPIO */
+GPB1_NC{gpio_fun_pin = <1 23 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPB1    GPIO */
+HTPDN_VIDEO{gpio_fun_pin = <1 24 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPB2    Fun2 */
+GPB3_NC{gpio_fun_pin = <1 25 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPB3    GPIO */
+LOCKN_VIDEO{gpio_fun_pin = <1 26 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPB4    Fun2 */
+GPB5_NC{gpio_fun_pin = <1 27 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPB5    GPIO */
+EJTAG_TCK{gpio_fun_pin = <1 28 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB6    Fun0 */
+EJTAG_TMS{gpio_fun_pin = <1 29 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB7    Fun0 */
+EJTAG_TDO{gpio_fun_pin = <1 30 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB8    Fun0 */
+EJTAG_TDI{gpio_fun_pin = <1 31 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB9    Fun0 */
+EJTAG_TRST{gpio_fun_pin = <1 35 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB13    Fun0 */
+GPB14_NC{gpio_fun_pin = <1 36 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB14    GPIO */
+GPB15_NC{gpio_fun_pin = <1 37 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB15    GPIO */
+GPB16_NC{gpio_fun_pin = <1 38 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB16    GPIO */
+GPB17_NC{gpio_fun_pin = <1 39 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB17    GPIO */
+GPB18_NC{gpio_fun_pin = <1 40 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB18    GPIO */
+GPB19_NC{gpio_fun_pin = <1 41 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB19    GPIO */
+GPB20_NC{gpio_fun_pin = <1 42 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB20    GPIO */
+GPB21_NC{gpio_fun_pin = <1 43 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB21    GPIO */
+GPB22_NC{gpio_fun_pin = <1 44 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB22    GPIO */
+GPB23_NC{gpio_fun_pin = <1 45 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB23    GPIO */
+GPB24_NC{gpio_fun_pin = <1 46 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB24    GPIO */
+GPB25_NC{gpio_fun_pin = <1 47 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB25    GPIO */
+GPB26_NC{gpio_fun_pin = <1 48 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB26    GPIO */
+GPB27_NC{gpio_fun_pin = <1 49 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB27    GPIO */
+GPB28_NC{gpio_fun_pin = <1 50 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB28    GPIO */
+GPB29_NC{gpio_fun_pin = <1 51 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPB29    GPIO */
+
+GPC0_NC{gpio_fun_pin = <2 52 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC0    GPIO */
+GPC1_NC{gpio_fun_pin = <2 53 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC1    GPIO */
+GPC2_NC{gpio_fun_pin = <2 54 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC2    GPIO */
+USB_OCP0{gpio_fun_pin = <2 55 0>; gpio_mode = "input"; normal = "low"; active = "high"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC3    GPIO */
+GPC4_NC{gpio_fun_pin = <2 56 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC4    GPIO */
+GPC5_NC{gpio_fun_pin = <2 57 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC5    GPIO */
+GPC6_NC{gpio_fun_pin = <2 58 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC6    GPIO */
+GPC7_NC{gpio_fun_pin = <2 59 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC7    GPIO */
+GPC8_NC{gpio_fun_pin = <2 60 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC8    GPIO */
+GPC9_NC{gpio_fun_pin = <2 61 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC9    GPIO */
+GPC10_NC{gpio_fun_pin = <2 62 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC10    GPIO */
+GPC11_NC{gpio_fun_pin = <2 63 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC11    GPIO */
+GPC12_NC{gpio_fun_pin = <2 64 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC12    GPIO */
+GPC13_NC{gpio_fun_pin = <2 65 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC13    GPIO */
+GPC14_NC{gpio_fun_pin = <2 66 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC14    GPIO */
+GPC15_NC{gpio_fun_pin = <2 67 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC15    GPIO */
+GPC16_NC{gpio_fun_pin = <2 68 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC16    GPIO */
+GPC17_NC{gpio_fun_pin = <2 69 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC17    GPIO */
+GPC18_NC{gpio_fun_pin = <2 70 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC18    GPIO */
+GPC19_NC{gpio_fun_pin = <2 71 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC19    GPIO */
+GPC20_NC{gpio_fun_pin = <2 72 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC20    GPIO */
+GPC21_NC{gpio_fun_pin = <2 73 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC21    GPIO */
+GPC22_NC{gpio_fun_pin = <2 74 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC22    GPIO */
+GPC23_NC{gpio_fun_pin = <2 75 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC23    GPIO */
+GPC24_NC{gpio_fun_pin = <2 76 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC24    GPIO */
+GPC25_NC{gpio_fun_pin = <2 77 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC25    GPIO */
+GPC26_NC{gpio_fun_pin = <2 78 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC26    GPIO */
+GPC27_NC{gpio_fun_pin = <2 79 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC27    GPIO */
+GPC28_NC{gpio_fun_pin = <2 80 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC28    GPIO */
+GPC29_NC{gpio_fun_pin = <2 81 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC29    GPIO */
+GPC30_NC{gpio_fun_pin = <2 82 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC30    GPIO */
+GPC31_NC{gpio_fun_pin = <2 83 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPC31    GPIO */
+
+GPD0_NC{gpio_fun_pin = <3 84 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD0    GPIO */
+GPD1_NC{gpio_fun_pin = <3 85 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD1    GPIO */
+GPD2_NC{gpio_fun_pin = <3 86 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD2    GPIO */
+IIS_IN_DATA{gpio_fun_pin = <3 87 3>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD3    Fun3 */
+IIS_IN_WS{gpio_fun_pin = <3 88 3>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD4    Fun3 */
+IIS_IN_BCLK{gpio_fun_pin = <3 89 3>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD5    Fun3 */
+IIS_IN_MCLK{gpio_fun_pin = <3 90 3>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD6    Fun3 */
+GPD7_NC{gpio_fun_pin = <3 91 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD7    GPIO */
+GPD8_NC{gpio_fun_pin = <3 92 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD8    GPIO */
+GPD9_NC{gpio_fun_pin = <3 93 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD9    GPIO */
+GPD10_NC{gpio_fun_pin = <3 94 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD10    GPIO */
+GPD11_NC{gpio_fun_pin = <3 95 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD11    GPIO */
+GPD12_NC{gpio_fun_pin = <3 96 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD12    GPIO */
+IISOUTB_BCLK{gpio_fun_pin = <3 97 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD13    Fun2 */
+IISOUTB_WS{gpio_fun_pin = <3 98 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD14    Fun2 */
+IISOUTB_DATA{gpio_fun_pin = <3 99 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPD15    Fun2 */
+GPD16_NC{gpio_fun_pin = <3 100 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD16    GPIO */
+GPD17_NC{gpio_fun_pin = <3 101 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD17    GPIO */
+GPD18_NC{gpio_fun_pin = <3 102 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD18    GPIO */
+GPD19_NC{gpio_fun_pin = <3 103 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD19    GPIO */
+DMIC_CLK{gpio_fun_pin = <3 104 5>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD20    Fun5 */
+GPD21_NC{gpio_fun_pin = <3 105 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD21    GPIO */
+GPD22_NC{gpio_fun_pin = <3 106 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD22    GPIO */
+DMIC_DATA0{gpio_fun_pin = <3 107 5>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPD23    Fun5 */
+
+LD_SPI_DI{gpio_fun_pin = <4 108 255>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE0    Fun2 */
+BACKLIGHT_LEVEL{gpio_fun_pin = <4 109 255>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE1    Fun1 */
+LD_SPI_CLK{gpio_fun_pin = <4 110 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE2    Fun2 */
+LD_SPI_CSn{gpio_fun_pin = <4 111 255>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE3    Fun2 */
+LD_SPI_DO{gpio_fun_pin = <4 112 2>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE4    Fun2 */
+GPE5_NC{gpio_fun_pin = <4 113 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE5    GPIO */
+I_PWM{gpio_fun_pin = <4 114 255>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE6    Fun1 */
+LD_VSYNC{gpio_fun_pin = <4 115 255>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE7    Fun2 */
+GPE8_NC{gpio_fun_pin = <4 116 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE8    GPIO */
+FAULT_M{gpio_fun_pin = <4 117 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE9    GPIO */
+GPE10_NC{gpio_fun_pin = <4 118 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE10    GPIO */
+GPE11_NC{gpio_fun_pin = <4 119 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE11    GPIO */
+DONGLE_IISOUTA_DATA{gpio_fun_pin = <4 120 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE12    GPIO */
+DONGLE_IISOUTA_WS{gpio_fun_pin = <4 121 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE13    GPIO */
+DONGLE_IISOUTA_BCLK{gpio_fun_pin = <4 122 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE14    GPIO */
+GPE15_NC{gpio_fun_pin = <4 123 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPE15    GPIO */
+MIC_PDM_D1{gpio_fun_pin = <4 124 5>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE16    Fun5 */
+PANELPWR{gpio_fun_pin = <4 126 255>; gpio_mode = "output"; normal = "low"; active = "high"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPE18    GPIO */
+
+AMP_IIC_SCL{gpio_fun_pin = <5 127 3>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH0    Fun3 */
+AMP_IIC_SDA{gpio_fun_pin = <5 128 3>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH1    Fun3 */
+UART_B_TX{gpio_fun_pin = <5 129 0>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH2    Fun0 */
+UART_B_RX{gpio_fun_pin = <5 130 0>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH3    Fun0 */
+ARM_UART_C_TX{gpio_fun_pin = <5 131 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH4    Fun1 */
+ARM_UART_C_RX{gpio_fun_pin = <5 132 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH5    Fun1 */
+BUSY_IR{gpio_fun_pin = <5 133 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPH6    GPIO */
+AMP_PD{gpio_fun_pin = <5 134 0>; gpio_mode = "output"; normal = "high"; active = "low"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH7    GPIO */
+BKLTPWR{gpio_fun_pin = <5 145 255>; gpio_mode = "output"; normal = "low"; active = "high"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPH18    GPIO */
+SPDIF_OUT{gpio_fun_pin = <5 146 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH19    Fun1 */
+USB_POWER{gpio_fun_pin = <5 147 0>; gpio_mode = "output"; normal = "high"; active = "high"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH20    GPIO */
+GPH21_NC{gpio_fun_pin = <5 148 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPH21    GPIO */
+GPH22_NC{gpio_fun_pin = <5 149 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPH22    GPIO */
+LED_IR{gpio_fun_pin = <5 150 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPH23    GPIO */
+HDMI_HOTPLUG_3{gpio_fun_pin = <5 151 0>; gpio_mode = "output"; normal = "low"; active = "low"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPH24    GPIO */
+
+GPK1_NC{gpio_fun_pin = <6 153 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPK1    GPIO */
+GPK2_NC{gpio_fun_pin = <6 154 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPK2    GPIO */
+GPK3_NC{gpio_fun_pin = <6 155 0>; gpio_mode = "input"; normal = "none"; active = "none"; pad = "enpudn"; driving = <0>; int_type = "no_int";};            /* GPK3    GPIO */
+HDMI_HOTPLUG_2{gpio_fun_pin = <6 159 0>; gpio_mode = "output"; normal = "low"; active = "low"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPK7    GPIO */
+
+
+
+
+
+LED_R_LOGO{gpio_fun_pin = <8 239 1>; gpio_mode = "none"; normal = "none"; active = "none"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPG7    Fun1 */
+LED_G{gpio_fun_pin = <8 246 1>; gpio_mode = "output"; normal = "low"; active = "low"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPG14    GPIO */
+LED_R{gpio_fun_pin = <8 248 1>; gpio_mode = "output"; normal = "high"; active = "low"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPG16    GPIO */
+WIFI_ON{gpio_fun_pin = <8 262 3>; gpio_mode = "output"; normal = "high"; active = "high"; pad = "default"; driving = <0>; int_type = "no_int";};            /* GPG30    GPIO */
+
+};
+};

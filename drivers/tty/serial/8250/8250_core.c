@@ -37,6 +37,7 @@
 #include <linux/uaccess.h>
 #include <linux/pm_runtime.h>
 #include <linux/io.h>
+#include <linux/gpio.h>
 #ifdef CONFIG_SPARC
 #include <linux/sunserialcore.h>
 #endif
@@ -273,6 +274,7 @@ static void serial8250_timeout(unsigned long data)
 static void serial8250_backup_timeout(unsigned long data)
 {
 	struct uart_8250_port *up = (struct uart_8250_port *)data;
+	struct uart_port *port = &up->port;
 	unsigned int iir, ier = 0, lsr;
 	unsigned long flags;
 
@@ -313,8 +315,12 @@ static void serial8250_backup_timeout(unsigned long data)
 	spin_unlock_irqrestore(&up->port.lock, flags);
 
 	/* Standard timer interval plus 0.2s to keep the port running */
-	mod_timer(&up->timer,
-		jiffies + uart_poll_timeout(&up->port) + HZ / 5);
+	if (port->hw_flowctrl) {
+		mod_timer(&up->timer, jiffies);
+	} else {
+		mod_timer(&up->timer,
+			jiffies + uart_poll_timeout(&up->port) + HZ / 5);
+	}
 }
 
 static int univ8250_setup_irq(struct uart_8250_port *up)
@@ -734,6 +740,8 @@ int __init early_serial_setup(struct uart_port *port)
 	p->private_data = port->private_data;
 	p->type		= port->type;
 	p->line		= port->line;
+	p->hw_flowctrl	= port->hw_flowctrl;
+	p->rx_trig_level= port->rx_trig_level;
 
 	serial8250_set_defaults(up_to_u8250p(p));
 
@@ -834,6 +842,8 @@ static int serial8250_probe(struct platform_device *dev)
 		uart.port.pm		= p->pm;
 		uart.port.dev		= &dev->dev;
 		uart.port.irqflags	|= irqflag;
+		uart.port.hw_flowctrl	= p->hw_flowctrl;
+		uart.port.rx_trig_level	= p->rx_trig_level;
 		ret = serial8250_register_8250_port(&uart);
 		if (ret < 0) {
 			dev_err(&dev->dev, "unable to register port at index %d "
@@ -997,6 +1007,8 @@ int serial8250_register_8250_port(struct uart_8250_port *up)
 		uart->port.rs485_config	= up->port.rs485_config;
 		uart->port.rs485	= up->port.rs485;
 		uart->dma		= up->dma;
+		uart->port.hw_flowctrl	= up->port.hw_flowctrl;
+		uart->port.rx_trig_level= up->port.rx_trig_level;
 
 		/* Take tx_loadsz from fifosize if it wasn't set separately */
 		if (uart->port.fifosize && !uart->tx_loadsz)
@@ -1039,6 +1051,29 @@ int serial8250_register_8250_port(struct uart_8250_port *up)
 			uart->dl_read = up->dl_read;
 		if (up->dl_write)
 			uart->dl_write = up->dl_write;
+
+		/* Add for rts gpio */
+		if (up->rts_gpio_enable) {
+			uart->rts_gpio_enable = up->rts_gpio_enable;
+			uart->rts_gpio = up->rts_gpio;
+			uart->rts_default_value = up->rts_default_value;
+			uart->rts_active_high = up->rts_active_high;
+			uart->delay_rts_before_send = up->delay_rts_before_send;
+			uart->delay_rts_after_send = up->delay_rts_after_send;
+			uart->rs485_rx_during_tx = up->rs485_rx_during_tx;
+
+			ret = gpio_request(uart->rts_gpio, "serial_rts");
+			if (ret < 0) {
+				uart->rts_gpio_enable = 0;
+				pr_err("%s rts_gpio request failed, disable rts\n", uart->port.dev ? dev_name(uart->port.dev) : "");
+			}
+
+			ret = gpio_direction_output(uart->rts_gpio, uart->rts_default_value);
+			if (ret < 0) {
+				uart->rts_gpio_enable = 0;
+				pr_err("%s rts_gpio direction output failed, disable rts\n", uart->port.dev ? dev_name(uart->port.dev) : "");
+			}
+		}
 
 		if (uart->port.type != PORT_8250_CIR) {
 			if (serial8250_isa_config != NULL)

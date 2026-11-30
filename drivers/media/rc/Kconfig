@@ -389,4 +389,6 @@ config IR_SUNXI
 	   To compile this driver as a module, choose M here: the module will
 	   be called sunxi-ir.
 
+source "drivers/media/rc/novatek_ir/Kconfig"
+
 endif #RC_DEVICES

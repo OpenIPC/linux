@@ -53,6 +53,71 @@ static DEFINE_PER_CPU(struct list_head *, tracer_path);
  */
 static struct list_head *stm_path;
 
+#ifdef CONFIG_KDEBUGD_CORESIGHT_TMC
+static int coresight_match(struct device *dev, void *data)
+{
+	enum coresight_dev_subtype_sink *to_match;
+	struct coresight_device *i_csdev;
+
+	to_match = data;
+	i_csdev = to_coresight_device(dev);
+
+	if (i_csdev->subtype.sink_subtype == *to_match) {
+		if (tmc_is_enabled(i_csdev)) {
+			pr_cont("[%s] coresight buffer sink !!\n",
+					dev_name(&i_csdev->dev));
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static void coresight_dump_sink(char *buf)
+{
+	struct device *dev_sink = NULL;
+	struct coresight_device *csdev = NULL;
+	enum coresight_dev_subtype_sink sink_subtype;
+
+	sink_subtype = CORESIGHT_DEV_SUBTYPE_SINK_BUFFER;
+
+	dev_sink = bus_find_device(&coresight_bustype,
+				NULL, &sink_subtype, coresight_match);
+	csdev = to_coresight_device(dev_sink);
+
+	tmc_savebuf(csdev, buf);
+}
+
+/* for getting correct buffer size for dump
+ * we based on Elliott's coresight_dump_sink
+ * for adding length return function as below
+ */
+static u32 coresight_dump_len(void)
+{
+	struct device *dev_sink = NULL;
+	struct coresight_device *csdev = NULL;
+	enum coresight_dev_subtype_sink sink_subtype;
+
+	sink_subtype = CORESIGHT_DEV_SUBTYPE_SINK_BUFFER;
+	dev_sink = bus_find_device(&coresight_bustype,
+				NULL, &sink_subtype, coresight_match);
+	csdev = to_coresight_device(dev_sink);
+	return tmc_buflen(csdev);
+}
+
+void coresight_save_tmc_buffer(char *buf)
+{
+	coresight_dump_sink(buf);
+}
+EXPORT_SYMBOL_GPL(coresight_save_tmc_buffer);
+
+u32 coresight_tmc_buffer_len(void)
+{
+	return coresight_dump_len();
+}
+EXPORT_SYMBOL_GPL(coresight_tmc_buffer_len);
+
+#endif
+
 static int coresight_id_match(struct device *dev, void *data)
 {
 	int trace_id, i_trace_id;
@@ -368,6 +433,52 @@ struct coresight_device *coresight_get_sink(struct list_head *path)
 	return csdev;
 }
 
+static int coresight_enabled_sink(struct device *dev, void *data)
+{
+	bool *reset = data;
+	struct coresight_device *csdev = to_coresight_device(dev);
+
+	if ((csdev->type == CORESIGHT_DEV_TYPE_SINK ||
+	     csdev->type == CORESIGHT_DEV_TYPE_LINKSINK) &&
+	     csdev->activated) {
+		/*
+		 * Now that we have a handle on the sink for this session,
+		 * disable the sysFS "enable_sink" flag so that possible
+		 * concurrent perf session that wish to use another sink don't
+		 * trip on it.  Doing so has no ramification for the current
+		 * session.
+		 */
+		if (*reset)
+			csdev->activated = false;
+
+		return 1;
+	}
+
+	return 0;
+}
+
+/**
+ * coresight_get_enabled_sink - returns the first enabled sink found on the bus
+ * @deactivate:	Whether the 'enable_sink' flag should be reset
+ *
+ * When operated from perf the deactivate parameter should be set to 'true'.
+ * That way the "enabled_sink" flag of the sink that was selected can be reset,
+ * allowing for other concurrent perf sessions to choose a different sink.
+ *
+ * When operated from sysFS users have full control and as such the deactivate
+ * parameter should be set to 'false', hence mandating users to explicitly
+ * clear the flag.
+ */
+struct coresight_device *coresight_get_enabled_sink(bool deactivate)
+{
+	struct device *dev = NULL;
+
+	dev = bus_find_device(&coresight_bustype, NULL, &deactivate,
+			      coresight_enabled_sink);
+
+	return dev ? to_coresight_device(dev) : NULL;
+}
+
 /**
  * _coresight_build_path - recursively build a path from a @csdev to a sink.
  * @csdev:	The device to start from.
@@ -380,6 +491,7 @@ struct coresight_device *coresight_get_sink(struct list_head *path)
  * last one.
  */
 static int _coresight_build_path(struct coresight_device *csdev,
+				 struct coresight_device *sink,
 				 struct list_head *path)
 {
 	int i;
@@ -387,15 +499,15 @@ static int _coresight_build_path(struct coresight_device *csdev,
 	struct coresight_node *node;
 
 	/* An activated sink has been found.  Enqueue the element */
-	if ((csdev->type == CORESIGHT_DEV_TYPE_SINK ||
-	     csdev->type == CORESIGHT_DEV_TYPE_LINKSINK) && csdev->activated)
+	if (csdev == sink)
 		goto out;
 
 	/* Not a sink - recursively explore each port found on this element */
 	for (i = 0; i < csdev->nr_outport; i++) {
 		struct coresight_device *child_dev = csdev->conns[i].child_dev;
 
-		if (child_dev && _coresight_build_path(child_dev, path) == 0) {
+		if (child_dev &&
+		    _coresight_build_path(child_dev, sink, path) == 0) {
 			found = true;
 			break;
 		}
@@ -422,10 +534,14 @@ out:
 	return 0;
 }
 
-struct list_head *coresight_build_path(struct coresight_device *csdev)
+struct list_head *coresight_build_path(struct coresight_device *source,
+				       struct coresight_device *sink)
 {
 	struct list_head *path;
 	int rc;
+
+	if (!sink)
+		return ERR_PTR(-EINVAL);
 
 	path = kzalloc(sizeof(struct list_head), GFP_KERNEL);
 	if (!path)
@@ -433,7 +549,7 @@ struct list_head *coresight_build_path(struct coresight_device *csdev)
 
 	INIT_LIST_HEAD(path);
 
-	rc = _coresight_build_path(csdev, path);
+	rc = _coresight_build_path(source, sink, path);
 	if (rc) {
 		kfree(path);
 		return ERR_PTR(rc);
@@ -497,6 +613,7 @@ static int coresight_validate_source(struct coresight_device *csdev,
 int coresight_enable(struct coresight_device *csdev)
 {
 	int cpu, ret = 0;
+	struct coresight_device *sink;
 	struct list_head *path;
 	enum coresight_dev_subtype_source subtype;
 
@@ -519,7 +636,17 @@ int coresight_enable(struct coresight_device *csdev)
 		goto out;
 	}
 
-	path = coresight_build_path(csdev);
+	/*
+	 * Search for a valid sink for this session but don't reset the
+	 * "enable_sink" flag in sysFS.  Users get to do that explicitly.
+	 */
+	sink = coresight_get_enabled_sink(false);
+	if (!sink) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	path = coresight_build_path(csdev, sink);
 	if (IS_ERR(path)) {
 		pr_err("building path(s) failed\n");
 		ret = PTR_ERR(path);

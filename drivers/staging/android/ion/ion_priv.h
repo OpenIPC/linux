@@ -30,6 +30,25 @@
 
 #include "ion.h"
 
+#ifndef ion_debug_level
+extern int ion_debug_level;
+#endif
+
+#define ION_PRINT(fmt, ...) \
+pr_info("ION<%d>: <%s>: " fmt, ion_debug_level, __func__, ##__VA_ARGS__)
+
+#define ION_DEBUG_PRINT(nr, X) \
+do { if (nr <= ion_debug_level) { ION_PRINT X ; ION_PRINT_FLUSH; } } while (0)
+#define ION_PRINT_FLUSH do {} while (0)
+
+/**
+ * allocation flags - the lower 16 bits are used by core ion, the upper 16
+ * bits are reserved for use by the heaps themselves.
+ */
+
+#define ION_FLAG_LOWMEM 4
+
+
 /**
  * struct ion_buffer - metadata for a particular buffer
  * @ref:		reference count
@@ -249,6 +268,14 @@ struct ion_heap {
  * indicates whether this ion buffer is cached
  */
 bool ion_buffer_cached(struct ion_buffer *buffer);
+
+/**
+ * ion_buffer_lowmem - this ion buffer is low memory
+ * @buffer:		buffer
+ *
+ * indicates whether this ion buffer is low memory
+ */
+bool ion_buffer_lowmem(struct ion_buffer *buffer);
 
 /**
  * ion_buffer_fault_user_mappings - fault in user mappings of this buffer

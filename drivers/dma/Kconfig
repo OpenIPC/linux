@@ -319,7 +319,7 @@ config MOXART_DMA
 	select DMA_VIRTUAL_CHANNELS
 	help
 	  Enable support for the MOXA ART SoC DMA controller.
- 
+
 	  Say Y here if you enabled MMP ADMA, otherwise say N.
 
 config MPC512X_DMA
@@ -563,6 +563,22 @@ config ZX_DMA
 	select DMA_VIRTUAL_CHANNELS
 	help
 	  Support the DMA engine for ZTE ZX296702 platform devices.
+
+
+config FTDMAC030
+	tristate "FTDMAC030 DMA support"
+	depends on NVT_IVOT_PLAT_NA51068 || NVT_IVOT_PLAT_NA51068_CA53
+	select DMA_ENGINE
+	help
+	  Enable support for the FTDMAC030 DMA engine.
+
+
+config FTDMAC020
+	tristate "FTDMAC020 DMA support"
+	depends on NVT_IVOT_PLAT_NA51068 || NVT_IVOT_PLAT_NA51068_CA53
+	select DMA_ENGINE
+	help
+	  Enable support for the FTDMAC020 DMA engine.
 
 
 # driver files

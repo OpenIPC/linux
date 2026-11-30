@@ -24,6 +24,10 @@
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/kthread.h>
+#if defined(CONFIG_DEVTMPFS_NVT_MOUNT_BY_NAME) && defined(CONFIG_MTD)
+#include <linux/mtd/mtd.h>
+#include "../mtd/ubi/ubi.h"
+#endif
 #include "base.h"
 
 static struct task_struct *thread;
@@ -34,6 +38,9 @@ static int mount_dev = 1;
 static int mount_dev;
 #endif
 
+#if defined(CONFIG_DEVTMPFS_NVT_MOUNT_BY_NAME)
+#define NVT_DEVTMPFS_MNAME_DIR		"nvt-part-name"
+#endif
 static DEFINE_SPINLOCK(req_lock);
 
 static struct req {
@@ -373,6 +380,60 @@ static int handle(const char *name, umode_t mode, kuid_t uid, kgid_t gid,
 		return handle_remove(name, dev);
 }
 
+#if defined(CONFIG_DEVTMPFS_NVT_MOUNT_BY_NAME)
+static char old_path[128];
+static char new_path[128];
+static void nvt_mount_by_name(struct req *req)
+{
+
+	if (strstr(req->name, "mmcblk0p")) {
+		struct hd_struct *part = dev_to_part(req->dev);
+
+		if (part->info && part->info->volname[0]) {
+			memset(old_path, 0, sizeof(old_path));
+			memset(new_path, 0, sizeof(new_path));
+			sprintf(old_path, "../%s", req->name);
+			sprintf(new_path, "%s/%s", NVT_DEVTMPFS_MNAME_DIR,
+					part->info->volname);
+			sys_symlink(old_path, new_path);
+		}
+	}
+
+#if defined(CONFIG_MTD)
+	if (strstr(req->name, "mtd")) {
+		struct mtd_info *mtd = dev_get_drvdata(req->dev);
+
+		if (mtd != NULL) {
+			memset(old_path, 0, sizeof(old_path));
+			memset(new_path, 0, sizeof(new_path));
+			sprintf(old_path, "../%s", req->name);
+			sprintf(new_path, "%s/mtd_%s",
+				NVT_DEVTMPFS_MNAME_DIR, mtd->name);
+			sys_symlink(old_path, new_path);
+		}
+	}
+#endif
+#if 0
+#if defined(CONFIG_MTD_UBI)
+	if (strstr(req->name, "ubi") && !strstr(req->name, "ubiblock")) {
+		struct ubi_volume *vol =
+			container_of(req->dev, struct ubi_volume, dev);
+
+		if (vol && vol->name[0]) {
+			memset(old_path, 0, sizeof(old_path));
+			memset(new_path, 0, sizeof(new_path));
+			sprintf(old_path, "../%s", req->name);
+			sprintf(new_path, "%s/%s",
+				NVT_DEVTMPFS_MNAME_DIR, vol->name);
+			sys_symlink(old_path, new_path);
+		}
+
+	}
+#endif
+#endif
+}
+#endif
+
 static int devtmpfsd(void *p)
 {
 	char options[] = "mode=0755";
@@ -385,6 +446,9 @@ static int devtmpfsd(void *p)
 		goto out;
 	sys_chdir("/.."); /* will traverse into overmounted root */
 	sys_chroot(".");
+#if defined(CONFIG_DEVTMPFS_NVT_MOUNT_BY_NAME)
+	sys_mkdir(NVT_DEVTMPFS_MNAME_DIR, 0770);
+#endif
 	complete(&setup_done);
 	while (1) {
 		spin_lock(&req_lock);
@@ -395,7 +459,10 @@ static int devtmpfsd(void *p)
 			while (req) {
 				struct req *next = req->next;
 				req->err = handle(req->name, req->mode,
-						  req->uid, req->gid, req->dev);
+						req->uid, req->gid, req->dev);
+#if defined(CONFIG_DEVTMPFS_NVT_MOUNT_BY_NAME)
+				nvt_mount_by_name(req);
+#endif
 				complete(&req->done);
 				req = next;
 			}

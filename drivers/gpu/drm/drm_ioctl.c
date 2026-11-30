@@ -490,11 +490,14 @@ int drm_ioctl_permit(u32 flags, struct drm_file *file_priv)
 		return -EACCES;
 
 	/* MASTER is only for master or control clients */
+	/* Allow Multiple Master : refer kernel 3.10 drm_ioctl function*/
+	#ifndef CONFIG_NVT_DRM
 	if (unlikely((flags & DRM_MASTER) && 
 		     !drm_is_current_master(file_priv) &&
 		     !drm_is_control_client(file_priv)))
 		return -EACCES;
-
+    #endif
+    
 	/* Control clients must be explicitly allowed */
 	if (unlikely(!(flags & DRM_CONTROL_ALLOW) &&
 		     drm_is_control_client(file_priv)))

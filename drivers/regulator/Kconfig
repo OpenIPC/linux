@@ -94,6 +94,12 @@ config REGULATOR_AD5398
 	  This driver supports AD5398 and AD5821 current regulator chips.
 	  If building into module, its name is ad5398.ko.
 
+config REGULATOR_AOZ2233CQI
+	tristate "Alpha & Omega AOZ2233CQI PMIC"
+	depends on I2C
+	help
+	  This driver supports AOZ2233CQI voltage PMIC chips.
+
 config REGULATOR_ANATOP
 	tristate "Freescale i.MX on-chip ANATOP LDO regulators"
 	depends on MFD_SYSCON
@@ -524,6 +530,13 @@ config REGULATOR_MT6397
 	  This driver supports the control of different power rails of device
 	  through regulator interface.
 
+config REGULATOR_NVT
+	tristate "Novatek regulator"
+	depends on ARCH_NVT_V7 || ARCH_NVT_V8
+	depends on GPIOLIB
+	help
+	  This driver supports regulator for Novatek's ICs.
+
 config REGULATOR_PALMAS
 	tristate "TI Palmas PMIC Regulators"
 	depends on MFD_PALMAS
@@ -719,6 +732,18 @@ config REGULATOR_STW481X_VMMC
 	help
 	  This driver supports the internal VMMC regulator in the STw481x
 	  PMIC chips.
+
+config REGULATOR_TPS53915
+	tristate "TI TPS53915 Power Regulator with I2C"
+	depends on I2C
+	help
+	  This driver supports TPS53915 voltage regulator chip.
+
+config REGULATOR_TPS53915_POWER
+	tristate "Novatek Power IC Control support"
+	depends on REGULATOR_TPS53915 && !POWER_IC_CONTROL
+	help
+	  Power IC control of Novatek.
 
 config REGULATOR_TPS51632
 	tristate "TI TPS51632 Power Regulator"

@@ -1,0 +1,161 @@
+#ifndef _NVT_IPC_CMD_H_
+#define _NVT_IPC_CMD_H_
+
+// MIPS to STBC command
+#define KER_STBC_IPC_CMD_SET_CURRENT_TIME                (0x01)
+#define KER_STBC_IPC_CMD_GET_CURRENT_TIME                (0x02)
+#define KER_STBC_IPC_CMD_SET_WAKE_UP_TIME                (0x05)
+#define KER_STBC_IPC_CMD_GET_WAKE_UP_TIME                (0x06)
+#define KER_STBC_IPC_CMD_SET_POWER_OFF_TIME              (0x07)
+#define KER_STBC_IPC_CMD_GET_POWER_OFF_TIME              (0x08)
+#define KER_STBC_IPC_CMD_SET_CURRENT_DAY                 (0x09)
+#define KER_STBC_IPC_CMD_GET_CURRENT_DAY                 (0x0A)
+#define KER_STBC_IPC_CMD_SET_POWER_OFF_REMINDER_TIME     (0x0B)
+#define KER_STBC_IPC_CMD_GET_POWER_OFF_REMINDER_TIME     (0x0C)
+/* use flash read/write api
+#define KER_STBC_IPC_CMD_SET_POWER_ON_MODE               (0x0D)
+#define KER_STBC_IPC_CMD_GET_POWER_ON_MODE               (0x0E)
+#define KER_STBC_IPC_CMD_SET_FACTORY_FLAG                (0x0F)
+#define KER_STBC_IPC_CMD_GET_FACTORY_FLAG                (0x10)
+*/
+#define KER_STBC_IPC_CMD_SET_WAKE_UP_DAY              	 (0x11)
+#define KER_STBC_IPC_CMD_GET_WAKE_UP_DAY              	 (0x12)
+#define KER_STBC_IPC_CMD_GET_POWER_ON_EVENT              (0x21)
+#define KER_STBC_IPC_CMD_GET_STBC_SWVERSION              (0x22)
+#define KER_STBC_IPC_CMD_POWER_OFF                       (0x31)
+#define KER_STBC_IPC_CMD_POWER_SAVING                    (0x32)
+#define KER_STBC_IPC_CMD_RESET                       	 (0x33)  
+#define KER_STBC_IPC_CMD_RESET_STAMP                     (0x34)   
+#define KER_STBC_IPC_CMD_READ_REGISTER                   (0x41)
+#define KER_STBC_IPC_CMD_WRITE_REGISTER                  (0x42)
+#define KER_STBC_IPC_CMD_GET_DRM_KEY                     (0x51)
+#define KER_STBC_IPC_CMD_READ_FLASH                      (0x61)
+#define KER_STBC_IPC_CMD_WRITE_FLASH                     (0x62)
+#define KER_STBC_IPC_CMD_SEND_IR_KEY                     (0x71)
+#define KER_STBC_IPC_CMD_SET_DEBUG_FEATURE               (0x81)
+#define KER_STBC_IPC_CMD_GET_DEBUG_FEATURE               (0x82)
+
+#define KER_STBC_IPC_CMD_GET_GPIO						 (0x3F)
+#define KER_STBC_IPC_CMD_SET_GPIO						 (0x40)
+#define KER_STBC_IPC_CMD_GET_ADC_CHANNEL_VALUE           (0x90)
+
+
+#define KER_STBC_IPC_CMD_SWITCH_SPI_AUTHORITY            (0x91)
+#define KER_STBC_IPC_CMD_CHECK_SPI_AUTHORITY             (0x92)
+#define KER_STBC_IPC_CMD_SWITCH_AGPIO_AUTHORITY            (0x93)
+#define KER_STBC_IPC_CMD_CONTROL_LED_STATE               (0xA1)
+
+#define KER_STBC_IPC_CMD_GET_EFUSE_DATA			(0xa4)	
+#define KER_STBC_IPC_CMD_GET_EFUSE_BASE_ADDR		(0xa5)	
+
+#define IPC_CMD_SYS_LOCK_KEYPAD   (0xA2)       
+#define IPC_CMD_SYS_UNLOCK_KEYPAD (0xA3)
+#define IPC_CMD_SYS_CEC_AUTO_ON   (0xA6)       
+#define IPC_CMD_SYS_CEC_AUTO_OFF (0xA7)
+#define KER_STBC_IPC_CMD_CONTROL_LED_WAY   (0xA9)  
+#define KER_STBC_IPC_CMD_GET_LED_WAY   (0xB9)  
+#define KER_STBC_IPC_CMD_CONTROL_IR_KEYPAD (0xC7) 
+
+#define KER_STBC_IPC_CMD_GET_WATCHDOG_TIMEOUT	         (0xAB)		
+#define KER_STBC_IPC_CMD_GET_WATCHDOG_STATUS		     (0xAC)		
+#define KER_STBC_IPC_CMD_SAVE_WATCHDOG_SETTING		(0xAD)		
+#define KER_STBC_IPC_CMD_ENABLE_WATCHDOG_TIMER		(0xAE)		
+#define KER_STBC_IPC_CMD_RESET_WATCHDOG				(0xAF)		
+
+#define KER_STBC_IPC_CMD_POWER_OFF_BY_KEYPAD		(0xB0)		
+
+#define KER_STBC_IPC_CMD_SPI_ERALY_WARNING_TEST			(0xc1)
+#define KER_STBC_IPC_CMD_GET_SPI_WARNING_TEST_STATUS		(0xc2)
+#define KER_STBC_IPC_CMD_REPLY_SPI_WARNING_TEST_STATUS	(0xc2)
+#define KER_STBC_IPC_CMD_SET_STB_CHECK				(0xCC)		
+
+
+// STBC reply to MIPS command
+#define KER_STBC_IPC_CMD_REPLY_CURRENT_TIME              (0x01)
+#define KER_STBC_IPC_CMD_REPLY_WAKE_UP_TIME              (0x03)
+#define KER_STBC_IPC_CMD_REPLY_POWER_OFF_TIME            (0x04)
+#define KER_STBC_IPC_CMD_REPLY_CURRENT_DAY               (0x05)
+#define KER_STBC_IPC_CMD_REPLY_POWER_OFF_REMINDER_TIME   (0x06)
+/* use flash read/write api
+#define KER_STBC_IPC_CMD_REPLY_POWER_ON_MODE             (0x07)
+#define KER_STBC_IPC_CMD_REPLY_FACTORY_FLAG 	         (0x08)
+*/
+#define KER_STBC_IPC_CMD_REPLY_WAKE_UP_DATE              (0x09)
+#define KER_STBC_IPC_CMD_ONE_SECOND_PASS                 (0x21)
+#define KER_STBC_IPC_CMD_REPLY_STBC_SWVERSION            (0x22)
+#define KER_STBC_IPC_CMD_REPLY_POWER_ON_EVENT            (0x31)
+#define KER_STBC_IPC_CMD_REPLY_REGISTER                  (0x41)
+#define KER_STBC_IPC_CMD_REPLY_FLASH                     (0x51)
+#define KER_STBC_IPC_CMD_REPLY_DRM_KEY                   (0x61)
+#define KER_STBC_IPC_CMD_REPLY_DEBUG_FEATURE             (0x71)
+#define KER_STBC_IPC_CMD_REPLY_SPI_AUTHORITY             (0x81)
+
+#define KER_STBC_IPC_CMD_SET_CEC_AUTO_POWER_ON           (0x81)
+
+
+
+#define KER_STBC_IPC_CMD_REPLY_EFUSE_DATA				 (0xA4)	
+#define KER_STBC_IPC_CMD_REPLY_EFUSE_BASE_ADDR			 (0xA5)	
+#define KER_STBC_IPC_CMD_REPLY_WATCHDOG_TIMEOUT	         (0xAB)	
+#define KER_STBC_IPC_CMD_ACK_CMD                         (0xF1)
+#define KER_STBC_IPC_CMD_NACK_CMD                        (0xF2)
+
+//STBC Upgrade
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_START            (0xD1)
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_VGA_EDID_ADDR	  (0xD2)
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_HDMI1_EDID_ADDR	(0xD3)
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_CODE_ADDR		(0xD4)
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_END			(0xD5)
+#define KER_STBC_IPC_CMD_STBC_REPLY_SPI_VGA_EDID_ADDR	(0xD6)
+#define KER_STBC_IPC_CMD_STBC_REPLY_SPI_HDMI_EDID_ADDR	(0xD7)
+#define KER_STBC_IPC_CMD_STBC_REPLY_SPI_CODE_ADDR		(0xD8)
+#define KER_STBC_IPC_CMD_STBC_READ_SPI_VGA_EDID_ADDR		(0xD9)
+#define KER_STBC_IPC_CMD_STBC_READ_SPI_HDMI1_EDID_ADDR	  (0xD0)
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_HDMI2_EDID_ADDR	(0xDA)
+#define KER_STBC_IPC_CMD_STBC_READ_SPI_HDMI2_EDID_ADDR		(0xDB)
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_HDMI3_EDID_ADDR	(0xDC)
+#define KER_STBC_IPC_CMD_STBC_READ_SPI_HDMI3_EDID_ADDR		(0xDD)
+#define KER_STBC_IPC_CMD_STBC_GET_MDC_DATA					(0xDE)
+#define KER_STBC_IPC_CMD_STBC_SET_MDC_DATA					(0xDF)
+#define KER_STBC_IPC_CMD_STBC_MHL_FREQ_CHANGE				(0xE0)
+
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_HDMI4_EDID_ADDR		(0xE1)
+#define KER_STBC_IPC_CMD_STBC_READ_SPI_HDMI4_EDID_ADDR			(0xE2)
+
+#define KER_STBC_IPC_CMD_STBC_UPDATE_SPI_HDMI5_EDID_ADDR		(0xE3)
+#define KER_STBC_IPC_CMD_STBC_READ_SPI_HDMI5_EDID_ADDR			(0xE4)
+
+#define KER_STBC_IPC_CMD_SPI_UPDATEEX_START			(0xAA)
+#define KER_STBC_IPC_CMD_SPI_UPDATEEX_END			(0xAB)
+
+//STBC Get version for turnkey
+#define KER_STBC_IPC_CMD_TK_GET_STBC_SWVERSION		(0xB5)
+#define KER_STBC_IPC_CMD_TK_REPLY_STBC_SWVERSION		(0xB6)
+
+/* Used for get STBC svn info */
+#define KER_STBC_IPC_CMD_SYS_GET_STBC_SVN					(0xB9)
+#define KER_STBC_IPC_CMD_SYS_REPLY_GET_STBC_SVN				(0xB9)
+
+
+
+#define KER_STBC_IPC_CMD_GET_EWBS_SUPPORT            (0x28)
+#define KER_STBC_IPC_CMD_SET_EWBS_SUPPORT            (0x29)
+
+
+#define KER_STBC_IPC_CMD_RELOAD_EDID						(0x95)
+#define KER_STBC_IPC_CMD_RESET_EDID						    (0x96)
+
+#define KER_STBC_IPC_CMD_SWITCH_WOL                         (0x97)
+#define KER_STBC_IPC_CMD_SWITCH_WOW	                        (0x98)
+#define KER_STBC_IPC_CMD_SWITCH_VGA_WAKEUP					(0x99)
+#define KER_STBC_IPC_CMD_SWITCH_CEC_WAKEUP					(0x9A)
+#define KER_STBC_IPC_CMD_SWITCH_ACTIVE_REMOTE_CONTROLLER	(0x9B)
+#define KER_STBC_IPC_CMD_SWITCH_SCART_WAKEUP            	(0x9C)
+
+#define KER_STBC_IPC_CMD_GET_SCART_STATE					(0x9D)
+
+#define KER_STBC_IPC_CMD_SYS_RESET_STBC						(0xC4)
+#define KER_STBC_IPC_CMD_SYS_STBC_IDLE_IN_SRAM         (0xE9)
+#define KER_STBC_IPC_CMD_SYS_STBC_EXIT_IDLE            (0xEA)
+
+#endif

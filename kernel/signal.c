@@ -2312,6 +2312,10 @@ relock:
 			 * first and our do_group_exit call below will use
 			 * that value and ignore the one we pass it.
 			 */
+#ifdef CONFIG_KDEBUGD_SHOW_FAULT_TRACE_INFO
+			pr_alert("[COREDUMP] SIGNR:%d\n\n",
+				signr);
+#endif
 			do_coredump(&ksig->info);
 		}
 

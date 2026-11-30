@@ -985,3 +985,94 @@ void devm_free_pages(struct device *dev, unsigned long addr)
 			       &devres));
 }
 EXPORT_SYMBOL_GPL(devm_free_pages);
+
+#if defined(CONFIG_DEBUG_DEVRES) && defined(CONFIG_NVT_DEVICE)
+size_t devres_get_kmalloc_size(struct device *dev, struct seq_file *file)
+{
+	struct devres_node *node;
+	struct devres_node *tmp;
+	unsigned long flags;
+	size_t total_size = 0;
+
+	if (file)
+		seq_printf(file, "kmalloc allocations: ");
+
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	list_for_each_entry_safe_reverse(node, tmp, &dev->devres_head, entry) {
+		if (node->release != devm_kmalloc_release)
+			continue;
+		total_size += node->size;
+		if (file)
+			seq_printf(file, "%zu ", node->size);
+	}
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
+
+	if (file)
+		seq_printf(file, "\nTotal kmalloc size: %zu\n", total_size);
+
+	return total_size;
+}
+
+size_t devres_get_free_pages_size(struct device *dev, struct seq_file *file)
+{
+	struct devres_node *node;
+	struct devres_node *tmp;
+	unsigned long flags;
+	size_t total_size = 0;
+
+	if (file)
+		seq_printf(file, "get_free_pages allocations: ");
+
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	list_for_each_entry_safe_reverse(node, tmp, &dev->devres_head, entry) {
+		struct devres *dr = container_of(node, struct devres, node);
+		struct pages_devres *pd = (struct pages_devres*)dr->data;
+		size_t pages_size;
+
+		if (node->release != devm_pages_release)
+			continue;
+		pages_size = PAGE_SIZE * (1 << pd->order);
+		total_size += pages_size;
+		if (file)
+			seq_printf(file, "%zu ", pages_size);
+	}
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
+
+	if (file)
+		seq_printf(file, "\nTotal get_free_pages size: %zu\n", total_size);
+
+	return total_size;
+}
+
+size_t devres_get_dma_coherent_size(struct device *dev, struct seq_file *file)
+{
+	void dmam_coherent_release(struct device *dev, void *res);
+
+	struct devres_node *node;
+	struct devres_node *tmp;
+	unsigned long flags;
+	size_t total_size = 0;
+
+	if (file)
+		seq_printf(file, "DMA allocations: ");
+
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	list_for_each_entry_safe_reverse(node, tmp, &dev->devres_head, entry) {
+		struct devres *dr = container_of(node, struct devres, node);
+		size_t size = 0;
+
+		if (node->release != dmam_coherent_release)
+			continue;
+		size = *((size_t*)dr->data);
+		total_size += size;
+		if (file)
+			seq_printf(file, "%zu ", size);
+	}
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
+
+	if (file)
+		seq_printf(file, "\nTotal DMA size: %zu\n", total_size);
+
+	return total_size;
+}
+#endif

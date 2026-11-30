@@ -23,6 +23,10 @@ struct page_owner {
 	gfp_t gfp_mask;
 	int last_migrate_reason;
 	depot_stack_handle_t handle;
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+	unsigned int pid;
+	char comm[TASK_COMM_LEN];
+#endif
 };
 
 static bool page_owner_disabled = true;
@@ -170,6 +174,9 @@ noinline void __set_page_owner(struct page *page, unsigned int order,
 {
 	struct page_ext *page_ext = lookup_page_ext(page);
 	struct page_owner *page_owner;
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+	struct task_struct *task = current;
+#endif
 
 	if (unlikely(!page_ext))
 		return;
@@ -178,6 +185,10 @@ noinline void __set_page_owner(struct page *page, unsigned int order,
 	page_owner->handle = save_stack(gfp_mask);
 	page_owner->order = order;
 	page_owner->gfp_mask = gfp_mask;
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+	page_owner->pid = task->pid;
+	strncpy(page_owner->comm, task->comm, TASK_COMM_LEN);
+#endif
 	page_owner->last_migrate_reason = -1;
 
 	__set_bit(PAGE_EXT_OWNER, &page_ext->flags);
@@ -424,8 +435,15 @@ void __dump_page_owner(struct page *page)
 	}
 
 	depot_fetch_stack(handle, &trace);
+
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+	pr_alert("page allocated via order %u, pid %u, comm %s, migratetype %s, gfp_mask %#x(%pGg)\n",
+		 page_owner->order, page_owner->pid, page_owner->comm, migratetype_names[mt], gfp_mask, &gfp_mask);
+#else
 	pr_alert("page allocated via order %u, migratetype %s, gfp_mask %#x(%pGg)\n",
 		 page_owner->order, migratetype_names[mt], gfp_mask, &gfp_mask);
+#endif
+
 	print_stack_trace(&trace, 0);
 
 	if (page_owner->last_migrate_reason != -1)

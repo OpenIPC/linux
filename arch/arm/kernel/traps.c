@@ -63,6 +63,87 @@ __setup("user_debug=", user_debug_setup);
 
 static void dump_mem(const char *, const char *, unsigned long, unsigned long);
 
+#ifdef CONFIG_KDEBUGD_SHOW_FAULT_TRACE_INFO
+void __show_user_stack(struct task_struct *task, unsigned long sp)
+{
+	struct vm_area_struct *vma;
+	unsigned long sp_end;
+
+	vma = find_vma(task->mm, task->user_ssp);
+	if (!vma) {
+		pr_cont("pid(%d) : printing user stack failed.\n",
+			(int)task->pid);
+		return;
+	}
+
+	if (sp < vma->vm_start) {
+		pr_cont("pid(%d) : seems stack overflow.\n"
+			"  sp(0x%08lx), stack vma (0x%08lx ~ 0x%08lx)\n",
+			(int)task->pid, sp, vma->vm_start, vma->vm_end);
+		return;
+	}
+
+	pr_cont("pid(%d) stack vma (0x%08lx ~ 0x%08lx)\n",
+			 (int)task->pid, vma->vm_start, vma->vm_end);
+
+	sp_end = sp + CONFIG_DUMP_STACK_SIZE;
+	/* Reduce Printing User stack to CONFIG_DUMP_STACK_SIZE */
+	if (task->user_ssp > sp_end)
+		dump_mem(KERN_CONT, "User Stack: ", sp, sp_end);
+	else
+		dump_mem(KERN_CONT, "User Stack: ", sp, task->user_ssp);
+}
+
+#ifdef CONFIG_SHOW_THREAD_GROUP_STACK
+void __show_user_stack_tg(struct task_struct *task)
+{
+	struct task_struct *g, *p;
+	struct pt_regs *regs;
+
+	pr_cont("--------------------------------------------------------\n");
+	pr_cont("* dump all user stack of pid(%d) thread group\n",
+					(int)task->pid);
+	pr_cont("--------------------------------------------------------\n");
+
+	read_lock(&tasklist_lock);
+	do_each_thread(g, p) {
+		if (task->mm != p->mm)
+			continue;
+		if (task->pid == p->pid)
+			continue;
+		regs = task_pt_regs(p);
+		__show_user_stack(p, regs->ARM_sp);
+		pr_cont("\n");
+	} while_each_thread(g, p);
+	read_unlock(&tasklist_lock);
+	pr_cont("--------------------------------------------------------\n\n");
+}
+#else
+#define __show_user_stack_tg(t)
+#endif /* CONFIG_SHOW_THREAD_GROUP_STACK */
+
+/*
+ *  Assumes that user program uses frame pointer
+ *  TODO : consider context safety
+ */
+void show_user_stack(struct task_struct *task, struct pt_regs *regs)
+{
+	struct vm_area_struct *vma;
+
+	vma = find_vma(task->mm, task->user_ssp);
+	if (vma) {
+		pr_cont("task stack info : pid(%d) stack area (0x%08lx ~ 0x%08lx)\n",
+				(int)task->pid, vma->vm_start, vma->vm_end);
+	}
+
+	pr_cont("-----------------------------------------------------------\n");
+	pr_cont("* dump user stack\n");
+	pr_cont("-----------------------------------------------------------\n");
+	__show_user_stack(task, regs->ARM_sp);
+	pr_cont("-----------------------------------------------------------\n\n");
+	__show_user_stack_tg(task);
+}
+#endif /* CONFIG_KDEBUGD_SHOW_FAULT_TRACE_INFO */
 void dump_backtrace_entry(unsigned long where, unsigned long from, unsigned long frame)
 {
 #ifdef CONFIG_KALLSYMS
@@ -247,6 +328,8 @@ void show_stack(struct task_struct *tsk, unsigned long *sp)
 	barrier();
 }
 
+EXPORT_SYMBOL(show_stack);
+
 #ifdef CONFIG_PREEMPT
 #define S_PREEMPT " PREEMPT"
 #else
@@ -368,6 +451,12 @@ void arm_notify_die(const char *str, struct pt_regs *regs,
 	if (user_mode(regs)) {
 		current->thread.error_code = err;
 		current->thread.trap_no = trap;
+#if 1 /* Temporarily remove */
+#else
+#ifdef CONFIG_KDEBUGD_SHOW_FAULT_TRACE_INFO
+		dump_info(current, regs, 0);
+#endif
+#endif
 
 		force_sig_info(info->si_signo, info, current);
 	} else {

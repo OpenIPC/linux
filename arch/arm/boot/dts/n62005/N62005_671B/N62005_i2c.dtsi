@@ -1,0 +1,31 @@
+/*
+ * nt16m_i2c_tbl.dtsi - Device Tree Include file for NT72658 family SoC
+ *             
+ */
+/ {
+		i2c_master_tbl {
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			bus_0 { compatible = "nvt,nt726xx_i2c.0"; busid = <0>; enable = <1>; reg = <0xfd000000 0x100>; interrupts = <99>; clock-freq = <400>;
+                     SAT_TUNER{compatible = "nvt,nt726xx_i2c.0" ;bus=<0>;slaveaddress=<0xc6>;clock-freq=<400>;};
+					 TUNER{compatible = "nvt,nt726xx_i2c.0" ;bus=<0>;slaveaddress=<0xc0>;clock-freq=<400>;};			
+					};
+					
+			bus_1 { compatible = "nvt,nt726xx_i2c.1"; busid = <1>; enable = <1>; reg = <0xfd000100 0x100>; interrupts = <99>; clock-freq = <400>;
+			         FRC{compatible = "nvt,nt726xx_i2c.1" ;bus=<1>;slaveaddress=<0xE8>;clock-freq=<400>;}; 
+			      };		
+			bus_2 { compatible = "nvt,nt726xx_i2c.2"; busid = <2>; enable = <0>; reg = <0xfd000200 0x100>; interrupts = <99>; clock-freq = <400>;
+				  };
+		
+			bus_3 { compatible = "nvt,nt726xx_i2c.3"; busid = <3>; enable = <1>; reg = <0xfd000300 0x100>; interrupts = <99>; clock-freq = <400>;
+			        LNB{compatible = "nvt,nt726xx_i2c.3" ;bus=<3>;slaveaddress=<0x20>;clock-freq=<400>;}; 
+			      };
+			bus_4 { compatible = "nvt,nt726xx_i2c.4"; busid = <4>; enable = <1>; reg = <0xfd000400 0x100>; interrupts = <99>; clock-freq = <400>;
+			        AMP{compatible = "nvt,nt726xx_i2c.4" ;bus=<4>;slaveaddress=<0x54>;clock-freq=<100>;};  
+			      };			
+			bus_5 { compatible = "nvt,nt726xx_i2c.5"; busid = <5>; enable = <0>; reg = <0xfd000500 0x100>; interrupts = <99>; clock-freq = <400>;
+			      };
+		}; 
+
+};

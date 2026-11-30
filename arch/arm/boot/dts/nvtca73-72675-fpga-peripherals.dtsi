@@ -1,0 +1,537 @@
+/ {
+	AUD_TOP_DO {
+		interrupts = <0 0 4>;
+	};
+
+	NT_CPE {
+		interrupts = <0 1 1>;
+	};
+
+	AUD_TOP_DI {
+		interrupts = <0 2 4>;
+	};
+
+	demux_intr0 {
+		interrupts = <0 3 4>;
+	};
+
+	TVENC {
+		interrupts = <0 4 1>;
+	};
+
+	IMVQ0 {
+		interrupts = <0 5 4>;
+	};
+
+	leon_int {
+		interrupts = <0 6 4>;
+	};
+
+	demux_intr1 {
+		interrupts = <0 7 4>;
+	};
+
+	NTMHL_CBUS {
+		interrupts = <0 8 4>;
+	};
+
+	Ip0Vsync {
+		interrupts = <0 9 4>;
+	};
+
+	TconLed {
+		interrupts = <0 10 4>;
+	};
+
+	AUD_HDMI_0 {
+		interrupts = <0 11 4>;
+	};
+
+	AUD_HDMI_1 {
+		interrupts = <0 12 4>;
+	};
+
+	NT.MPEG2IP.MAIN {
+		interrupts = <0 13 1>;
+	};
+
+	NT.MPEG2IP.SUB {
+		interrupts = <0 14 1>;
+	};
+
+	ntkgpu {
+		interrupts = <0 15 4>;
+	};
+
+	stbc_rtc_int {
+		interrupts = <0 16 4>;
+	};
+
+	atv_intr_bus1 {
+		interrupts = <0 17 4>;
+	};
+
+	atv_intr_bus3 {
+		interrupts = <0 18 4>;
+	};
+
+	encry_hdcp_int {
+		interrupts = <0 19 1>;
+	};
+
+	CRYPTO_IRQ {
+		interrupts = <0 20 1>;
+	};
+
+	SubDpVsync {
+		interrupts = <0 21 4>;
+	};
+
+	LbmNLine {
+		interrupts = <0 22 4>;
+	};
+
+	DpVsync {
+		interrupts = <0 23 4>;
+	};
+
+	PostDpVsync {
+		interrupts = <0 24 4>;
+	};
+
+	led_hvsync_int {
+		interrupts = <0 25 4>;
+	};
+
+	AUD_KRU_0 {
+		interrupts = <0 26 4>;
+	};
+
+	AUD_KRU_1 {
+		interrupts = <0 27 4>;
+	};
+
+	Ip1Vsync {
+		interrupts = <0 28 4>;
+	};
+
+	uart_int1 {
+		interrupts = <0 29 4>;
+	};
+
+	ir_interrupt {
+		interrupts = <0 30 1>;
+	};
+
+	demod_int {
+		interrupts = <0 31 4>;
+	};
+
+	mali_gp_int {
+		interrupts = <0 32 4>;
+	};
+
+	mali_gp_mmu_int {
+		interrupts = <0 33 4>;
+	};
+
+	mali_pp0_int {
+		interrupts = <0 34 4>;
+	};
+
+	mali_pp0_mmu_int {
+		interrupts = <0 35 4>;
+	};
+
+	mali_pp1_int {
+		interrupts = <0 36 4>;
+	};
+
+	mali_pp1_mmu_int {
+		interrupts = <0 37 4>;
+	};
+
+	mali_pp2_int {
+		interrupts = <0 38 4>;
+	};
+
+	mali_pp2_mmu_int {
+		interrupts = <0 39 4>;
+	};
+
+	mali_pp3_int {
+		interrupts = <0 40 4>;
+	};
+
+	mali_pp3_mmu_int {
+		interrupts = <0 41 4>;
+	};
+
+	timer_int0 {
+		interrupts = <0 43 1>;
+	};
+
+	timer_int1 {
+		interrupts = <0 44 1>;
+	};
+
+	ntk_serial {
+		interrupts = <0 45 4>;
+	};
+
+	timer_int2 {
+		interrupts = <0 46 1>;
+	};
+
+	timer_int3 {
+		interrupts = <0 47 1>;
+	};
+
+	PQHLine {
+		interrupts = <0 48 1>;
+	};
+
+	post_dp_osd_isr {
+		interrupts = <0 49 1>;
+	};
+
+	NTIPC {
+		interrupts = <0 50 4>;
+	};
+
+	gpio_int0 {
+		interrupts = <0 52 4>;
+	};
+
+	usb30_int0_n {
+		interrupts = <0 53 4>;
+	};
+
+	usb_int1_n {
+		interrupts = <0 54 4>;
+	};
+
+	usb_int2_n {
+		interrupts = <0 55 4>;
+	};
+
+	usb_int3_n {
+		interrupts = <0 56 4>;
+	};
+
+	ATF_intr {
+		interrupts = <0 57 4>;
+	};
+
+	NTHDMI_A {
+		interrupts = <0 58 4>;
+	};
+
+	NTHDMI_B {
+		interrupts = <0 59 4>;
+	};
+
+	NTHDMI_C {
+		interrupts = <0 60 4>;
+	};
+
+	NTHDMI_D {
+		interrupts = <0 61 4>;
+	};
+
+	ntkhdma {
+		interrupts = <0 62 4>;
+	};
+
+	uart_int3 {
+		interrupts = <0 64 4>;
+	};
+
+	ac_data_irq {
+		interrupts = <0 65 4>;
+	};
+
+	dma_int {
+		interrupts = <0 66 4>;
+	};
+
+	serialif_int {
+		interrupts = <0 67 4>;
+	};
+
+	framewx_intr {
+		interrupts = <0 68 4>;
+	};
+
+	spi_irq {
+		interrupts = <0 69 4>;
+	};
+
+	CI_IRQ {
+		interrupts = <0 70 4>;
+	};
+
+	IMVQ1 {
+		interrupts = <0 71 4>;
+	};
+
+	NTBLAST {
+		interrupts = <0 72 4>;
+	};
+
+	NTCEC {
+		interrupts = <0 73 4>;
+	};
+
+	stbc_gpio_int {
+		interrupts = <0 74 4>;
+	};
+
+	stbc_adc_int {
+		interrupts = <0 75 4>;
+	};
+
+	usb_int0_n {
+		interrupts = <0 76 4>;
+	};
+
+	i2c_slave_intr {
+		interrupts = <0 77 4>;
+	};
+
+	ntkxdma {
+		interrupts = <0 78 4>;
+	};
+
+	ttx_intr {
+		interrupts = <0 79 4>;
+	};
+
+	ntkaxis {
+		interrupts = <0 80 4>;
+	};
+
+	axi_slv_intr_1 {
+		interrupts = <0 81 4>;
+	};
+
+	frc_int_mute {
+		interrupts = <0 82 4>;
+	};
+
+	frc_int_memc {
+		interrupts = <0 83 4>;
+	};
+
+	l2_err_intr {
+		interrupts = <0 96 4>;
+	};
+
+	secure_timer_int {
+		interrupts = <0 98 4>;
+	};
+
+	rtc_timer_int {
+		interrupts = <0 99 4>;
+	};
+
+	tzasc_mau_0 {
+		interrupts = <0 100 4>;
+	};
+
+	tzasc_mau_1 {
+		interrupts = <0 101 4>;
+	};
+
+	tzasc_acp_int {
+		interrupts = <0 102 4>;
+	};
+
+	ts_muxer_int {
+		interrupts = <0 103 4>;
+	};
+
+	NT.FRE {
+		interrupts = <0 104 1>;
+	};
+
+	rwadma_int {
+		interrupts = <0 109 4>;
+	};
+
+	osd_top_reg_update {
+		interrupts = <0 110 1>;
+	};
+
+	Plane1-OsdVsync {
+		interrupts = <0 111 1>;
+	};
+
+	Plane2-OsdVsync {
+		interrupts = <0 112 1>;
+	};
+
+	Plane3-OsdVsync {
+		interrupts = <0 113 1>;
+	};
+
+	tcon_intr {
+		interrupts = <0 114 4>;
+	};
+
+	PSBM {
+		interrupts = <0 115 4>;
+	};
+
+	tsif_ci14_irq {
+		interrupts = <0 116 4>;
+	};
+
+	ntkdispage {
+		interrupts = <0 117 4>;
+	};
+
+	imvq-venc-h264 {
+		interrupts = <0 118 4>;
+	};
+
+	sce_int_to_arm {
+		interrupts = <0 119 4>;
+	};
+
+	demod_t2_irq {
+		interrupts = <0 120 4>;
+	};
+
+	imvq-venc-jpeg {
+		interrupts = <0 121 4>;
+	};
+
+	araddr_ultrahigh_irq {
+		interrupts = <0 126 1>;
+	};
+
+	araddr_high_irq {
+		interrupts = <0 127 1>;
+	};
+
+	awaddr_ultrahigh_irq {
+		interrupts = <0 128 1>;
+	};
+
+	awaddr_high_irq {
+		interrupts = <0 129 1>;
+	};
+
+	exterrirq {
+		interrupts = <0 130 4>;
+	};
+
+	alp_parser_int {
+		interrupts = <0 131 4>;
+	};
+
+	timer_64_secure_int {
+		interrupts = <0 132 4>;
+	};
+
+	timer_64_non_secure_int {
+		interrupts = <0 133 4>;
+	};
+
+	nfc_irq_security {
+		interrupts = <0 134 4>;
+	};
+
+	arm_NfcRegP_Irq_SEC {
+		interrupts = <0 135 4>;
+	};
+
+	sec_gma_isr {
+		interrupts = <0 136 4>;
+	};
+
+	axi_slv_intr_2 {
+		interrupts = <0 159 4>;
+	};
+
+	i2c0: i2c@fd000000 {
+		compatible = "nvt,nt726xx_i2c.0";
+		nvt,hwmods = "i2c0";
+		reg = <0xfd000000 0x100>;
+		interrupts = <0x0 0x43 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	i2c1: i2c@fd000100 {
+		compatible = "nvt,nt726xx_i2c.1";
+		nvt,hwmods = "i2c1";
+		reg = <0xfd000100 0x100>;
+		interrupts = <0x0 0x43 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	i2c2: i2c@fd000200 {
+		compatible = "nvt,nt726xx_i2c.2";
+		nvt,hwmods = "i2c2";
+		reg = <0xfd000200 0x100>;
+		interrupts = <0x0 0x43 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	i2c3: i2c@fd000300 {
+		compatible = "nvt,nt726xx_i2c.3";
+		nvt,hwmods = "i2c3";
+		reg = <0xfd000300 0x100>;
+		interrupts = <0x0 0x43 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	i2c4: i2c@fd000400 {
+		compatible = "nvt,nt726xx_i2c.4";
+		nvt,hwmods = "i2c4";
+		reg = <0xfd000400 0x100>;
+		interrupts = <0x0 0x43 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+	i2c5: i2c@fd000500 {
+		compatible = "nvt,nt726xx_i2c.5";
+		nvt,hwmods = "i2c5";
+		reg = <0xfd000500 0x100>;
+		interrupts = <0x0 0x43 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	i2c6: i2c@fc040a00 {
+		compatible = "nvt,nt726xx_i2c.6";
+		nvt,hwmods = "i2c6";
+		reg = <0xfc040a00 0x40>;
+		interrupts = <0x0 0x4d 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	i2c7: i2c@fc040a40 {
+		compatible = "nvt,nt726xx_i2c.7";
+		nvt,hwmods = "i2c7";
+		reg = <0xfc040a40 0x40>;
+		interrupts = <0x0 0x4d 0x4>;
+		clock-frequency = <400>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+

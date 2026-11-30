@@ -1,0 +1,15 @@
+/*
+* dtv_decoder.dtsi
+*/
+/ {
+    va_tbl {
+    va_0 {region = <0x00000000 0x100000>;};
+    va_1 {region = <0x00100000 0x100000>;};
+  };
+  dtv_tbl {
+    /* first write DPB0*/
+    dtv_0 {region = <0x00000000 0x0C200000>;cma = <0>;}; // UHD
+    /* first write DPB1*/
+    dtv_1 {region = <0x00000000 0x03000000>;cma = <1>;}; // FHD
+   };
+};

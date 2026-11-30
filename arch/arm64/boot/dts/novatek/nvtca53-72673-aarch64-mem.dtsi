@@ -1,0 +1,32 @@
+/ {
+	/* 655M@44M */
+	memory@2C00000 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		name = "memory";
+		device_type = "memory";
+		reg = <0x2C00000 0x28F00000>;
+		numa-node-id = <0>;
+	};
+
+	/* 413M@2048M */
+	memory@80000000 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		name = "memory";
+		device_type = "memory";
+		reg = <0x80000000 0x19D00000>;
+		numa-node-id = <1>;
+	};
+
+	distance-map {
+		compatible = "numa-distance-map-v1";
+		distance-matrix = <0 0 10>,
+				  <0 1 20>,
+				  <1 0 20>,
+				  <1 1 10>;
+	};
+};
+

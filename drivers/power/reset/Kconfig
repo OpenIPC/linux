@@ -208,5 +208,13 @@ config SYSCON_REBOOT_MODE
 	  register, then the bootloader can read it to take different
 	  action according to the mode.
 
+config POWER_RESET_NVTSOC
+	bool "Novatek SOC AArch64 power-off and reset driver"
+	depends on ARM64 && ARCH_NVT_V8
+	default ARCH_NVT_V8
+	help
+	  Power off and reset support for the Novatek CA53
+	  AArch64 boards
+
 endif
 

@@ -57,6 +57,10 @@ enum kobject_action {
 	KOBJ_MOVE,
 	KOBJ_ONLINE,
 	KOBJ_OFFLINE,
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_MOUNT_UNMOUNT_UEVENT)
+	KOBJ_MOUNT,		/* hotplug with MSC device */
+	KOBJ_UMOUNT,	/* hotplug with MSC device */
+#endif
 	KOBJ_MAX
 };
 

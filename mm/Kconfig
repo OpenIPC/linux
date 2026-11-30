@@ -533,6 +533,14 @@ config CMA_DEBUGFS
 	help
 	  Turns on the DebugFS interface for CMA.
 
+config CMA_DEBUG_PIN_PAGE
+	bool "CMA debug pin page"
+	depends on CMA && PAGE_OWNER
+	help
+	  Turns on logging pin page information when CMA allocate fail.
+	  This enable to show owners pid/comm of the pages which can not be
+	  migrated at that time. And show the back trace about page allocation.
+
 config CMA_AREAS
 	int "Maximum count of the CMA areas"
 	depends on CMA
@@ -543,6 +551,22 @@ config CMA_AREAS
 	  number of CMA area in the system.
 
 	  If unsure, leave the default value "7".
+
+config GCMA
+	bool "Guaranteed Contiguous Memory Allocator (EXPERIMENTAL)"
+	default n
+	select FRONTSWAP
+	select CLEANCACHE
+	select CMA
+	help
+	  A contiguous memory allocator which guarantees success and
+	  predictable latency for allocation request.
+	  It carves out large amount of memory and let them be allocated
+	  to the contiguous memory request while it can be used as backend
+	  for frontswap.
+
+	  This is marked experimental because it is a new feature that
+	  interacts heavily with memory reclaim.
 
 config MEM_SOFT_DIRTY
 	bool "Track memory changes"

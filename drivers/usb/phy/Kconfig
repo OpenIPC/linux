@@ -6,6 +6,14 @@ menu "USB Physical Layer drivers"
 config USB_PHY
 	def_bool n
 
+config USB_OTG_WAKELOCK
+	bool "Hold a wakelock when USB connected"
+	depends on PM_WAKELOCKS
+	select USB_OTG_UTILS
+	help
+	  Select this to automatically hold a wakelock when USB is
+	  connected, preventing suspend.
+
 #
 # USB Transceiver Drivers
 #
@@ -208,5 +216,36 @@ config USB_ULPI_VIEWPORT
 	help
 	  Provides read/write operations to the ULPI phy register set for
 	  controllers with a viewport register (e.g. Chipidea/ARC controllers).
+
+config DUAL_ROLE_USB_INTF
+	bool "Generic DUAL ROLE sysfs interface"
+	depends on SYSFS && USB_PHY
+	help
+	  A generic sysfs interface to track and change the state of
+	  dual role usb phys. The usb phy drivers can register to
+	  this interface to expose it capabilities to the userspace
+	  and thereby allowing userspace to change the port mode.
+
+
+config NVT_USB2PHY
+	tristate "NVT USB 2.0 PHY controller Driver"
+	depends on PLAT_NOVATEK && USB_NVT_EHCI_HCD
+	select USB_PHY
+	default y
+	help
+	  Enable this to support NVT USB 2.0 (High Speed) PHY controller
+	  driver for NVT SoCs. Enable this to support NVT USB 2.0 (High Speed)
+	  PHY controller driver for NVT SoCs. Enable this to support
+	  NVT USB 2.0 (High Speed) PHY controller driver for NVT SoCs.
+
+
+config NVT_USB3PHY
+	tristate "NVT USB 3.0 PHY controller Driver"
+	depends on PLAT_NOVATEK
+	select USB_PHY
+	default n
+	help
+	  Enable this to support NVT USB 3.0 (High Speed) PHY controller
+	  driver for NVT SoCs.
 
 endmenu

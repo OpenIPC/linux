@@ -11,6 +11,21 @@
  * @sgt: scatter/gather table for imported PRIME buffers
  * @vaddr: kernel virtual address of the backing memory
  */
+#ifdef CONFIG_NVT_DRM
+#define __FIXED_SLOT_PATCH_
+struct drm_gem_cma_object {
+	struct drm_gem_object base;
+	dma_addr_t paddr;
+	struct sg_table *sgt;
+
+	/* For objects with DMA memory allocated by GEM CMA */
+	void *vaddr;
+#ifdef __FIXED_SLOT_PATCH_
+	unsigned int slot_index;
+	unsigned int num_slots;
+#endif
+};
+#else
 struct drm_gem_cma_object {
 	struct drm_gem_object base;
 	dma_addr_t paddr;
@@ -19,6 +34,7 @@ struct drm_gem_cma_object {
 	/* For objects with DMA memory allocated by GEM CMA */
 	void *vaddr;
 };
+#endif
 
 static inline struct drm_gem_cma_object *
 to_drm_gem_cma_obj(struct drm_gem_object *gem_obj)

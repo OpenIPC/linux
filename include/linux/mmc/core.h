@@ -15,6 +15,19 @@ struct request;
 struct mmc_data;
 struct mmc_request;
 
+#if defined(CONFIG_MMC_NVT_CMD_LOG)
+struct mmc_cmd_log_st {
+	u32			opcode;
+	u32			arg;
+	u32			resp[4];
+	unsigned int		flags;		/* expected response type */
+	int			error;		/* command error */
+	int			data_error;		/* data error */
+	unsigned int		blocks;		/* number of blocks */
+	unsigned int		bytes_xfered;
+};
+#endif
+
 struct mmc_command {
 	u32			opcode;
 	u32			arg;
@@ -142,6 +155,10 @@ struct mmc_request {
 
 	/* Allow other commands during this ongoing data transfer or busy wait */
 	bool			cap_cmd_during_tfr;
+	ktime_t			io_start;
+#ifdef CONFIG_BLOCK
+	int			lat_hist_enabled;
+#endif
 };
 
 struct mmc_card;

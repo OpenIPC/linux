@@ -115,6 +115,55 @@ static int tmc_read_unprepare(struct tmc_drvdata *drvdata)
 	return ret;
 }
 
+#ifdef CONFIG_KDEBUGD_CORESIGHT_TMC
+int tmc_is_enabled(struct coresight_device *csdev)
+{
+	struct tmc_drvdata *drvdata = dev_get_drvdata(csdev->dev.parent);
+
+	return readl_relaxed(drvdata->base + TMC_CTL) & 0x1;
+}
+
+int tmc_savebuf(struct coresight_device *csdev, char *bf)
+{
+	struct tmc_drvdata *drvdata;
+	char *bufp;
+	int len;
+	int ret = 0;
+
+	drvdata = dev_get_drvdata(csdev->dev.parent);
+	bufp = drvdata->buf;
+	len = drvdata->size;
+
+	ret = tmc_read_prepare(drvdata);
+	if (ret)
+		return ret;
+
+	if (len > drvdata->size)
+		len = drvdata->size;
+
+	if (drvdata->config_type == TMC_CONFIG_TYPE_ETR) {
+		if (bufp == (char *)(drvdata->vaddr + drvdata->size))
+			bufp = drvdata->vaddr;
+		else if (bufp > (char *)(drvdata->vaddr + drvdata->size))
+			bufp -= drvdata->size;
+		if ((bufp + len) > (char *)(drvdata->vaddr + drvdata->size))
+			len = (char *)(drvdata->vaddr + drvdata->size) - bufp;
+	}
+
+	memcpy(bf, bufp, len);
+	tmc_read_unprepare(drvdata);
+	return 0;
+}
+
+u32 tmc_buflen(struct coresight_device *csdev)
+{
+	struct tmc_drvdata *drvdata;
+	drvdata = dev_get_drvdata(csdev->dev.parent);
+	return drvdata->size;
+}
+
+#endif
+
 static int tmc_open(struct inode *inode, struct file *file)
 {
 	int ret;
@@ -387,6 +436,10 @@ static int tmc_probe(struct amba_device *adev, const struct amba_id *id)
 	ret = misc_register(&drvdata->miscdev);
 	if (ret)
 		coresight_unregister(drvdata->csdev);
+
+#ifdef CONFIG_KDEBUGD_CORESIGHT_DEFAULT_ENABLE
+	drvdata->csdev->activated = true;
+#endif
 out:
 	return ret;
 }

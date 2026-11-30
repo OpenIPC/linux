@@ -37,6 +37,9 @@
 #include <linux/math64.h>
 #include <linux/writeback.h>
 #include "ubifs.h"
+#ifdef CONFIG_MTD_UBI_SECURITY
+#include <linux/reboot.h>       /* For kernel_power_off() */
+#endif
 
 /*
  * Maximum amount of memory we may 'kmalloc()' without worrying that we are
@@ -929,6 +932,7 @@ enum {
 	Opt_chk_data_crc,
 	Opt_no_chk_data_crc,
 	Opt_override_compr,
+	Opt_nvt_security,
 	Opt_err,
 };
 
@@ -940,6 +944,7 @@ static const match_table_t tokens = {
 	{Opt_chk_data_crc, "chk_data_crc"},
 	{Opt_no_chk_data_crc, "no_chk_data_crc"},
 	{Opt_override_compr, "compr=%s"},
+	{Opt_nvt_security, "nvt_security"},
 	{Opt_err, NULL},
 };
 
@@ -1040,6 +1045,9 @@ static int ubifs_parse_options(struct ubifs_info *c, char *options,
 			c->default_compr = c->mount_opts.compr_type;
 			break;
 		}
+		case Opt_nvt_security:
+			//Do nothing
+			break;
 		default:
 		{
 			unsigned long flag;
@@ -2119,6 +2127,28 @@ static struct dentry *ubifs_mount(struct file_system_type *fs_type, int flags,
 			       current->pid, name, (int)PTR_ERR(ubi));
 		return ERR_CAST(ubi);
 	}
+
+#ifdef CONFIG_MTD_UBI_SECURITY
+	if (data && (strstr((char *) data, "nvt_security"))) {
+		if (nvt_security_secbooting() != 0) {
+			err = ubi_security_verify_by_volume(ubi);
+			if (err) {
+				pr_err("UBI Security Verify volume Fail! volume: %s (%d) goto shutdown\n",
+					  name, err);
+				kernel_power_off();
+				goto out_close;
+			}
+		} else {
+			pr_err("UBI Security volume: %s: Skip UBI verfiy by BS\n",
+				  name);
+		}
+	}
+#endif
+
+#ifdef CONFIG_UBIFS_MTD_VHASH
+	if (nvt_security_secbooting() != 0)
+		run_nvt_vhash_check();
+#endif
 
 	c = alloc_ubifs_info(ubi);
 	if (!c) {

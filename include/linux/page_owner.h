@@ -50,6 +50,16 @@ static inline void dump_page_owner(struct page *page)
 	if (static_branch_unlikely(&page_owner_inited))
 		__dump_page_owner(page);
 }
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+static inline void dump_page_owner_reason(struct page *page, char *reason)
+{
+	if (static_branch_unlikely(&page_owner_inited)) {
+		if (reason)
+			pr_alert("PFN-%lu : %s\n", page_to_pfn(page), reason);
+		__dump_page_owner(page);
+	}
+}
+#endif
 #else
 static inline void reset_page_owner(struct page *page, unsigned int order)
 {
@@ -71,5 +81,10 @@ static inline void set_page_owner_migrate_reason(struct page *page, int reason)
 static inline void dump_page_owner(struct page *page)
 {
 }
+#ifdef CONFIG_CMA_DEBUG_PIN_PAGE
+static inline void dump_page_owner_reason(struct page *page, char *reason)
+{
+}
+#endif
 #endif /* CONFIG_PAGE_OWNER */
 #endif /* __LINUX_PAGE_OWNER_H */

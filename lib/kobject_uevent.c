@@ -50,6 +50,10 @@ static const char *kobject_actions[] = {
 	[KOBJ_MOVE] =		"move",
 	[KOBJ_ONLINE] =		"online",
 	[KOBJ_OFFLINE] =	"offline",
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_MOUNT_UNMOUNT_UEVENT)
+	[KOBJ_MOUNT] = "mount",
+	[KOBJ_UMOUNT] = "umount",
+#endif
 };
 
 /**
@@ -176,6 +180,12 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 #ifdef CONFIG_NET
 	struct uevent_sock *ue_sk;
 #endif
+#if defined(CONFIG_USB_NVT_COMPAT) && (defined(CONFIG_MOUNT_UNMOUNT_UEVENT) && !defined(CONFIG_UEVENT_FULL_DEVPATH))
+		char support_hotplug_dev[36] = "/block/sd";
+		int len;
+		char *temp_devpath = NULL;
+		char *tmp = NULL;
+#endif
 
 	pr_debug("kobject: '%s' (%p): %s\n",
 		 kobject_name(kobj), kobj, __func__);
@@ -234,7 +244,19 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		retval = -ENOENT;
 		goto exit;
 	}
+#if defined(CONFIG_USB_NVT_COMPAT) && (defined(CONFIG_MOUNT_UNMOUNT_UEVENT) && !defined(CONFIG_UEVENT_FULL_DEVPATH))
+		tmp = strstr(devpath, support_hotplug_dev);
+		if (tmp) {
+			len = strlen(tmp)+1;
+			temp_devpath = kzalloc(len, GFP_KERNEL);
+			if (!temp_devpath)
+				return -ENOMEM;
 
+			strcpy(temp_devpath, tmp);
+			kfree(devpath);
+			devpath = temp_devpath;
+		}
+#endif
 	/* default keys */
 	retval = add_uevent_var(env, "ACTION=%s", action_string);
 	if (retval)

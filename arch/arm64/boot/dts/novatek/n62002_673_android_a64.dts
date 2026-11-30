@@ -1,0 +1,185 @@
+/dts-v1/;
+
+///include/ "nvtca53-72673-aarch64-mem.dtsi"
+/include/ "nvtca53-72673-aarch64-bsp.dtsi"
+/include/ "nvtca53-72673-aarch64-peripherals.dtsi"
+
+
+
+/ {
+	//mem=1581M@38M mem=918M@1856M mem=68M@3000M
+	memory {
+		reg = <0x02600000 0x62d00000 0x74000000 0x39600000 0xBB800000 0x04400000>;
+		device_type = "memory";
+	};
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			operating-points-v2 = <&ca53_opp>;
+			/*
+			#cooling-cells = <2>;
+			cooling-min-level = <1>; // min OPP freq
+			cooling-max-level = <0>; // max OPP freq
+			*/
+		};
+
+		cpu1: cpu@1 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <1100000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp01 {
+			opp-hz = /bits/ 64 <1200000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+	};
+
+    reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+    //default 128MB
+          default_cma {
+  			compatible = "shared-dma-pool";
+  			reusable;
+  			size = <0x8000000>;
+  			alignment = <0x2000>;
+  			linux,cma-default;
+  		};
+  
+          //cma_dtv 188MB
+          cma1: cma_1 {
+              compatible = "shared-dma-pool";
+              reusable;
+              reg = <0x74000000 0x0BC00000>;
+          };
+  
+          //cma_atv  48MB
+          cma2: cma_2 {
+              compatible = "shared-dma-pool";
+              reusable;
+              reg = <0xBB800000 0x03000000>;
+          };
+  
+          //cma_demod 4MB
+          cma3: cma_3 {
+                  compatible = "shared-dma-pool";
+                  reusable;
+                  reg = <0x7FC00000 0x00400000>;
+          };
+  
+          //cma_encoder 20MB
+          cma4: cma_4 {
+              compatible = "shared-dma-pool";
+              reusable;
+              reg = <0xBE800000 0x01400000>;
+          };
+    };
+
+	cma_dtv {
+		compatible = "nvt_cma";
+		memory-region = <&cma1>;
+		cma_zone_name = "cma_zone_subdec";
+	};
+
+	cma_atv {
+		compatible = "nvt_cma";
+		memory-region = <&cma2>;
+		cma_zone_name = "cma_zone_atv";
+	};
+
+	cma_demod {
+		compatible = "nvt_cma";
+		memory-region = <&cma3>;
+		cma_zone_name = "cma_zone_demod";
+	};
+
+	cma_encoder {
+		compatible = "nvt_cma";
+		memory-region = <&cma4>;
+		cma_zone_name = "cma_zone_enc";
+	};
+
+	  	memory_tbl {
+		#region-cells = <0x2>;
+	
+		secure_os {	        region = <0x00000000 0x02500000>;	protect = "enable";	    cma = "disable";};
+		vbi {               region = <0x02500000 0x00040000>;	protect = "enable";     cma = "disable";};
+		encrypt {           region = <0x02540000 0x00040000>;	protect = "enable";	    cma = "disable";};
+		hw_rotate {         region = <0x02580000 0x00080000>;	protect = "disable";	cma = "disable";};
+		
+		kernel_part1 {      region = <0x02600000 0x62D00000>;	protect = "enable";     cma = "disable";};
+		aud {               region = <0x65300000 0x00C00000>;	protect = "enable";	    cma = "disable";};
+		dsp {               region = <0x65F00000 0x01600000>;	protect = "enable";	    cma = "disable";};
+		demux {	            region = <0x67500000 0x02800000>;	protect = "enable";	    cma = "disable";};
+		scs {               region = <0x67500000 0x02800000>; 	protect = "disable";    cma = "disable";};
+		sbm {               region = <0x67500000 0x02800000>;	protect = "disable";	cma = "disable";};
+		va {                region = <0x69D00000 0x00200000>;	protect = "disable";	cma = "disable";};
+		mm_aud {            region = <0x69F00000 0x00000000>;	protect = "enable";	    cma = "disable";};
+		disp_capture {      region = <0x69F00000 0x00000000>; 	protect = "disable";    cma = "disable";};
+		jpeg_vid_enc {	    region = <0x69F00000 0x00000000>;	protect = "disable";	cma = "disable";};
+		muxer {	            region = <0x69F00000 0x00000000>;	protect = "disable";	cma = "disable";};
+		tcon_od {           region = <0x69F00000 0x00000000>;	protect = "enable";	    cma = "disable";};
+		demura {            region = <0x69F00000 0x00000000>; 	protect = "enable";     cma = "disable";};
+		dtv {               region = <0x69F00000 0x0A100000>;	protect = "disable";	cma = "cma_zone_subdec";};
+		dtv_cma {           region = <0x74000000 0x0BC00000>; 	protect = "disable";    cma = "cma_zone_subdec";};
+		isdb_buffer {       region = <0x7FC00000 0x00400000>;	protect = "enable";     cma = "cma_zone_demod";};
+		
+		kernel_part2 {      region = <0x80000000 0x2D600000>;	protect = "enable";     cma = "disable";};
+		secure_mem {        region = <0xAD600000 0x00800000>;	protect = "enable";	    cma = "disable";};
+		osd {               region = <0xADE00000 0x02A00000>;	protect = "enable";	    cma = "disable";};
+		atv {               region = <0xB0800000 0x0B000000>;	protect = "enable";	    cma = "cma_zone_atv";};
+		atv_cma {           region = <0xBB800000 0x03000000>;	protect = "enable";	    cma = "cma_zone_atv";};
+		encoder_n {	        region = <0xBE800000 0x01400000>;	protect = "disable";    cma = "cma_zone_enc";};
+		encoder_s {	        region = <0xBFC00000 0x00000000>;	protect = "disable";	cma = "cma_zone_enc";};
+		data_sync {	        region = <0xBFC00000 0x00000000>;	protect = "disable";    cma = "disable";};
+		pq_frc {            region = <0xBFC00000 0x00200000>;	protect = "enable";	    cma = "disable";};
+		local_dimming {     region = <0xBFE00000 0x00100000>;	protect = "enable";		cma = "disable";};
+		hdmi_leon2 {        region = <0xBFF00000 0x00100000>;	protect = "enable";	    cma = "disable";};
+	};
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF000000 0x0>,  //REG_MUXSEL_1 GPH22
+			<0xFD100048 0x0 0x400000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x400000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x400000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x400000>;  //REG_CLEAR
+	};
+
+};
+
+#include "android-o_fstab.dtsi"

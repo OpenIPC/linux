@@ -1,0 +1,75 @@
+/*
+ * Novatek Ltd. 72671
+ *
+ * Cortex-A53 MPCore
+ *
+ */
+
+/dts-v1/;
+#include "nvtca53-72673-aarch64-bsp.dtsi"
+#include "../nvtca53-72673-aarch64-peripherals.dtsi"
+#include "n69006_fstab.dtsi"
+
+#include "N69006_671A/72671A_TK_gpio.dtsi"
+#include "N69006_671A/72671A_TK_Aud_Config.dtsi"
+#include "N69006_671A/72671A_TK_i2c.dtsi"
+#include "N69006_671A/72671A_TK_Scaler_FB.dtsi"
+#include "N69006_671A/72671A_TK_Scaler_Src.dtsi"
+#include "N69006_671A/72671A_TK_dtv_demux.dtsi"
+#include "N69006_671A/72671A_TK_mem_tbl.dtsi"
+#include "N69006_671A/72671A_TK_dtv_decoder.dtsi"
+
+
+/ {
+	chosen {
+		nvt_id_str = "N69006_671B_64";
+	};
+    
+    memory {
+        reg = <0x02600000 0x25E00000 0x80000000 0x2E900000>;
+        device_type = "memory";
+    };
+
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x9400000>;
+			linux,cma-default;
+		};
+	};
+	
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1 GPH23
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x800000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x800000>;  //REG_CLEAR
+	};
+
+	
+	mmc_adll_phase{
+		adll-read-phase = <0x6>;
+		adll-write-phase = <0x1C>;
+
+	};
+
+};
+

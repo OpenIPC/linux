@@ -675,3 +675,27 @@ out_mm:
 out:
 	return res;
 }
+
+#ifdef CONFIG_NVT_FDT
+int get_envline(struct task_struct *task, char *buffer, int buflen)
+{
+    int res = 0;
+    unsigned int len;
+    struct mm_struct *mm = get_task_mm(task);
+
+    if (!mm)
+        goto out;
+
+    len = mm->env_end - mm->env_start;
+
+    if (len > buflen)
+        len = buflen;
+
+    res = access_process_vm(task, mm->env_start, buffer, len, 0);
+
+    mmput(mm);
+out:
+    return res;
+}
+EXPORT_SYMBOL(get_envline);
+#endif

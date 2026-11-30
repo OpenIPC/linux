@@ -105,6 +105,14 @@
 #include "ubi.h"
 #include "wl.h"
 
+#if defined(CONFIG_MTD_UBI_SECURITY) && defined(CONFIG_CRYPTO_NVT_CRYPT_V2)
+/* NVTTK-Will add for UBI Security Verify (V2)*/
+#include <linux/delay.h>
+#include <linux/err.h>
+#include <crypto/nvt_crypto.h>
+#include <linux/reboot.h>       /* For kernel_power_off() */
+#endif
+
 /* Number of physical eraseblocks reserved for wear-leveling purposes */
 #define WL_RESERVED_PEBS 1
 
@@ -1951,3 +1959,240 @@ retry:
 #else
 #include "fastmap-wl.c"
 #endif
+
+/* NVTTK add for secure boot */
+#if defined(CONFIG_MTD_UBI_SECURITY) && defined(CONFIG_CRYPTO_NVT_CRYPT_V2)
+int ubi_security_get_plaintext_by_volume(struct ubi_device *ubi, int vol_id, unsigned int *plaintext)
+{
+	void *buf;
+	int err = 0, i;
+	struct ubi_volume *vol = ubi->volumes[vol_id];
+	int size;
+
+	buf = vmalloc(vol->usable_leb_size);
+	if (!buf)
+		return -ENOMEM;
+
+	for (i = 0; i < vol->used_ebs; i++) {
+
+		try_to_freeze();
+
+		if (i == vol->used_ebs - 1)
+			size = vol->last_eb_bytes;
+		else
+			size = vol->usable_leb_size;
+
+		memset(buf, 0xFF, vol->usable_leb_size);
+		err = ubi_eba_read_leb(ubi, vol, i, buf, 0, size, 0);
+		if (err) {
+			if (mtd_is_eccerr(err)) {
+				ubi_err(ubi, "UBI Security ubi%d:%d :%s read leb fail",
+					ubi->ubi_num, vol_id, __func__);
+				err = 1;
+			}
+			break;
+		}
+		*(plaintext + i) = crc32(UBI_CRC32_INIT, buf, vol->usable_leb_size);
+		//pr_err("[0x%08x]\n", *(plaintext + i));
+	}
+
+	vfree(buf);
+	return err;
+}
+
+#define NVT_UBI_SIGN_VOLUME_NAME "nvt_sign"
+#define NVT_UBI_SIGN_ENTRY_LEN 256
+
+int ubi_security_read_sign_form_peb(struct ubi_device *ubi, void *buf,
+		int sign_volume_id, int sig_entry_idx) {
+	int err = 0;
+	struct ubi_volume *vol;
+	int pnum = 0;
+	int scrub = 0;
+
+	vol = ubi->volumes[sign_volume_id];
+	if (!vol) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Can not get vol by sign_volume_id",
+			ubi->ubi_num, sig_entry_idx);
+		return -EINVAL;
+	}
+
+	pnum = vol->eba_tbl->entries[0].pnum;
+	if (pnum < 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Sig LEB-0 unmapped",
+			ubi->ubi_num, sig_entry_idx);
+		return -EINVAL;
+	}
+
+	err = ubi_io_read_data(ubi, buf, pnum, NVT_UBI_SIGN_ENTRY_LEN * sig_entry_idx, NVT_UBI_SIGN_ENTRY_LEN);
+	if (err) {
+		if (err != UBI_IO_BITFLIPS) {
+			ubi_err(ubi, "UBI Security ubi%d:%d : Reading sig data from PEB %d fail(%d)",
+				ubi->ubi_num, sig_entry_idx, pnum, err);
+			return err;
+		} else {
+			ubi_warn(ubi, "UBI Security ubi%d:%d : Read sig data bitflip happened!\n",
+				 ubi->ubi_num, sig_entry_idx);
+			scrub = 1;
+		}
+	}
+
+	if (scrub)
+		err = ubi_wl_scrub_peb(ubi, pnum);
+
+	return err;
+}
+
+int ubi_security_get_signature_slot(struct ubi_device *ubi, int vol_id, char *sig_text)
+{
+	struct ubi_volume *vol;
+	int i;
+	int err = 0;
+	int sign_volume_idx = -1;
+
+	// Search nvt_sign volume idx
+	for (i = 0; i < ubi->vtbl_slots; i++) {
+		vol = ubi->volumes[i];
+		if (!vol)
+			continue;
+		if((!strcmp(vol->name, NVT_UBI_SIGN_VOLUME_NAME))
+				&& (strlen(vol->name) == strlen(NVT_UBI_SIGN_VOLUME_NAME))){
+			sign_volume_idx = i;
+			break;
+		}
+	}
+
+	if (sign_volume_idx < 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Can not find NVT signature volume",
+			ubi->ubi_num, vol_id);
+		err = -ENODEV;
+		goto out;
+	}
+
+	if (sign_volume_idx == vol_id) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Can not verify NVT signature volume",
+			ubi->ubi_num, vol_id);
+		err = -EINVAL;
+		goto out;
+	}
+
+	// get signature slot
+	err = ubi_security_read_sign_form_peb(ubi, sig_text, sign_volume_idx, vol_id);
+	if (err != 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Can not read NVT signature data",
+			ubi->ubi_num, vol_id);
+		goto out;
+	}
+
+out:
+	return err;
+}
+
+
+#define LAZY_SLEEP_TIME 30
+/* Maybe no need to do mutex control, because of ubi_io_read_data already handle it */
+int ubi_security_verify(struct ubi_device *ubi, int vol_id)
+{
+	struct ubi_volume *vol;
+	int i;
+	int err = 0;
+	char sig_text[NVT_UBI_SIGN_ENTRY_LEN];
+	unsigned int * plaintext;
+
+	ubi_msg(ubi, "UBI Security ubi%d:%d : Sleep %d sec...",
+		ubi->ubi_num, vol_id, LAZY_SLEEP_TIME);
+	for (i = 0; i < LAZY_SLEEP_TIME; i++) {
+		ssleep(1);
+		try_to_freeze();
+	}
+	ubi_msg(ubi, "UBI Security ubi%d:%d : Start to verify...",
+		ubi->ubi_num, vol_id);
+
+	// get signature slot
+	err = ubi_security_get_signature_slot(ubi, vol_id, sig_text);
+	if (err != 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Can not get signature slot",
+			ubi->ubi_num, vol_id);
+		goto out;
+	}
+
+	// verify volume
+	vol = ubi->volumes[vol_id];
+	if (!vol) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Can not find volume for verify",
+			ubi->ubi_num, vol_id);
+		err = -EINVAL;
+		goto out;
+	}
+
+	// get plaintext
+	plaintext = kmalloc(vol->used_ebs * sizeof(unsigned int), GFP_KERNEL);
+	if (!plaintext) {
+		err = -ENOMEM;
+		goto out;
+	}
+	err = ubi_security_get_plaintext_by_volume(ubi, vol_id, plaintext);
+	if (err != 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Get plaintext fail! volume: %s(%d)",
+			ubi->ubi_num, vol_id, vol->name, err);
+		goto out_free_plaintext;
+	}
+
+	//verify
+	err = nvt_crypto_rsa_pk_verify((const unsigned char *)plaintext, (unsigned int) (vol->used_ebs * sizeof(unsigned int)),
+			(const unsigned char *)sig_text, NVT_UBI_SIGN_ENTRY_LEN,
+			pub_key, MBEDTLS_RSA_PKCS_V21, MBEDTLS_MD_SHA256);
+	if (err != 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Verify Fail!(%d)",
+			ubi->ubi_num, vol_id, err);
+		goto out_free_plaintext;
+	}
+
+out_free_plaintext:
+	if (!plaintext)
+		kfree(plaintext);
+
+out:
+	if (err != 0) {
+		ubi_err(ubi, "UBI Security ubi%d:%d : Verify Fail! goto power off!",
+			ubi->ubi_num, vol_id);
+		kernel_power_off();
+		//panic("UBI Security Verify Fail!");
+	} else {
+		ubi_msg(ubi, "UBI Security ubi%d:%d : Verify OK!(%d)",
+			ubi->ubi_num, vol_id, err);
+	}
+	return 0;
+}
+
+int ubi_security_verify_worker(struct ubi_device *ubi, struct ubi_work *wl_wrk,
+		int cancel)
+{
+	int vol_id = wl_wrk->vol_id;
+	kfree(wl_wrk);
+	return ubi_security_verify(ubi, vol_id);
+}
+
+int ubi_security_schedule_verify(struct ubi_device *ubi, int vol_id)
+{
+	struct ubi_work *wl_wrk;
+	//ubi_msg(ubi, "schedule verify volume: %d:%d", ubi->ubi_num, vol_id);
+
+	wl_wrk = kmalloc(sizeof(struct ubi_work), GFP_NOFS);
+	if (!wl_wrk)
+		return -ENOMEM;
+
+	wl_wrk->func = &ubi_security_verify_worker;
+	wl_wrk->vol_id = vol_id;
+
+	schedule_ubi_work(ubi, wl_wrk);
+	return 0;
+}
+
+int ubi_security_verify_by_volume(struct ubi_volume_desc *vol_desc)
+{
+	return ubi_security_schedule_verify(vol_desc->vol->ubi, vol_desc->vol->vol_id);
+}
+EXPORT_SYMBOL(ubi_security_verify_by_volume);
+#endif
+

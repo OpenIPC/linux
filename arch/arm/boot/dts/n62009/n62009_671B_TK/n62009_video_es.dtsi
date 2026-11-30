@@ -1,0 +1,9 @@
+/* 
+* video_es.dtsi
+*/ 
+/ {
+    video_es_tbl {
+    Video_0 {region = <0x00000000 0x01000000>;cma = <0>;};
+    Video_1 {region = <0x01000000 0x00400000>;cma = <0>;};
+    };
+};

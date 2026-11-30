@@ -26,6 +26,10 @@
 
 #include "xhci.h"
 #include "xhci-trace.h"
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+#include <linux/usb/phy.h>
+#include <linux/usb/nvt_usb_phy.h>
+#endif
 
 #define	PORT_WAKE_BITS	(PORT_WKOC_E | PORT_WKDISC_E | PORT_WKCONN_E)
 #define	PORT_RWC_BITS	(PORT_CSC | PORT_PEC | PORT_WRC | PORT_OCC | \
@@ -916,6 +920,12 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 	u16 link_state = 0;
 	u16 wake_mask = 0;
 	u16 timeout = 0;
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+	struct nvt_u3_phy *pphy;
+	u32 temp2;
+
+	pphy = container_of(hcd->usb_phy, struct nvt_u3_phy, u_phy);
+#endif
 
 	max_ports = xhci_get_ports(hcd, &port_array);
 	bus_state = &xhci->bus_state[hcd_index(hcd)];
@@ -1015,7 +1025,7 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 			}
 			/* In spec software should not attempt to suspend
 			 * a port unless the port reports that it is in the
-			 * enabled (PED = ‘1’,PLS < ‘3’) state.
+			 * enabled (PED = '1',PLS < '3') state.
 			 */
 			temp = readl(port_array[wIndex]);
 			if ((temp & PORT_PE) == 0 || (temp & PORT_RESET)
@@ -1128,6 +1138,13 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 			spin_lock_irqsave(&xhci->lock, flags);
 			break;
 		case USB_PORT_FEAT_RESET:
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+			if (hcd->speed == HCD_USB3) {
+				temp2 = pphy->get_apb_reg(pphy, 0x18);
+				if ((temp2 & 0xF0) != 0)
+					break;
+			}
+#endif
 			temp = (temp | PORT_RESET);
 			writel(temp, port_array[wIndex]);
 

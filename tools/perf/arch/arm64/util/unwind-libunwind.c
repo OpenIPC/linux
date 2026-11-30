@@ -6,6 +6,7 @@
 #include "../../util/unwind.h"
 #include "../../util/debug.h"
 #endif
+#include <errno.h>
 
 int LIBUNWIND__ARCH_REG_ID(int regnum)
 {

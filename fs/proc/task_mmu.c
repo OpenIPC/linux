@@ -21,6 +21,12 @@
 #include <asm/tlbflush.h>
 #include "internal.h"
 
+#if defined(CONFIG_ARCH_NVT_IVOT_V7)
+#ifdef CONFIG_ARM_PTDUMP
+extern int fmem_ptdump_v2p(unsigned long va, struct mm_struct *mm, phys_addr_t *ret_pa);
+#endif //CONFIG_ARM_PTDUMP
+#endif
+
 void task_mem(struct seq_file *m, struct mm_struct *mm)
 {
 	unsigned long text, lib, swap, ptes, pmds, anon, file, shmem;
@@ -126,6 +132,56 @@ static void release_task_mempolicy(struct proc_maps_private *priv)
 {
 }
 #endif
+
+static void seq_print_vma_name(struct seq_file *m, struct vm_area_struct *vma)
+{
+	const char __user *name = vma_get_anon_name(vma);
+	struct mm_struct *mm = vma->vm_mm;
+
+	unsigned long page_start_vaddr;
+	unsigned long page_offset;
+	unsigned long num_pages;
+	unsigned long max_len = NAME_MAX;
+	int i;
+
+	page_start_vaddr = (unsigned long)name & PAGE_MASK;
+	page_offset = (unsigned long)name - page_start_vaddr;
+	num_pages = DIV_ROUND_UP(page_offset + max_len, PAGE_SIZE);
+
+	seq_puts(m, "[anon:");
+
+	for (i = 0; i < num_pages; i++) {
+		int len;
+		int write_len;
+		const char *kaddr;
+		long pages_pinned;
+		struct page *page;
+
+		pages_pinned = get_user_pages_remote(current, mm,
+				page_start_vaddr, 1, 0, &page, NULL);
+		if (pages_pinned < 1) {
+			seq_puts(m, "<fault>]");
+			return;
+		}
+
+		kaddr = (const char *)kmap(page);
+		len = min(max_len, PAGE_SIZE - page_offset);
+		write_len = strnlen(kaddr + page_offset, len);
+		seq_write(m, kaddr + page_offset, write_len);
+		kunmap(page);
+		put_page(page);
+
+		/* if strnlen hit a null terminator then we're done */
+		if (write_len != len)
+			break;
+
+		max_len -= len;
+		page_offset = 0;
+		page_start_vaddr += PAGE_SIZE;
+	}
+
+	seq_putc(m, ']');
+}
 
 static void vma_stop(struct proc_maps_private *priv)
 {
@@ -302,6 +358,7 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma, int is_pid)
 	end = vma->vm_end;
 
 	seq_setwidth(m, 25 + sizeof(void *) * 6 - 1);
+
 	seq_printf(m, "%08lx-%08lx %c%c%c%c %08llx %02x:%02x %lu ",
 			start,
 			end,
@@ -341,8 +398,15 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma, int is_pid)
 			goto done;
 		}
 
-		if (is_stack(priv, vma))
+		if (is_stack(priv, vma)) {
 			name = "[stack]";
+			goto done;
+		}
+
+		if (vma_get_anon_name(vma)) {
+			seq_pad(m, ' ');
+			seq_print_vma_name(m, vma);
+		}
 	}
 
 done:
@@ -350,6 +414,31 @@ done:
 		seq_pad(m, ' ');
 		seq_puts(m, name);
 	}
+
+#if defined(CONFIG_ARCH_NVT_IVOT_V7)
+#ifdef CONFIG_ARM_PTDUMP
+	{
+		phys_addr_t start_pa = 0, end_pa = 0;
+
+		if (!name && !vma_get_anon_name(vma) && !file) {
+			//if no name is printed, print [anon] to be parsed by busybox:pmap
+			seq_pad(m, ' ');
+			seq_puts(m, "[anon]");
+		}
+
+		if (0 == fmem_ptdump_v2p(start, mm, &start_pa)) {
+			end_pa = start_pa + (end - start);
+		} else {
+			//can not convert to physical address
+			start_pa = end_pa = (phys_addr_t)-1;
+		}
+
+		//Add pa info after the name is printed
+		seq_printf(m, "  (pa:%08lx~%08lx)",
+			(unsigned long)start_pa, (unsigned long)end_pa);
+	}
+#endif
+#endif
 	seq_putc(m, '\n');
 }
 
@@ -407,6 +496,114 @@ const struct file_operations proc_tid_maps_operations = {
 	.llseek		= seq_lseek,
 	.release	= proc_map_release,
 };
+
+#ifdef CONFIG_KDEBUGD_SHOW_FAULT_TRACE_INFO
+void show_pid_maps(struct task_struct *task)
+{
+	struct task_struct *t;
+	struct mm_struct *mm;
+	struct vm_area_struct *vma, *gate_vma;
+	struct file *file;
+	struct pt_regs *regs;
+	unsigned long long pgoff = 0;
+	unsigned long ino = 0;
+	dev_t dev = 0;
+	int tpid = 0;
+	char path_buf[256];
+
+	pr_alert("-----------------------------------------------------------\n");
+	pr_alert("* dump maps on pid (%d - %s)\n", task->pid, task->comm);
+	pr_alert("-----------------------------------------------------------\n");
+
+	if (!down_read_trylock(&task->mm->mmap_sem)) {
+		pr_alert("down_read_trylock() failed... do not dump pid maps info\n");
+		return;
+	}
+
+	gate_vma = get_gate_vma(task->mm);
+
+	vma = task->mm->mmap;
+	regs = task_pt_regs(task);
+	if (!vma)
+		vma = gate_vma;
+
+	while (vma) {
+		file = vma->vm_file;
+		if (file) {
+			struct inode *inode = file_inode(file);
+
+			dev = inode->i_sb->s_dev;
+			ino = inode->i_ino;
+			pgoff = ((unsigned long long)vma->vm_pgoff) << PAGE_SHIFT;
+		} else {
+			dev = 0;
+			ino = 0;
+			pgoff = 0;
+		}
+
+		pr_alert("%08lx-%08lx %c%c%c%c %08llx %02x:%02x %-10lu ",
+			vma->vm_start,
+			vma->vm_end,
+			vma->vm_flags & VM_READ ? 'r' : '-',
+			vma->vm_flags & VM_WRITE ? 'w' : '-',
+			vma->vm_flags & VM_EXEC ? 'x' : '-',
+			vma->vm_flags & VM_MAYSHARE ? 's' : 'p',
+			pgoff,
+			MAJOR(dev), MINOR(dev), ino);
+
+		if (file) {
+			char *p = d_path(&(file->f_path), path_buf, 256);
+
+			if (!IS_ERR(p))
+				pr_cont("%s", p);
+		} else {
+			const char *name = arch_vma_name(vma);
+
+			mm = vma->vm_mm;
+			tpid = 0;
+			if (!name) {
+				if (mm) {
+					if (vma->vm_start <= mm->brk &&
+							vma->vm_end >= mm->start_brk) {
+						name = "[heap]";
+					} else if (vma->vm_start <= mm->start_stack &&
+							vma->vm_end >= mm->start_stack) {
+						name = "[stack]";
+					} else {
+						t = task;
+						do {
+							if (vma->vm_start <= t->user_ssp &&
+									vma->vm_end >= t->user_ssp){
+								tpid = t->pid;
+								name = t->comm;
+								break;
+							}
+						} while_each_thread(task, t);
+					}
+				} else {
+					name = "[vdso]";
+				}
+			}
+			if (name) {
+				if (tpid)
+					pr_cont("[tstack: %s: %d]", name, tpid);
+				else
+					pr_cont("%s", name);
+			}
+		}
+		pr_cont("\n");
+
+		if (vma->vm_next)
+			vma = vma->vm_next;
+		else if (vma == gate_vma)
+			vma = NULL;
+		else
+			vma = gate_vma;
+	}
+	up_read(&task->mm->mmap_sem);
+	pr_alert("-----------------------------------------------------------\n\n");
+}
+#endif
 
 /*
  * Proportional Set Size(PSS): my share of RSS.
@@ -583,8 +780,13 @@ static void smaps_pmd_entry(pmd_t *pmd, unsigned long addr,
 }
 #endif
 
+#ifdef CONFIG_KDEBUGD_MEMUSAGE_COUNTER_MONITOR
+int smaps_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
+			   struct mm_walk *walk)
+#else
 static int smaps_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 			   struct mm_walk *walk)
+#endif
 {
 	struct vm_area_struct *vma = walk->vma;
 	pte_t *pte;
@@ -755,6 +957,12 @@ static int show_smap(struct seq_file *m, void *v, int is_pid)
 	walk_page_vma(vma, &smaps_walk);
 
 	show_map_vma(m, vma, is_pid);
+
+	if (vma_get_anon_name(vma)) {
+		seq_puts(m, "Name:           ");
+		seq_print_vma_name(m, vma);
+		seq_putc(m, '\n');
+	}
 
 	seq_printf(m,
 		   "Size:           %8lu kB\n"

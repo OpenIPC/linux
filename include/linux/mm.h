@@ -699,6 +699,20 @@ int alloc_set_pte(struct fault_env *fe, struct mem_cgroup *memcg,
  * sets it, so none of the operations on it need to be atomic.
  */
 
+#ifdef CONFIG_KDEBUGD_RSS_INFO
+/* functions related to RSS quota */
+int _get_group_idx(struct mm_struct *mm, unsigned long flags,
+		struct file *file, unsigned long start, unsigned long end);
+int get_group_idx(struct vm_area_struct *vma);
+void inc_rss_counter(struct vm_area_struct *vma, unsigned long value);
+void dec_rss_counter(struct vm_area_struct *vma, unsigned long value);
+int get_rss_cnt(struct mm_struct *mm, int group, unsigned long *cur, unsigned long *max);
+int vmg_enough_memory(struct mm_struct *mm, int group, long pages);
+int check_enough_pages(unsigned long required);
+int is_page_present(struct mm_struct *mm, unsigned long address);
+int get_vma_rss(struct vm_area_struct *vma);
+#endif
+
 /* Page flags: | [SECTION] | [NODE] | ZONE | [LAST_CPUPID] | ... | FLAGS | */
 #define SECTIONS_PGOFF		((sizeof(unsigned long)*8) - SECTIONS_WIDTH)
 #define NODES_PGOFF		(SECTIONS_PGOFF - NODES_WIDTH)
@@ -1143,6 +1157,7 @@ extern void pagefault_out_of_memory(void);
 extern void show_free_areas(unsigned int flags);
 extern bool skip_free_areas_node(unsigned int flags, int nid);
 
+void shmem_set_file(struct vm_area_struct *vma, struct file *file);
 int shmem_zero_setup(struct vm_area_struct *);
 #ifdef CONFIG_SHMEM
 bool shmem_mapping(struct address_space *mapping);
@@ -1373,6 +1388,9 @@ void cancel_dirty_page(struct page *page);
 int clear_page_dirty_for_io(struct page *page);
 
 int get_cmdline(struct task_struct *task, char *buffer, int buflen);
+#ifdef CONFIG_NVT_FDT
+int get_envline(struct task_struct *task, char *buffer, int buflen);
+#endif
 
 static inline bool vma_is_anonymous(struct vm_area_struct *vma)
 {
@@ -1966,7 +1984,7 @@ static inline int vma_adjust(struct vm_area_struct *vma, unsigned long start,
 extern struct vm_area_struct *vma_merge(struct mm_struct *,
 	struct vm_area_struct *prev, unsigned long addr, unsigned long end,
 	unsigned long vm_flags, struct anon_vma *, struct file *, pgoff_t,
-	struct mempolicy *, struct vm_userfaultfd_ctx);
+	struct mempolicy *, struct vm_userfaultfd_ctx, const char __user *);
 extern struct anon_vma *find_mergeable_anon_vma(struct vm_area_struct *);
 extern int split_vma(struct mm_struct *,
 	struct vm_area_struct *, unsigned long addr, int new_below);

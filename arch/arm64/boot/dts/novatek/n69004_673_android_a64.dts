@@ -1,0 +1,101 @@
+/dts-v1/;
+
+///include/ "nvtca53-72673-aarch64-mem.dtsi"
+/include/ "nvtca53-72673-aarch64-bsp.dtsi"
+/include/ "nvtca53-72673-aarch64-peripherals.dtsi"
+
+/ {
+	chosen {
+		nvt_id_str = "72671A_TK";
+	};
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			operating-points-v2 = <&ca53_opp>;
+			/*
+			#cooling-cells = <2>;
+			cooling-min-level = <1>; // min OPP freq
+			cooling-max-level = <0>; // max OPP freq
+			*/
+		};
+
+		cpu1: cpu@1 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <1100000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp01 {
+			opp-hz = /bits/ 64 <1200000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+	};
+
+	memory {
+		reg = <0x02600000 0x25E00000 0x80000000 0x2E900000>;
+		device_type = "memory";
+	};
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF00000 0x0>,  //REG_MUXSEL_1 GPH21 , new skyworth board is GPH21
+			<0xFD100048 0x0 0x200000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x200000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF00000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x200000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x200000>;  //REG_CLEAR
+	};
+
+	 reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x9400000>;
+			alignment = <0x2000>;
+			linux,cma-default;
+		};
+	 };
+
+		mmc_adll_phase{
+			adll-read-phase = <0x6>;
+			adll-write-phase = <0x1C>;
+
+		};
+
+};
+
+#include "android-o_fstab.dtsi"

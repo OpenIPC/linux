@@ -597,6 +597,36 @@ void __dynamic_dev_dbg(struct _ddebug *descriptor,
 }
 EXPORT_SYMBOL(__dynamic_dev_dbg);
 
+#ifdef CONFIG_NVT_PRINTK
+void __dynamic_nvt_dbg(struct _ddebug *descriptor,
+		       const struct device *dev, const char *fmt, ...)
+{
+	struct va_format vaf;
+	va_list args;
+
+	BUG_ON(!descriptor);
+	BUG_ON(!fmt);
+
+	va_start(args, fmt);
+
+	vaf.fmt = fmt;
+	vaf.va = &args;
+
+	if (!dev) {
+		printk(KERN_DEBUG "(NULL device *): %pV", &vaf);
+	} else {
+		char buf[PREFIX_SIZE];
+
+		dev_printk_emit(LOGLEVEL_DEBUG, dev, "%s%s: %pV",
+				dynamic_emit_prefix(descriptor, buf),
+				dev_driver_string(dev), &vaf);
+	}
+
+	va_end(args);
+}
+EXPORT_SYMBOL(__dynamic_nvt_dbg);
+#endif /* CONFIG_NVT_PRINTK */
+
 #ifdef CONFIG_NET
 
 void __dynamic_netdev_dbg(struct _ddebug *descriptor,
@@ -892,8 +922,13 @@ static int ddebug_dyndbg_param_cb(char *param, char *val,
 }
 
 /* handle both dyndbg and $module.dyndbg params at boot */
+#ifndef CONFIG_NVT_PRINTK
 static int ddebug_dyndbg_boot_param_cb(char *param, char *val,
 				const char *unused, void *arg)
+#else
+int ddebug_dyndbg_boot_param_cb(char *param, char *val,
+				const char *unused, void *arg)
+#endif
 {
 	vpr_info("%s=\"%s\"\n", param, val);
 	return ddebug_dyndbg_param_cb(param, val, NULL, 0);

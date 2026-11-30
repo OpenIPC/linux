@@ -1,4 +1,9 @@
 ifeq ($(CONFIG_OF),y)
+ifeq ($(CONFIG_FDT_OVERLAY_DTC),y)
+DTC := arch/arm64/boot/dts/novatek/dtc
+DTC_FLAGS       := -@ -p 8192
+endif
+DTC_FLAGS       ?= -p 8192
 
 dtb-$(CONFIG_ARCH_ALPINE) += \
 	alpine-db.dtb
@@ -955,10 +960,78 @@ dtb-$(CONFIG_ARCH_MEDIATEK) += \
 dtb-$(CONFIG_ARCH_ZX) += zx296702-ad1.dtb
 dtb-$(CONFIG_ARCH_ASPEED) += aspeed-bmc-opp-palmetto.dtb \
 	aspeed-ast2500-evb.dtb
+dtb-$(CONFIG_MACH_NVT_72675_FPGA) +=\
+	nvtca73-675-fpga.dtb \
+	nvtca53-aarch32-fpga.dtb \
+	nvtca73-aarch32-fpga.dtb
+dtb-$(CONFIG_MACH_NVT_TK_72666_EMMC) +=\
+  nvtca9-666-tkb.dtb
+dtb-$(CONFIG_MACH_NVT_TK_ANDROID_72671) +=\
+  nvtca53-671a-tkb-android-p.dtb \
+  nvtca53-671b-tkb-android-p.dtb
+dtb-$(CONFIG_MACH_NVT_TK_72671_EMMC) +=\
+  nvtca53-673-tkb.dtb \
+  nvtca53-671a-tkb.dtb \
+  nvtca53-671b-tkb.dtb \
+  nvtca53-671b-evb.dtb
+dtb-$(CONFIG_MACH_NVT_TK_72671_NAND) +=\
+  nvtca53-673-tkb.dtb \
+  nvtca53-671a-tkb.dtb \
+  nvtca53-671b-tkb.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N33006) +=\
+	n33006/nvtca53-72671-aarch32-TKB.dtb \
+	n33006/nvtca53-72671-aarch32-MB230.dtb \
+	n33006/nvtca53-72671B-aarch32-TKB.dtb \
+	n33006/nvtca53-72671B-aarch32-MB230.dtb \
+	n33006/nvtca53-72671-aarch32-TKB-Ms12V2.dtb \
+	n33006/nvtca53-72671-aarch32-MB230-Ms12V2.dtb \
+	n33006/nvtca53-72671B-aarch32-TKB-Ms12V2.dtb \
+	n33006/nvtca53-72671B-aarch32-MB230-Ms12V2.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N33006B) +=\
+	n33006/nvtca53-72671-aarch32-TKB.dtb \
+	n33006/nvtca53-72671-aarch32-MB230.dtb \
+	n33006/nvtca53-72671B-aarch32-TKB.dtb \
+	n33006/nvtca53-72671B-aarch32-MB230.dtb \
+	n33006/nvtca53-72671-aarch32-TKB-Ms12V2.dtb \
+	n33006/nvtca53-72671-aarch32-MB230-Ms12V2.dtb \
+	n33006/nvtca53-72671B-aarch32-TKB-Ms12V2.dtb \
+	n33006/nvtca53-72671B-aarch32-MB230-Ms12V2.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N69006_TKB_ANDROID_O) +=\
+  n69006/n69006_671a_32.dtb \
+  n69006/n69006_671b_32_tk.dtb \
+  n69006/n69006_671b_32_sky_Q50.dtb \
+  n69006/n69006_671b_32_sky_Q40.dtb \
+  n69006/n69006_671b_32_sky_Q5A.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N62005_ANDROID_O_A32_72671) +=\
+  n62005/n62005_671b_a32.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N62009) +=\
+  n62009/n62009_671b_a32_tk.dtb \
+  n62009/n62009_671a_a32_tk.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N22060_A32) +=\
+  n22060/n22060_671b_a32_tpv.dtb \
+  n22060/n22060_671b_a32_tk.dtb
+dtb-$(CONFIG_MACH_NVT_N62007_ANDROID_P_A32_72671) +=\
+  n62007/n62007_671b_a32.dtb
+dtb-$(CONFIG_MACH_NVT_PROJECT_N78001_A32) +=\
+  n78001-668-a32-tkb.dtb
 endif
 
 dtstree		:= $(srctree)/$(src)
 dtb-$(CONFIG_OF_ALL_DTBS) := $(patsubst $(dtstree)/%.dts,%.dtb, $(wildcard $(dtstree)/*.dts))
 
-always		:= $(dtb-y)
-clean-files	:= *.dtb
+DTB_NAMES := $(subst $\",,$(CONFIG_BUILD_ARM_APPENDED_DTB_IMAGE_NAMES))
+ifneq ($(DTB_NAMES),)
+DTB_LIST := $(addsuffix .dtb,$(DTB_NAMES))
+else
+DTB_LIST := $(dtb-y)
+endif
+
+targets += dtbs dtbs_install
+targets += $(DTB_LIST)
+
+always		:= $(DTB_LIST)
+clean-files	:= *.dtb *.img
+clean-files += n69006/*.dtb n69006/*.img
+clean-files += n62005/*.dtb n62005/*.img
+
+

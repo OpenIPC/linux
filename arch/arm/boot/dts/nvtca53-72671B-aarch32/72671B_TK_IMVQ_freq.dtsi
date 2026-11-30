@@ -1,0 +1,60 @@
+/*
+ * nt16m_
+ *             
+ */
+
+/ {
+	imvq_freq_tbl {
+		#normal-cells = <0x3>;
+		#low-cells = <0x3>;
+ 		h264 {
+			normal = <350 490 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		wvc1 {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		mpg2 {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		mpg4 {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		rmvb {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		avs0 {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		jpeg {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		vp80 {
+			normal = <350 440 250>; /* MPG_A, MPG_H, MPG_M */
+			low    = <250 250 250>; /* MPG_A, MPG_H, MPG_M */
+		};
+		h265 {
+			normal = <420 430 440>; /* MPG_A, MPG_H, MPG_M */
+			low    = <260 260 260>; /* MPG_A, MPG_H, MPG_M */
+		};
+		vp90 {
+			normal = <420 430 440>; /* MPG_A, MPG_H, MPG_M */
+			low    = <260 260 260>; /* MPG_A, MPG_H, MPG_M */
+		};
+		avs2 {
+			normal = <420 430 440>; /* MPG_A, MPG_H, MPG_M */
+			low    = <260 260 260>; /* MPG_A, MPG_H, MPG_M */
+		};
+		av01 {
+			normal = <420 430 440>; /* MPG_A, MPG_H, MPG_M */
+			low    = <260 260 260>; /* MPG_A, MPG_H, MPG_M */
+		};
+	};
+
+};

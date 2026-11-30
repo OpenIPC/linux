@@ -471,4 +471,19 @@ config PWM_VT8500
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-vt8500.
 
+config PWM_NA51068
+	tristate "Novatek NA51068 PWM support"
+	depends on ARCH_NVT_IVOT_V7
+	help
+	  Generic PWM framework driver for NA51068.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called pwm-na51068.
+
+config POWER_IC_CONTROL
+	tristate "Novatek NA51068 Power IC Control support"
+	depends on PWM_NA51068
+	help
+	  Power IC control for NA51068.
+
 endif

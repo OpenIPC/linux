@@ -45,6 +45,11 @@
 #include "squashfs.h"
 #include "decompressor.h"
 #include "xattr.h"
+#ifdef CONFIG_MTD_UBI_SECURITY
+#include <linux/ctype.h>
+#include <linux/reboot.h>       /* For kernel_power_off() */
+#endif
+
 
 static struct file_system_type squashfs_fs_type;
 static const struct super_operations squashfs_super_ops;
@@ -397,10 +402,92 @@ static void squashfs_put_super(struct super_block *sb)
 	}
 }
 
+#ifdef CONFIG_MTD_UBI_SECURITY
+/** Will GoGo
+ * open_ubi - parse UBI device name string and open the UBI device.
+ * @name: UBI volume name
+ * @mode: UBI volume open mode
+ *
+ * The primary method of mounting UBIFS is by specifying the UBI volume
+ * character device node path. However, UBIFS may also be mounted withoug any
+ * character device node using one of the following methods:
+ *
+ * o ubiblockX_Y    - mount UBI device number X, volume Y;
+ */
+static struct ubi_volume_desc *open_ubi(const char *name, int mode)
+{
+	struct ubi_volume_desc *ubi;
+	int dev, vol;
+	char *endptr;
+	char ubiblock_name[] = "/dev/ubiblock";
+
+	/* First, try to open using the device node path method */
+	ubi = ubi_open_volume_path(name, mode);
+	if (!IS_ERR(ubi))
+		return ubi;
+
+	if (strstr(name, "root"))
+		return ubi_open_volume(0, 0, mode);
+
+	/* Try the "nodev" method */
+	if (memcmp(name, ubiblock_name, 13) != 0)
+		return ERR_PTR(-EINVAL);
+
+	if (!isdigit(name[13]))
+		return ERR_PTR(-EINVAL);
+
+	dev = simple_strtoul(name + 13, &endptr, 0);
+
+	/* ubiblockX_Y method */
+	if (*endptr == '_' && isdigit(endptr[1])) {
+		vol = simple_strtoul(endptr + 1, &endptr, 0);
+		if (*endptr != '\0')
+			return ERR_PTR(-EINVAL);
+		return ubi_open_volume(dev, vol, mode);
+	}
+
+	return ERR_PTR(-EINVAL);
+}
+
+#endif
 
 static struct dentry *squashfs_mount(struct file_system_type *fs_type,
 				int flags, const char *dev_name, void *data)
 {
+
+#ifdef CONFIG_MTD_UBI_SECURITY
+	struct ubi_volume_desc *ubi;
+	int err;
+	//pr_err("%s: dev_name: %s, flags: %#x\n", __func__, dev_name, flags);
+
+	ubi = open_ubi(dev_name, UBI_READONLY);
+	if (IS_ERR(ubi)) {
+		pr_err("cannot open \"%s\", error %d",
+			  dev_name, (int)PTR_ERR(ubi));
+		return ERR_CAST(ubi);
+	}
+
+	if (data && (strstr((char *) data, "nvt_security"))) {
+		if (nvt_security_secbooting() != 0) {
+			err = ubi_security_verify_by_volume(ubi);
+			if (err) {
+				pr_err("UBI Security Verify volume Fail! volume: %s (%d) goto shutdown\n",
+					  dev_name, err);
+				//kernel_power_off();
+				//while(1);
+			}
+		} else {
+			pr_err("UBI Security volume: %s: Skip UBI verfiy by BS\n",
+				  dev_name);
+		}
+	}
+#endif
+
+#ifdef CONFIG_SQUASHFS_MTD_VHASH
+	if (nvt_security_secbooting() != 0)
+		run_nvt_vhash_check();
+#endif
+
 	return mount_bdev(fs_type, flags, dev_name, data, squashfs_fill_super);
 }
 
@@ -445,9 +532,15 @@ static int __init init_squashfs_fs(void)
 	if (err)
 		return err;
 
+	if (!squashfs_init_read_wq()) {
+		destroy_inodecache();
+		return -ENOMEM;
+	}
+
 	err = register_filesystem(&squashfs_fs_type);
 	if (err) {
 		destroy_inodecache();
+		squashfs_destroy_read_wq();
 		return err;
 	}
 
@@ -461,6 +554,7 @@ static void __exit exit_squashfs_fs(void)
 {
 	unregister_filesystem(&squashfs_fs_type);
 	destroy_inodecache();
+	squashfs_destroy_read_wq();
 }
 
 

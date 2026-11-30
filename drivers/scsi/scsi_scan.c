@@ -620,6 +620,15 @@ static int scsi_probe_lun(struct scsi_device *sdev, unsigned char *inq_result,
 				    (sshdr.ascq == 0))
 					continue;
 			}
+#ifdef CONFIG_USB_NVT_COMPAT
+			printk("sshdr.sense_key %d, asc 0x%x ascq 0x%x\n", sshdr.sense_key, sshdr.asc, sshdr.ascq);
+			if (sshdr.sense_key == DATA_PROTECT &&
+				sshdr.asc == 0x21 &&
+				sshdr.ascq == 0x0) {
+				msleep(1000);
+				continue;
+			}
+#endif
 		} else {
 			/*
 			 * if nothing was transferred, we try

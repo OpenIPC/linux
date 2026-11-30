@@ -978,6 +978,15 @@ static int uvc_video_decode_start(struct uvc_streaming *stream,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_USB_NVT_COMPAT
+	// If the payload only contain header, skip the following action.
+	// Camera will send header only payload if the 1st frame is not ready.
+	// This patch will make sure the 1st timestamp is correct.
+	if (len == data[0]) {
+		return -ENODATA;
+	}
+#endif
+
 	fid = data[1] & UVC_STREAM_FID;
 
 	/* Increase the sequence number regardless of any buffer states, so

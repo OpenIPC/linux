@@ -258,3 +258,11 @@ config ACPI_CPPC_CPUFREQ
 	  support for its operation.
 
 	  If in doubt, say N.
+
+config ARM_NVT_CPUFREQ
+	bool "Novatek CPUFreq support (DEPRECATED)"
+	depends on CPU_FREQ && (ARCH_NVT72172 || ARCH_NVT72673)
+	select PM_OPP
+	default n
+	help
+	  This adds the CPUFreq driver support for Novatek SOCs.

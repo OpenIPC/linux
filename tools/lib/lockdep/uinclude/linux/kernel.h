@@ -32,6 +32,8 @@
 #define barrier() 
 #define synchronize_sched()
 
+#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
+
 #ifndef CALLER_ADDR0
 #define CALLER_ADDR0 ((unsigned long)__builtin_return_address(0))
 #endif

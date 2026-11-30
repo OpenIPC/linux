@@ -15,6 +15,18 @@ config PRINTK_TIME
 	  The behavior is also controlled by the kernel command line
 	  parameter printk.time=1. See Documentation/kernel-parameters.txt
 
+config PRINTK_CPUID
+	bool "Show CPU identifier on printks"
+	depends on PRINTK && PRINTK_TIME && SMP
+	default y
+	help
+	  Selecting this option causes CPU identifier of the printk()
+	  messages to be added to the output of the syslog() system
+	  call and at the console.
+
+	  The behavior is also controlled by the kernel command line
+	  parameter printk.cpuid=1.
+
 config MESSAGE_LOGLEVEL_DEFAULT
 	int "Default message log level (1-7)"
 	range 1 7
@@ -921,6 +933,15 @@ config SCHED_DEBUG
 config SCHED_INFO
 	bool
 	default n
+
+config PANIC_ON_RT_THROTTLING
+	bool "Panic on RT throttling"
+	help
+	  Say Y here to enable the kernel to panic when a realtime
+	  runqueue is throttled. This may be useful for detecting
+	  and debugging RT throttling issues.
+
+	  Say N if unsure.
 
 config SCHEDSTATS
 	bool "Collect scheduler statistics"

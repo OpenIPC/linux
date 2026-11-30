@@ -103,6 +103,10 @@
 #include <linux/selection.h>
 
 #include <linux/kmod.h>
+#ifdef CONFIG_KDEBUGD
+#include <kdebugd/kdebugd.h>
+#endif
+
 #include <linux/nsproxy.h>
 
 #undef TTY_DEBUG_HANGUP
@@ -155,6 +159,10 @@ static int __tty_fasync(int fd, struct file *filp, int on);
 static int tty_fasync(int fd, struct file *filp, int on);
 static void release_tty(struct tty_struct *tty, int idx);
 
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+extern struct tty_struct *INPUT_tty;
+extern int console_portnum;
+#endif
 /**
  *	free_tty_struct		-	free a disused tty
  *	@tty: tty struct to free
@@ -168,6 +176,12 @@ static void free_tty_struct(struct tty_struct *tty)
 {
 	tty_ldisc_deinit(tty);
 	put_device(tty->dev);
+#ifdef CONFIG_SERIAL_INPUT_MANIPULATION
+	if (tty == INPUT_tty) {
+	         INPUT_tty = NULL;
+	}
+#endif
+
 	kfree(tty->write_buf);
 	tty->magic = 0xDEADDEAD;
 	kfree(tty);
@@ -1126,6 +1140,9 @@ static inline ssize_t do_tty_write(
 {
 	ssize_t ret, written = 0;
 	unsigned int chunk;
+#if defined(CONFIG_KDEBUGD)
+	int kdbg_print = 1;
+#endif
 
 	ret = tty_write_lock(tty, file->f_flags & O_NDELAY);
 	if (ret < 0)
@@ -1175,10 +1192,37 @@ static inline ssize_t do_tty_write(
 		size_t size = count;
 		if (size > chunk)
 			size = chunk;
+#ifdef CONFIG_KDEBUGD
+#ifdef CONFIG_KDEBUGD_BG
+		if (kdebugd_running && tty->index == console_portnum && !kdbg_mode)
+			kdbg_print = 0;
+#ifdef CONFIG_KDEBUGD_PRINT_ONOFF
+		else
+			kdbg_print = kdbg_print_enable();
+#endif
+#else /* CONFIG_KDEBUGD_BG */
+		if (kdebugd_running && tty->index == console_portnum)
+			kdbg_print = 0;
+#ifdef CONFIG_KDEBUGD_PRINT_ONOFF
+		else
+			kdbg_print = kdbg_print_enable();
+#endif
+#endif /* CONFIG_KDEBUGD_BG */
+		/* [Kdebugd]:Print only when task's pid matches
+		 * from kdebugd's dynamic print list */
+		if (kdbg_print) {
+			ret = -EFAULT;
+			if (copy_from_user(tty->write_buf, buf, size))
+				break;
+			ret = write(tty, file, tty->write_buf, size);
+		} else
+			ret = size;
+#else
 		ret = -EFAULT;
 		if (copy_from_user(tty->write_buf, buf, size))
 			break;
 		ret = write(tty, file, tty->write_buf, size);
+#endif /* CONFIG_KDEBUGD */
 		if (ret <= 0)
 			break;
 		written += ret;

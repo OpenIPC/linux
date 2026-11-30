@@ -966,6 +966,15 @@ config HID_ALPS
 	Say Y here if you have a Alps touchpads over i2c-hid or usbhid
 	and want support for its special functionalities.
 
+config HID_DUSUN_REMOTE
+	bool "DUSUN Remote Control support"
+	depends on HID
+	default n
+	---help---
+	Support for DUSUN yk8600 Remote Control (Bluetooth)
+	Say Y here if you have a DUSUN yk8600 Remote Control.
+	This option modifies hid_keyboard table in hid_input.c.
+
 endmenu
 
 endif # HID

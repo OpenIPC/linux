@@ -41,6 +41,15 @@
 #include "ion_priv.h"
 #include "compat_ion.h"
 
+#include <linux/moduleparam.h>
+
+/* Module parameter to control log level */
+int ion_debug_level = 2;
+module_param(ion_debug_level, int,
+S_IRUSR|S_IWUSR|S_IWGRP|S_IRGRP|S_IROTH); /* rw-rw-r-- */
+
+MODULE_PARM_DESC(ion_debug_level, "Higher number, more dmesg output");
+
 bool ion_buffer_fault_user_mappings(struct ion_buffer *buffer)
 {
 	return (buffer->flags & ION_FLAG_CACHED) &&
@@ -50,6 +59,11 @@ bool ion_buffer_fault_user_mappings(struct ion_buffer *buffer)
 bool ion_buffer_cached(struct ion_buffer *buffer)
 {
 	return !!(buffer->flags & ION_FLAG_CACHED);
+}
+
+bool ion_buffer_lowmem(struct ion_buffer *buffer)
+{
+	return !!(buffer->flags & ION_FLAG_LOWMEM);
 }
 
 static inline struct page *ion_buffer_page(struct page *page)
@@ -121,14 +135,20 @@ static struct ion_buffer *ion_buffer_create(struct ion_heap *heap,
 	ret = heap->ops->allocate(heap, buffer, len, align, flags);
 
 	if (ret) {
-		if (!(heap->flags & ION_HEAP_FLAG_DEFER_FREE))
+		if (!(heap->flags & ION_HEAP_FLAG_DEFER_FREE)) {
+			ION_DEBUG_PRINT(1,
+		("alloc failed -(flags (0x%x) & HEAP_FLAG_DEFER_FREE)=0 \r\n",
+		(unsigned int)heap->flags));
 			goto err2;
-
+		}
 		ion_heap_freelist_drain(heap, 0);
 		ret = heap->ops->allocate(heap, buffer, len, align,
 					  flags);
-		if (ret)
+		if (ret) {
+			ION_DEBUG_PRINT(1, ("allocate failed err(%d)\r\n",
+				ret));
 			goto err2;
+		}
 	}
 
 	if (buffer->sg_table == NULL) {
@@ -149,6 +169,8 @@ static struct ion_buffer *ion_buffer_create(struct ion_heap *heap,
 		buffer->pages = vmalloc(sizeof(struct page *) * num_pages);
 		if (!buffer->pages) {
 			ret = -ENOMEM;
+			ION_DEBUG_PRINT(1,
+("ion_buffer_fault_user_mappings - buffer->pages = 0 =>error - no memory\r\n"));
 			goto err1;
 		}
 
@@ -207,6 +229,8 @@ static void _ion_buffer_destroy(struct kref *kref)
 	struct ion_buffer *buffer = container_of(kref, struct ion_buffer, ref);
 	struct ion_heap *heap = buffer->heap;
 	struct ion_device *dev = buffer->dev;
+	ION_DEBUG_PRINT(3, ("buffer = %p heap = %p heap->flags = 0x%x\r\n",
+		buffer, heap, (unsigned int)heap->flags));
 
 	mutex_lock(&dev->buffer_lock);
 	rb_erase(&buffer->node, &dev->buffers);
@@ -623,7 +647,7 @@ static int ion_debug_client_show(struct seq_file *s, void *unused)
 
 	mutex_lock(&debugfs_mutex);
 	if (!is_client_alive(client)) {
-		seq_printf(s, "ion_client 0x%p dead, can't dump its buffers\n",
+		seq_printf(s, "ion_client 0x%pK dead, can't dump its buffers\n",
 			   client);
 		mutex_unlock(&debugfs_mutex);
 		return 0;
@@ -776,7 +800,6 @@ void ion_client_destroy(struct ion_client *client)
 	struct ion_device *dev = client->dev;
 	struct rb_node *n;
 
-	pr_debug("%s: %d\n", __func__, __LINE__);
 	mutex_lock(&debugfs_mutex);
 	while ((n = rb_first(&client->handles))) {
 		struct ion_handle *handle = rb_entry(n, struct ion_handle,
@@ -849,9 +872,6 @@ static void ion_buffer_sync_for_device(struct ion_buffer *buffer,
 	int pages = PAGE_ALIGN(buffer->size) / PAGE_SIZE;
 	int i;
 
-	pr_debug("%s: syncing for device %s\n", __func__,
-		 dev ? dev_name(dev) : "null");
-
 	if (!ion_buffer_fault_user_mappings(buffer))
 		return;
 
@@ -905,7 +925,6 @@ static void ion_vm_open(struct vm_area_struct *vma)
 	mutex_lock(&buffer->lock);
 	list_add(&vma_list->list, &buffer->vmas);
 	mutex_unlock(&buffer->lock);
-	pr_debug("%s: adding %p\n", __func__, vma);
 }
 
 static void ion_vm_close(struct vm_area_struct *vma)
@@ -913,14 +932,12 @@ static void ion_vm_close(struct vm_area_struct *vma)
 	struct ion_buffer *buffer = vma->vm_private_data;
 	struct ion_vma_list *vma_list, *tmp;
 
-	pr_debug("%s\n", __func__);
 	mutex_lock(&buffer->lock);
 	list_for_each_entry_safe(vma_list, tmp, &buffer->vmas, list) {
 		if (vma_list->vma != vma)
 			continue;
 		list_del(&vma_list->list);
 		kfree(vma_list);
-		pr_debug("%s: deleting %p\n", __func__, vma);
 		break;
 	}
 	mutex_unlock(&buffer->lock);
@@ -1069,8 +1086,11 @@ int ion_share_dma_buf_fd(struct ion_client *client, struct ion_handle *handle)
 	int fd;
 
 	dmabuf = ion_share_dma_buf(client, handle);
-	if (IS_ERR(dmabuf))
+	if (IS_ERR(dmabuf)) {
+		ION_DEBUG_PRINT(1,
+		("ion_share_dma_buf failed - dmabuf error\r\n"));
 		return PTR_ERR(dmabuf);
+	}
 
 	fd = dma_buf_fd(dmabuf, O_CLOEXEC);
 	if (fd < 0)
@@ -1210,7 +1230,6 @@ static int ion_release(struct inode *inode, struct file *file)
 {
 	struct ion_client *client = file->private_data;
 
-	pr_debug("%s: %d\n", __func__, __LINE__);
 	ion_client_destroy(client);
 	return 0;
 }
@@ -1222,7 +1241,6 @@ static int ion_open(struct inode *inode, struct file *file)
 	struct ion_client *client;
 	char debug_name[64];
 
-	pr_debug("%s: %d\n", __func__, __LINE__);
 	snprintf(debug_name, 64, "%u", task_pid_nr(current->group_leader));
 	client = ion_client_create(dev, debug_name);
 	if (IS_ERR(client))

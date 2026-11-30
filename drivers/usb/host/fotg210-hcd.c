@@ -44,6 +44,7 @@
 #include <linux/uaccess.h>
 #include <linux/platform_device.h>
 #include <linux/io.h>
+#include <linux/of.h>
 
 #include <asm/byteorder.h>
 #include <asm/irq.h>
@@ -52,6 +53,8 @@
 #define DRIVER_AUTHOR "Yuan-Hsin Chen"
 #define DRIVER_DESC "FOTG210 Host Controller (EHCI) Driver"
 static const char hcd_name[] = "fotg210_hcd";
+
+#define DRV_VERSION	"1.0.0"
 
 #undef FOTG210_URB_TRACE
 #define FOTG210_STATS
@@ -97,6 +100,8 @@ MODULE_PARM_DESC(hird, "host initiated resume duration, +1 for each 75us");
 	dev_info(fotg210_to_hcd(fotg210)->self.controller, fmt, ## args)
 #define fotg210_warn(fotg210, fmt, args...) \
 	dev_warn(fotg210_to_hcd(fotg210)->self.controller, fmt, ## args)
+
+static void fotg210_eof_init(struct fotg210_hcd *fotg210);
 
 /* check the values in the HCSPARAMS register (host controller _Structural_
  * parameters) see EHCI spec, Table 2-4 for each value
@@ -978,6 +983,9 @@ static int fotg210_reset(struct fotg210_hcd *fotg210)
 
 	fotg210->port_c_suspend = fotg210->suspended_ports =
 			fotg210->resuming_ports = 0;
+
+	fotg210_eof_init(fotg210);
+
 	return retval;
 }
 
@@ -4484,16 +4492,38 @@ static bool itd_complete(struct fotg210_hcd *fotg210, struct fotg210_itd *itd)
 			else /* (t & FOTG210_ISOC_XACTERR) */
 				desc->status = -EPROTO;
 
+#ifndef CONFIG_NVT_IVOT_PLAT_NA51068
 			/* HC need not update length with this error */
 			if (!(t & FOTG210_ISOC_BABBLE)) {
 				desc->actual_length =
 					fotg210_itdlen(urb, desc, t);
 				urb->actual_length += desc->actual_length;
 			}
+#else
+			/* HC need not update length with this error */
+			if (!(t & FOTG210_ISOC_BABBLE)) {
+				desc->actual_length = 
+					((desc)->length - fotg210_itdlen(urb, desc, t));
+				/*desc->actual_length =
+					usb_pipein((urb)->pipe) ?
+					((desc)->length - fotg210_itdlen(urb, desc, t))
+					: fotg210_itdlen(urb, desc, t);*/
+				urb->actual_length += desc->actual_length;
+			}
+#endif
 		} else if (likely((t & FOTG210_ISOC_ACTIVE) == 0)) {
+#ifndef CONFIG_NVT_IVOT_PLAT_NA51068
 			desc->status = 0;
 			desc->actual_length = fotg210_itdlen(urb, desc, t);
 			urb->actual_length += desc->actual_length;
+#else
+			desc->status = 0;
+			desc->actual_length = ((desc)->length - fotg210_itdlen(urb, desc, t));
+			/* desc->actual_length = usb_pipein((urb)->pipe) ?
+				((desc)->length - fotg210_itdlen(urb, desc, t))
+				: fotg210_itdlen(urb, desc, t);*/
+			urb->actual_length += desc->actual_length;
+#endif
 		} else {
 			/* URB was too late */
 			desc->status = -EXDEV;
@@ -5522,6 +5552,7 @@ static int fotg210_get_frame(struct usb_hcd *hcd)
 MODULE_DESCRIPTION(DRIVER_DESC);
 MODULE_AUTHOR(DRIVER_AUTHOR);
 MODULE_LICENSE("GPL");
+MODULE_VERSION(DRV_VERSION);
 
 static const struct hc_driver fotg210_fotg210_hc_driver = {
 	.description		= hcd_name,
@@ -5582,6 +5613,77 @@ static void fotg210_init(struct fotg210_hcd *fotg210)
 	iowrite32(value, &fotg210->regs->otgcsr);
 }
 
+static void fotg210_eof_init(struct fotg210_hcd *fotg210)
+{
+	u32 value;
+
+	/* Clear EOF1=3[3:2] EOF2[5:4]=0 */
+	value = ioread32(fotg210->base_addr + 0x40);
+	value &= ~(0x3 << 4);
+	value &= ~(0x3 << 2);
+	value |=  (0x3 << 2);
+	iowrite32(value, fotg210->base_addr + 0x40);
+}
+
+static void fotg210_hw_init(struct fotg210_hcd *fotg210)
+{
+	u32 value;
+
+	pr_info("fotg210_hw_init\n");
+
+#ifdef CONFIG_NVT_FPGA_EMULATION
+	if (fotg210->channel == FOTG210_1) {
+		/* Set to USB channel 2 */
+		value = ioread32(fotg210->base_addr + 0x1D8);
+		iowrite32(value | (0x1 << 23), fotg210->base_addr + 0x1D8);
+	}
+#endif
+	/* Clear DEVPHY_SUSPEND[5] */
+	value = ioread32(fotg210->base_addr + 0x1C8);
+	iowrite32(value & ~(0x1 << 31), fotg210->base_addr + 0x1C8);
+
+	/* Force USB2.0 VBUSI input signal level to HIGH */
+	/* Force USB2.0 ID input signal level to LOW (Host) */
+	value = ioread32(fotg210->base_addr + 0x1D8);
+	value &= ~0xFF;
+	value |= 0x22;
+	value |= (0x1 << 20);
+	value &= ~(0x1 << 21);
+	iowrite32(value, fotg210->base_addr + 0x1D8);
+
+	/* Clear FORCE_FS[9] and handle HALF_SPEED[1] */
+	value = ioread32(fotg210->base_addr + 0x100);
+	value &= ~(0x1 << 9);
+#ifdef CONFIG_NVT_FPGA_EMULATION
+	value |= (0x1 << 1);
+#endif
+	iowrite32(value, fotg210->base_addr + 0x100);
+
+	/* Clear HOSTPHY_SUSPEND[6] */
+	value = ioread32(fotg210->base_addr + 0x40);
+	value &= ~(0x3F << 16);
+	value |=  (0x22 << 16);
+	value &= ~(0x1 << 6);
+	iowrite32(value, fotg210->base_addr + 0x40);
+
+	/* A_BUS_DROP[5] = 0 */
+	value = ioread32(fotg210->base_addr + 0x80);
+	iowrite32(value & ~(0x1 << 5), fotg210->base_addr + 0x80);
+
+	/* A_BUS_REQ[4] = 1 */
+	value = ioread32(fotg210->base_addr + 0x80);
+	iowrite32(value | (0x1 << 4), fotg210->base_addr + 0x80);
+
+
+	if (fotg210->channel == FOTG210_0) {
+		iowrite32(0x30, fotg210->phy_base_addr + 0x140);
+		iowrite32(0x68, fotg210->phy_base_addr + 0x148);
+		iowrite32(0x20, fotg210->phy_base_addr + 0x144);
+		udelay(2);
+		iowrite32(0x00, fotg210->phy_base_addr + 0x144);
+	}
+}
+
 /**
  * fotg210_hcd_probe - initialize faraday FOTG210 HCDs
  *
@@ -5597,11 +5699,18 @@ static int fotg210_hcd_probe(struct platform_device *pdev)
 	int irq;
 	int retval = -ENODEV;
 	struct fotg210_hcd *fotg210;
+	u32 channel, phy_reg;
 
 	if (usb_disabled())
 		return -ENODEV;
 
 	pdev->dev.power.power_state = PMSG_ON;
+
+	of_property_read_u32(pdev->dev.of_node, "phy_reg",
+				&phy_reg);
+
+	of_property_read_u32(pdev->dev.of_node, "channel",
+				&channel);
 
 	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
 	if (!res) {
@@ -5635,6 +5744,37 @@ static int fotg210_hcd_probe(struct platform_device *pdev)
 	fotg210 = hcd_to_fotg210(hcd);
 
 	fotg210->caps = hcd->regs;
+	fotg210->base_addr = hcd->regs;
+
+	if (channel) {
+		fotg210->channel = FOTG210_1;
+		fotg210->phy_clk = clk_get(NULL, "u2host_phy_clk1");
+	} else {
+		fotg210->channel = FOTG210_0;
+		fotg210->phy_clk = clk_get(NULL, "u2host_phy_clk0");
+	}
+
+	if (!IS_ERR(fotg210->phy_clk)) {
+		clk_prepare(fotg210->phy_clk);
+		clk_enable(fotg210->phy_clk);
+	} else {
+		pr_err("%s: otgphy_clk not found\n", __func__);
+		goto failed;
+	}
+
+	fotg210->clk = clk_get(dev, dev_name(dev));
+	if (!IS_ERR(fotg210->clk)) {
+		clk_prepare(fotg210->clk);
+		clk_enable(fotg210->clk);
+	} else {
+		pr_err("%s: %s not found\n", __func__, dev_name(&pdev->dev));
+		goto failed;
+	}
+
+	if (phy_reg)
+		fotg210->phy_base_addr = (u32) ioremap_nocache(phy_reg, 0x300);
+
+	fotg210_hw_init(fotg210);
 
 	retval = fotg210_setup(hcd);
 	if (retval)
@@ -5677,9 +5817,21 @@ static int fotg210_hcd_remove(struct platform_device *pdev)
 	return 0;
 }
 
+#ifdef CONFIG_OF
+static const struct of_device_id fotg210_hcd_dt_ids[] = {
+	{ .compatible = "nvt,fotg210_hcd" },
+	{ .compatible = "nvt,fotg210_hcd2" },
+	{ .compatible = "nvt,ehci-nvtivot" },
+	{ }
+};
+
+MODULE_DEVICE_TABLE(of, fotg210_hcd_dt_ids);
+#endif
+
 static struct platform_driver fotg210_hcd_driver = {
 	.driver = {
-		.name   = "fotg210-hcd",
+		.name   = "fotg210_hcd", /*"fotg210-hcd",*/
+		.of_match_table = of_match_ptr(fotg210_hcd_dt_ids),
 	},
 	.probe  = fotg210_hcd_probe,
 	.remove = fotg210_hcd_remove,

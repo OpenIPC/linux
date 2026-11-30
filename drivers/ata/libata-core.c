@@ -171,6 +171,12 @@ static int atapi_an;
 module_param(atapi_an, int, 0444);
 MODULE_PARM_DESC(atapi_an, "Enable ATAPI AN media presence notification (0=0ff [default], 1=on)");
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+int msgon = 0;
+module_param(msgon, int, 0444);
+MODULE_PARM_DESC(msgon, "link message on/off (0=0ff [default], 1=on)");
+#endif
+
 MODULE_AUTHOR("Jeff Garzik");
 MODULE_DESCRIPTION("Library module for ATA devices");
 MODULE_LICENSE("GPL");
@@ -388,7 +394,10 @@ static void ata_force_link_limits(struct ata_link *link)
 		/* only honor the first spd limit */
 		if (!did_spd && fe->param.spd_limit) {
 			link->hw_sata_spd_limit = (1 << fe->param.spd_limit) - 1;
-			ata_link_notice(link, "FORCE: PHY spd limit set to %s\n",
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+			if (msgon)
+#endif
+				ata_link_notice(link, "FORCE: PHY spd limit set to %s\n",
 					fe->param.name);
 			did_spd = true;
 		}
@@ -396,7 +405,10 @@ static void ata_force_link_limits(struct ata_link *link)
 		/* let lflags stack */
 		if (fe->param.lflags) {
 			link->flags |= fe->param.lflags;
-			ata_link_notice(link,
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+			if (msgon)
+#endif
+				ata_link_notice(link,
 					"FORCE: link flag 0x%x forced -> 0x%x\n",
 					fe->param.lflags, link->flags);
 		}
@@ -2489,6 +2501,10 @@ int ata_dev_configure(struct ata_device *dev)
 
 			/* print device info to dmesg */
 			if (ata_msg_drv(ap) && print_info) {
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+				if (msgon)
+#endif
+				{
 				ata_dev_info(dev, "%s: %s, %s, max %s\n",
 					     revbuf, modelbuf, fwrevbuf,
 					     ata_mode_string(xfer_mask));
@@ -2496,6 +2512,7 @@ int ata_dev_configure(struct ata_device *dev)
 					     "%llu sectors, multi %u: %s %s\n",
 					(unsigned long long)dev->n_sectors,
 					dev->multi_count, lba_desc, ncq_desc);
+				}
 			}
 		} else {
 			/* CHS */
@@ -2514,6 +2531,10 @@ int ata_dev_configure(struct ata_device *dev)
 
 			/* print device info to dmesg */
 			if (ata_msg_drv(ap) && print_info) {
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+				if (msgon)
+#endif
+				{
 				ata_dev_info(dev, "%s: %s, %s, max %s\n",
 					     revbuf,	modelbuf, fwrevbuf,
 					     ata_mode_string(xfer_mask));
@@ -2522,6 +2543,7 @@ int ata_dev_configure(struct ata_device *dev)
 					     (unsigned long long)dev->n_sectors,
 					     dev->multi_count, dev->cylinders,
 					     dev->heads, dev->sectors);
+				}
 			}
 		}
 
@@ -2894,13 +2916,18 @@ static void sata_print_link_status(struct ata_link *link)
 		return;
 	sata_scr_read(link, SCR_CONTROL, &scontrol);
 
-	if (ata_phys_link_online(link)) {
-		tmp = (sstatus >> 4) & 0xf;
-		ata_link_info(link, "SATA link up %s (SStatus %X SControl %X)\n",
-			      sata_spd_string(tmp), sstatus, scontrol);
-	} else {
-		ata_link_info(link, "SATA link down (SStatus %X SControl %X)\n",
-			      sstatus, scontrol);
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (msgon)
+#endif
+	{
+		if (ata_phys_link_online(link)) {
+			tmp = (sstatus >> 4) & 0xf;
+			ata_link_info(link, "SATA link up %s (SStatus %X SControl %X)\n",
+				      sata_spd_string(tmp), sstatus, scontrol);
+		} else {
+			ata_link_info(link, "SATA link down (SStatus %X SControl %X)\n",
+				      sstatus, scontrol);
+		}
 	}
 }
 
@@ -2988,8 +3015,10 @@ int sata_down_spd_limit(struct ata_link *link, u32 spd_limit)
 	}
 
 	link->sata_spd_limit = mask;
-
-	ata_link_warn(link, "limiting SATA link speed to %s\n",
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (msgon)
+#endif
+		ata_link_warn(link, "limiting SATA link speed to %s\n",
 		      sata_spd_string(fls(mask)));
 
 	return 0;
@@ -2999,6 +3028,9 @@ static int __sata_set_spd_needed(struct ata_link *link, u32 *scontrol)
 {
 	struct ata_link *host_link = &link->ap->link;
 	u32 limit, target, spd;
+	#if 0//NVT_SATA_TEST
+	static u32 counter = 0;
+	#endif
 
 	limit = link->sata_spd_limit;
 
@@ -3014,7 +3046,25 @@ static int __sata_set_spd_needed(struct ata_link *link, u32 *scontrol)
 	else
 		target = fls(limit);
 
+	#if 0//NVT_SATA_TEST
+	counter++;
+
+	#if 1
+	target =2;
+	printk("KLINS force to gen2!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  %d\r\n",counter);
+	#else
+	target =1;
+	printk("KLINS force to gen1!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  %d\r\n",counter);
+	#endif
+	#endif
+
 	spd = (*scontrol >> 4) & 0xf;
+
+	#if 1
+	if((spd != 0) && (spd < target))
+		target = spd;
+	#endif
+
 	*scontrol = (*scontrol & ~0xf0) | ((target & 0xf) << 4);
 
 	return spd != target;
@@ -3371,7 +3421,10 @@ int ata_down_xfermask_limit(struct ata_device *dev, unsigned int sel)
 			snprintf(buf, sizeof(buf), "%s",
 				 ata_mode_string(xfer_mask));
 
-		ata_dev_warn(dev, "limiting speed to %s\n", buf);
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+		if (msgon)
+#endif
+			ata_dev_warn(dev, "limiting speed to %s\n", buf);
 	}
 
 	ata_unpack_xfermask(xfer_mask, &dev->pio_mask, &dev->mwdma_mask,
@@ -3450,7 +3503,10 @@ static int ata_dev_set_mode(struct ata_device *dev)
 	DPRINTK("xfer_shift=%u, xfer_mode=0x%x\n",
 		dev->xfer_shift, (int)dev->xfer_mode);
 
-	ata_dev_info(dev, "configured for %s%s\n",
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51068)
+	if (msgon)
+#endif
+		ata_dev_info(dev, "configured for %s%s\n",
 		     ata_mode_string(ata_xfer_mode2mask(dev->xfer_mode)),
 		     dev_err_whine);
 
@@ -6865,6 +6921,11 @@ static void __init ata_parse_force_param(void)
 static int __init ata_init(void)
 {
 	int rc;
+
+	// Limit to GEN2 3.0Gbps as default
+	if(ata_force_param_buf[0] == 0) {
+		ata_force_param_buf[0] = 0x33;//'3'
+	}
 
 	ata_parse_force_param();
 

@@ -112,6 +112,16 @@ config BLK_CMDLINE_PARSER
 
 	See Documentation/block/cmdline-partition.txt for more information.
 
+config BLK_NPARTS_UEVENT
+	bool "Block device add uevent to show number of partitions"
+	default n
+	---help---
+	Enabling this option allows to show number of partitions on disk. This
+	used to get how many total number of partitions. It is useful for to 
+	mange callback functions in some applications.
+
+	If unsure, say N.
+
 menu "Partition Types"
 
 source "block/partitions/Kconfig"

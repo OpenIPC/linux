@@ -87,6 +87,7 @@
 #include <linux/slab.h>
 #include <linux/flex_array.h>
 #include <linux/posix-timers.h>
+#include <linux/cpufreq_times.h>
 #ifdef CONFIG_HARDWALL
 #include <asm/hardwall.h>
 #endif
@@ -95,6 +96,10 @@
 #include "fd.h"
 
 #include "../../lib/kstrtox.h"
+#ifdef CONFIG_KDEBUGD_RSS_INFO
+#include <linux/vmalloc.h>
+#include <linux/version.h>
+#endif
 
 /* NOTE:
  *	Implementing inode permission operations in /proc is almost
@@ -2482,6 +2487,129 @@ out:
 	return 0;
 }
 
+#ifdef CONFIG_KDEBUGD_RSS_INFO
+
+#define K(x) ((x) << (PAGE_SHIFT-10))
+#define STRING_LENGTH 48
+
+struct kernel_usage {
+	unsigned long slab;
+	unsigned long slab_unreclaimable;
+	unsigned long page_table;
+	unsigned long vmalloc_used;
+	unsigned long kernel_stack;
+	unsigned long kernel_total;
+};
+
+void get_kernel_usage(struct kernel_usage *ku)
+{
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(4,1,10)
+	struct vmalloc_info vmi;
+#endif
+	struct task_struct *p;
+	unsigned int number_of_task = 0;
+	unsigned long kernel_stack = 0;
+
+	for_each_process(p)
+		number_of_task++;
+
+	kernel_stack = (THREAD_SIZE * number_of_task)/PAGE_SIZE;
+
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(4,1,10)
+	get_vmalloc_info(&vmi);
+#endif
+
+	ku->slab = K(global_page_state(NR_SLAB_RECLAIMABLE)
+		     + global_page_state(NR_SLAB_UNRECLAIMABLE));
+	ku->slab_unreclaimable = K(global_page_state(NR_SLAB_UNRECLAIMABLE));
+	ku->page_table = K(global_page_state(NR_PAGETABLE));
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(4,1,10)
+	ku->vmalloc_used = (vmi.used >> 10);
+#else
+	ku->vmalloc_used = 0ul;
+#endif
+	ku->kernel_stack = K(kernel_stack);
+	ku->kernel_total = ku->slab + ku->page_table + ku->vmalloc_used + ku->kernel_stack;
+}
+
+static int show_rss(struct seq_file *m, void *v)
+{
+	struct inode *inode = m->private;
+	struct task_struct *task = get_proc_task(inode);
+	struct mm_struct *mm;
+	int i;
+	unsigned long cur_cnt[VMAG_CNT], max_cnt[VMAG_CNT];
+	unsigned long tot_max_cnt = 0;
+	unsigned long tot_cur_cnt = 0;
+
+	struct kernel_usage kernel_mem = {0,};
+
+	if (!task)
+		return 0;
+
+	mm = get_task_mm(task);
+	if (!mm)
+		return 0;
+
+	down_read(&mm->mmap_sem);
+	for (i = 0; i < VMAG_CNT; i++) {
+		get_rss_cnt(mm, i, &cur_cnt[i], &max_cnt[i]);
+		tot_max_cnt += max_cnt[i];
+	}
+	up_read(&mm->mmap_sem);
+
+	for (i = 0; i < VMAG_CNT; i++)
+		tot_cur_cnt += cur_cnt[i];
+
+	get_kernel_usage(&kernel_mem);
+
+	/* print usage count : human readable */
+	seq_printf(m,   " =======================\n"
+		"  Process Max : %7luK\n"
+		"     Code Max : %7luK\n"
+		"     Data Max : %7luK\n"
+		"  LibCode Max : %7luK\n"
+		"  LibData Max : %7luK\n"
+		" Heap-BRK Max : %7luK\n"
+		"    Stack Max : %7luK\n"
+		"    Other Max : %7luK\n"
+		" =======================\n"
+		"  Process Cur : %7luK\n"
+		"     Code Cur : %7luK\n"
+		"     Data Cur : %7luK\n"
+		"  LibCode Cur : %7luK\n"
+		"  LibData Cur : %7luK\n"
+		" Heap-BRK Cur : %7luK\n"
+		"    Stack Cur : %7luK\n"
+		"    Other Cur : %7luK\n"
+		" =======================\n"
+		"         Slab : %7luK (%luK)\n"
+		"     PageTabe : %7luK\n"
+		"  VmallocUsed : %7luK\n"
+		"  KernelStack : %7luK\n"
+		" Kernel Total : %7luK\n",
+		K(tot_max_cnt), K(max_cnt[0]), K(max_cnt[1]), K(max_cnt[2]), K(max_cnt[3]), K(max_cnt[4]), K(max_cnt[5]), K(max_cnt[6]),
+		K(tot_cur_cnt), K(cur_cnt[0]), K(cur_cnt[1]), K(cur_cnt[2]), K(cur_cnt[3]), K(cur_cnt[4]), K(cur_cnt[5]), K(cur_cnt[6]),
+		kernel_mem.slab, kernel_mem.slab_unreclaimable, kernel_mem.page_table, kernel_mem.vmalloc_used, kernel_mem.kernel_stack, kernel_mem.kernel_total);
+
+	mmput(mm);
+
+	return 0;
+}
+
+static int rss_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, show_rss, inode);
+}
+
+const struct file_operations proc_pid_rss_operations = {
+	.open = rss_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+#endif  /* CONFIG_KDEBUGD_RSS_INFO ends */
+
 #ifdef CONFIG_SECURITY
 static ssize_t proc_pid_attr_read(struct file * file, char __user * buf,
 				  size_t count, loff_t *ppos)
@@ -2917,6 +3045,9 @@ static const struct pid_entry tgid_base_stuff[] = {
 	REG("smaps",      S_IRUGO, proc_pid_smaps_operations),
 	REG("pagemap",    S_IRUSR, proc_pagemap_operations),
 #endif
+#ifdef CONFIG_KDEBUGD_RSS_INFO
+	REG("rss",	S_IRUGO, proc_pid_rss_operations),
+#endif
 #ifdef CONFIG_SECURITY
 	DIR("attr",       S_IRUGO|S_IXUGO, proc_attr_dir_inode_operations, proc_attr_dir_operations),
 #endif
@@ -2967,6 +3098,9 @@ static const struct pid_entry tgid_base_stuff[] = {
 	REG("timers",	  S_IRUGO, proc_timers_operations),
 #endif
 	REG("timerslack_ns", S_IRUGO|S_IWUGO, proc_pid_set_timerslack_ns_operations),
+#ifdef CONFIG_CPU_FREQ_TIMES
+	ONE("time_in_state", 0444, proc_time_in_state_show),
+#endif
 };
 
 static int proc_tgid_base_readdir(struct file *file, struct dir_context *ctx)
@@ -3308,6 +3442,9 @@ static const struct pid_entry tid_base_stuff[] = {
 	REG("smaps",     S_IRUGO, proc_tid_smaps_operations),
 	REG("pagemap",    S_IRUSR, proc_pagemap_operations),
 #endif
+#ifdef CONFIG_KDEBUGD_RSS_INFO
+	REG("rss",	S_IRUGO, proc_pid_rss_operations),
+#endif
 #ifdef CONFIG_SECURITY
 	DIR("attr",      S_IRUGO|S_IXUGO, proc_attr_dir_inode_operations, proc_attr_dir_operations),
 #endif
@@ -3350,6 +3487,9 @@ static const struct pid_entry tid_base_stuff[] = {
 	REG("gid_map",    S_IRUGO|S_IWUSR, proc_gid_map_operations),
 	REG("projid_map", S_IRUGO|S_IWUSR, proc_projid_map_operations),
 	REG("setgroups",  S_IRUGO|S_IWUSR, proc_setgroups_operations),
+#endif
+#ifdef CONFIG_CPU_FREQ_TIMES
+	ONE("time_in_state", 0444, proc_time_in_state_show),
 #endif
 };
 

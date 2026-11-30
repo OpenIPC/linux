@@ -95,6 +95,36 @@ config MTD_M25P80
 	  if you want to specify device partitioning or to use a device which
 	  doesn't support the JEDEC ID instruction.
 
+config MTD_NVT_SPI_FLASH
+	tristate "Novatek SPI flash driver"
+	depends on PLAT_NOVATEK
+	help
+	  This enables access to most modern SPI flash chips, used for
+	  program and data storage.   Series supported include Atmel AT26DF,
+	  Spansion S25SL, SST 25VF, ST M25P, and Winbond W25X.  Other chips
+	  are supported as well.  See the driver source for the current list,
+	  or to add other chips.
+
+	  Note that the original DataFlash chips (AT45 series, not AT26DF),
+	  need an entirely different driver.
+
+	  Set up your spi devices with the right board-specific platform data,
+	  if you want to specify device partitioning or to use a device which
+	  doesn't support the JEDEC ID instruction.
+
+config MTD_NVT_SPI_USE_STBC_ALIAS_NAME
+	bool "Novatek SPI flash driver - USE STBC alias name for MTD name"
+	depends on MTD_NVT_SPI_FLASH
+	default n
+	help
+	  This enable STBC alias name for MTD name. It can be more convenience
+	  for nvt_part_name use.
+	  For example:
+		  Disable (MTD_NVT_SPI_USE_STBC_ALIAS_NAME = n):
+			  /dev/nvt_part_name/mtd_s25fl064k
+		  Enable (MTD_NVT_SPI_USE_STBC_ALIAS_NAME = y):
+			  /dev/nvt_part_name/mtd_spi_stbc
+
 config MTD_SPEAR_SMI
 	tristate "SPEAR MTD NOR Support through SMI controller"
 	depends on PLAT_SPEAR

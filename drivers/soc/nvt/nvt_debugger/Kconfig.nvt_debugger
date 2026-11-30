@@ -1,0 +1,26 @@
+menu "NVT kernel debugger"
+
+config NVTDBG_CORE
+	bool "Novatek Kernel debugger tool core"
+	default y
+	help
+	  Novatek kernel debugger tool core infrastructure
+
+config NVTDBG_TASK_KER_BTRACE_BY_PID
+	bool "dump task kernel backtrace by pid"
+	default y
+	depends on NVTDBG_CORE
+	help
+	  Dump task kernel backtrace by pid
+
+config NVTDBG_HW_BREAKPOINT_SET
+	bool "Watch point setting/test"
+	default y
+	depends on NVTDBG_CORE
+	depends on HAVE_HW_BREAKPOINT
+	depends on !KDEBUGD
+	help
+	  Set watched address, value and repeat times
+	  If it matches conditions, it will dump backtrace
+
+endmenu

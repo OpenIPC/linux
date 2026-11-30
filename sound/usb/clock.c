@@ -287,6 +287,11 @@ static int set_sample_rate_v1(struct snd_usb_audio *chip, int iface,
 	unsigned int ep;
 	unsigned char data[3];
 	int err, crate;
+#ifdef CONFIG_USB_NVT_COMPAT
+	#define NVT_ERRCNT_RATELIMITED	8	// errcnt >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()
+	// Continuous error count
+	static int errcnt = 0;
+#endif
 
 	if (get_iface_desc(alts)->bNumEndpoints < 1)
 		return -EINVAL;
@@ -303,10 +308,35 @@ static int set_sample_rate_v1(struct snd_usb_audio *chip, int iface,
 				   USB_TYPE_CLASS | USB_RECIP_ENDPOINT | USB_DIR_OUT,
 				   UAC_EP_CS_ATTR_SAMPLE_RATE << 8, ep,
 				   data, sizeof(data))) < 0) {
+#ifdef CONFIG_USB_NVT_COMPAT
+		// In some case, user space library will keep calling this API
+		// even return with error code. This will print massive messages
+		// and block the normal operation.
+		// We need to constrain the UART message to keep system working.
+		// Calling dev_err_ratelimited() might supress non-massive message.
+		// So we only call the dev_err_ratelimited() API when we encounter
+		// continuous error.
+
+		// Continuous error count < NVT_ERRCNT_RATELIMITED, normal case
+		if (likely(errcnt < NVT_ERRCNT_RATELIMITED))
+			dev_err(&dev->dev, "%d:%d: cannot set freq %d to ep %#x\n",
+				iface, fmt->altsetting, rate, ep);
+		// Continuous error count >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()!
+		else
+			dev_err_ratelimited(&dev->dev, "%d:%d: cannot set freq %d to ep %#x(ratelimited)\n",
+				iface, fmt->altsetting, rate, ep);
+		errcnt++;
+#else
 		dev_err(&dev->dev, "%d:%d: cannot set freq %d to ep %#x\n",
 			iface, fmt->altsetting, rate, ep);
+#endif
 		return err;
 	}
+
+#ifdef CONFIG_USB_NVT_COMPAT
+	// Succeed! reset the error count
+	errcnt = 0;
+#endif
 
 	/* Don't check the sample rate for devices which we know don't
 	 * support reading */
@@ -378,6 +408,12 @@ static int set_sample_rate_v2(struct snd_usb_audio *chip, int iface,
 	cs_desc = snd_usb_find_clock_source(chip->ctrl_intf, clock);
 	writeable = uac2_control_is_writeable(cs_desc->bmControls, UAC2_CS_CONTROL_SAM_FREQ - 1);
 	if (writeable) {
+#ifdef CONFIG_USB_NVT_COMPAT
+		#define NVT_ERRCNT_RATELIMITED	8	// errcnt >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()
+		// Continuous error count
+		static int errcnt = 0;
+#endif
+
 		data = cpu_to_le32(rate);
 		err = snd_usb_ctl_msg(dev, usb_sndctrlpipe(dev, 0), UAC2_CS_CUR,
 				      USB_TYPE_CLASS | USB_RECIP_INTERFACE | USB_DIR_OUT,
@@ -385,11 +421,38 @@ static int set_sample_rate_v2(struct snd_usb_audio *chip, int iface,
 				      snd_usb_ctrl_intf(chip) | (clock << 8),
 				      &data, sizeof(data));
 		if (err < 0) {
+#ifdef CONFIG_USB_NVT_COMPAT
+			// In some case, user space library will keep calling this API
+			// even return with error code. This will print massive messages
+			// and block the normal operation.
+			// We need to constrain the UART message to keep system working.
+			// Calling dev_err_ratelimited() might supress non-massive message.
+			// So we only call the dev_err_ratelimited() API when we encounter
+			// continuous error.
+
+			// Continuous error count < NVT_ERRCNT_RATELIMITED, normal case
+			if (likely(errcnt < NVT_ERRCNT_RATELIMITED))
+				usb_audio_err(chip,
+					"%d:%d: cannot set freq %d (v2): err %d\n",
+					iface, fmt->altsetting, rate, err);
+			// Continuous error count >= NVT_ERRCNT_RATELIMITED, call dev_err_ratelimited()!
+			else
+				dev_err_ratelimited(&(chip)->dev->dev,
+					"%d:%d: cannot set freq %d (v2): err %d(ratelimited)\n",
+					iface, fmt->altsetting, rate, err);
+			errcnt++;
+#else
 			usb_audio_err(chip,
 				"%d:%d: cannot set freq %d (v2): err %d\n",
 				iface, fmt->altsetting, rate, err);
+#endif
 			return err;
 		}
+
+#ifdef CONFIG_USB_NVT_COMPAT
+		// Succeed! reset the error count
+		errcnt = 0;
+#endif
 
 		cur_rate = get_sample_rate_v2(chip, iface, fmt->altsetting, clock);
 	} else {

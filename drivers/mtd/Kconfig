@@ -332,10 +332,27 @@ source "drivers/mtd/nand/Kconfig"
 
 source "drivers/mtd/onenand/Kconfig"
 
+source "drivers/mtd/spiflash/Kconfig"
+
 source "drivers/mtd/lpddr/Kconfig"
 
 source "drivers/mtd/spi-nor/Kconfig"
 
 source "drivers/mtd/ubi/Kconfig"
+
+config ENABLE_NVT_MTD_VHASH
+	bool "Enable nvt mtd vhash check"
+	depends on MTD
+	default n
+	help
+	  We default disable this feature.
+	  If unsure, select n.
+
+config NVT_MTD_EC_STATISTIC
+	bool "MTD NAND erase counter statistic tool"
+	default n
+	depends on MTD_NAND
+	help
+	  Enable NAND erase counter statistic tool.
 
 endif # MTD

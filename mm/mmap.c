@@ -127,6 +127,174 @@ void vma_set_page_prot(struct vm_area_struct *vma)
 	WRITE_ONCE(vma->vm_page_prot, vm_page_prot);
 }
 
+#ifdef CONFIG_KDEBUGD_RSS_INFO
+
+#define VMAG_RWXS_MASK	(VM_READ|VM_WRITE|VM_EXEC|VM_SHARED)
+#define VMAG_RWS_MASK	(VM_READ|VM_WRITE|VM_SHARED)
+#define VFN_UP(x)	(((x) + PAGE_SIZE-1) >> PAGE_SHIFT)
+#define VFN_DOWN(x)	((x) >> PAGE_SHIFT)
+
+int _get_group_idx(struct mm_struct *mm, unsigned long flags,
+		    struct file *file, unsigned long start, unsigned long end){
+
+	unsigned int Islibcode = 0;
+	unsigned int Islibdata = 0;
+
+	/* code : (file && (r-xp)) */
+	if (file && (flags & VMAG_RWXS_MASK) == (VM_READ|VM_EXEC)) {
+		/*
+		If the value of mm->end_code,mm->end_data equal zero,
+		we can't check where this vma is included in.(main region? or library region?)
+		To reserve this problem we serarch ".so" string in the name of mapped file.
+		When searching is completed, strstr string library returns valid value(not NULL).
+		So, we can work around this problem.
+		If we find better solution, we will fix it.
+		*/
+		Islibcode = (mm->end_code != 0);
+		Islibcode = Islibcode && !(VFN_DOWN(mm->start_code) <= VFN_DOWN(start) && VFN_UP(end) <= VFN_UP(mm->end_code));
+		Islibcode = Islibcode || (mm->end_code == 0 && strstr(file->f_path.dentry->d_iname, ".so"));
+
+		if (Islibcode)
+			return VMAG_LIBCODE;
+
+		return VMAG_CODE;
+	}
+	/* data : (file && (rw*p) && exec file) */
+	else if (file && (flags & VMAG_RWS_MASK) == (VM_READ|VM_WRITE)
+		&& (file->f_path.dentry->d_inode->i_mode & S_IXUGO)) {
+
+		Islibdata = (mm->end_data != 0);
+		Islibdata = Islibdata && !(VFN_DOWN(mm->start_data) <= VFN_DOWN(start) && VFN_UP(end) <= VFN_UP(mm->end_data));
+		Islibdata = Islibdata || (mm->end_data == 0 && strstr(file->f_path.dentry->d_iname, ".so"));
+
+		if (Islibdata)
+			return VMAG_LIBDATA;
+
+		return VMAG_DATA;
+	}
+	/* HEAP : !file && (rw*p) && brk */
+	else if (!file && ((flags & VMAG_RWS_MASK) == (VM_READ|VM_WRITE))
+			&& (VFN_DOWN(start) <= VFN_DOWN(mm->brk) && VFN_UP(end) >= VFN_UP(mm->start_brk))) {
+
+		return VMAG_HEAP;
+	}
+#ifdef CONFIG_STACK_GROWSUP
+	/* user stack : VM_GROWSUP */
+	else if (flags & VM_GROWSUP)
+		return VMAG_STACK;
+#else
+	/* user stack : VM_GROWSDOWN */
+	else if (flags & VM_GROWSDOWN)
+		return VMAG_STACK;
+#endif
+	/*
+	 * mmap : anon && (rw-p)
+	 *   cond |= (!vma->vm_file
+	 *   && (vma->vm_flags & mask) == (VM_READ|VM_WRITE));
+	 * shm  : (rw-s)
+	 */
+	else
+		return VMAG_OTHER;
+}
+
+inline int get_group_idx(struct vm_area_struct *vma)
+{
+	return _get_group_idx(vma->vm_mm, vma->vm_flags, vma->vm_file,
+			      vma->vm_start, vma->vm_end);
+}
+
+void inc_rss_counter(struct vm_area_struct *vma, unsigned long value)
+{
+	struct mm_struct *mm = vma->vm_mm;
+	int idx = get_group_idx(vma);
+
+	mm->curr_rss[idx] += value;
+	if (mm->max_rss[idx] <= mm->curr_rss[idx])
+		mm->max_rss[idx] += value;
+}
+EXPORT_SYMBOL(inc_rss_counter);
+
+void dec_rss_counter(struct vm_area_struct *vma, unsigned long value)
+{
+	struct mm_struct *mm = vma->vm_mm;
+	int idx = get_group_idx(vma);
+
+	mm->curr_rss[idx] -= value;
+}
+EXPORT_SYMBOL(dec_rss_counter);
+
+int get_rss_cnt(struct mm_struct *mm, int group, unsigned long *cur, unsigned long *max)
+{
+	if (cur)
+		*cur = mm->curr_rss[group];
+	if (max)
+		*max = mm->max_rss[group];
+	return 0;
+}
+
+int is_page_present(struct mm_struct *mm, unsigned long address)
+{
+	pgd_t *pgd;
+	pud_t *pud;
+	pmd_t *pmd;
+	pte_t *ptep, pte;
+	unsigned long pfn;
+
+	pgd = pgd_offset(mm, address);
+	if (pgd_none(*pgd) || unlikely(pgd_bad(*pgd)))
+		goto out;
+
+	pud = pud_offset(pgd, address);
+	if (pud_none(*pud) || unlikely(pud_bad(*pud)))
+		goto out;
+
+	pmd = pmd_offset(pud, address);
+	if (pmd_none(*pmd) || unlikely(pmd_bad(*pmd)))
+		goto out;
+
+
+	ptep = pte_offset_map(pmd, address);
+	if (!ptep)
+		goto out;
+
+	pte = *ptep;
+	pte_unmap(ptep);
+	if (pte_present(pte)) {
+		pfn = pte_pfn(pte);
+		if (pfn_valid(pfn))
+			return 1;
+	}
+
+out:
+	return 0;
+}
+
+int get_vma_rss(struct vm_area_struct *vma)
+{
+	int nr = 0;
+	unsigned long addr = vma->vm_start;
+	struct mm_struct *mm = vma->vm_mm;
+
+	spin_lock(&mm->page_table_lock);
+	do {
+		cond_resched_lock(&mm->page_table_lock);
+		nr += is_page_present(mm, addr);
+		addr += PAGE_SIZE;
+	} while (addr < vma->vm_end);
+	spin_unlock(&mm->page_table_lock);
+	return nr;
+}
+
+#else
+int _get_group_idx(struct mm_struct *mm, unsigned long flags, struct file *file, unsigned long start, unsigned long end) { return 0; }
+int get_group_idx(struct vm_area_struct *vma) { return 0; }
+void inc_rss_counter(struct vm_area_struct *vma, unsigned long value) {}
+void dec_rss_counter(struct vm_area_struct *vma, unsigned long value) {}
+int get_rss_cnt(struct mm_struct *mm, int group, unsigned long *cur, unsigned long *max) { return 0; }
+int is_page_present(struct mm_struct *mm, unsigned long address) { return 0; }
+int get_vma_rss(struct vm_area_struct *vma) { return 0; }
+#endif  /* CONFIG_KDEBUGD_RSS_INFO */
+
 /*
  * Requires inode->i_mapping->i_mmap_rwsem
  */
@@ -970,7 +1138,8 @@ again:
  */
 static inline int is_mergeable_vma(struct vm_area_struct *vma,
 				struct file *file, unsigned long vm_flags,
-				struct vm_userfaultfd_ctx vm_userfaultfd_ctx)
+				struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
+				const char __user *anon_name)
 {
 	/*
 	 * VM_SOFTDIRTY should not prevent from VMA merging, if we
@@ -987,6 +1156,8 @@ static inline int is_mergeable_vma(struct vm_area_struct *vma,
 	if (vma->vm_ops && vma->vm_ops->close)
 		return 0;
 	if (!is_mergeable_vm_userfaultfd_ctx(vma, vm_userfaultfd_ctx))
+		return 0;
+	if (vma_get_anon_name(vma) != anon_name)
 		return 0;
 	return 1;
 }
@@ -1020,9 +1191,10 @@ static int
 can_vma_merge_before(struct vm_area_struct *vma, unsigned long vm_flags,
 		     struct anon_vma *anon_vma, struct file *file,
 		     pgoff_t vm_pgoff,
-		     struct vm_userfaultfd_ctx vm_userfaultfd_ctx)
+		     struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
+		     const char __user *anon_name)
 {
-	if (is_mergeable_vma(vma, file, vm_flags, vm_userfaultfd_ctx) &&
+	if (is_mergeable_vma(vma, file, vm_flags, vm_userfaultfd_ctx, anon_name) &&
 	    is_mergeable_anon_vma(anon_vma, vma->anon_vma, vma)) {
 		if (vma->vm_pgoff == vm_pgoff)
 			return 1;
@@ -1041,9 +1213,10 @@ static int
 can_vma_merge_after(struct vm_area_struct *vma, unsigned long vm_flags,
 		    struct anon_vma *anon_vma, struct file *file,
 		    pgoff_t vm_pgoff,
-		    struct vm_userfaultfd_ctx vm_userfaultfd_ctx)
+		    struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
+		    const char __user *anon_name)
 {
-	if (is_mergeable_vma(vma, file, vm_flags, vm_userfaultfd_ctx) &&
+	if (is_mergeable_vma(vma, file, vm_flags, vm_userfaultfd_ctx, anon_name) &&
 	    is_mergeable_anon_vma(anon_vma, vma->anon_vma, vma)) {
 		pgoff_t vm_pglen;
 		vm_pglen = vma_pages(vma);
@@ -1054,9 +1227,9 @@ can_vma_merge_after(struct vm_area_struct *vma, unsigned long vm_flags,
 }
 
 /*
- * Given a mapping request (addr,end,vm_flags,file,pgoff), figure out
- * whether that can be merged with its predecessor or its successor.
- * Or both (it neatly fills a hole).
+ * Given a mapping request (addr,end,vm_flags,file,pgoff,anon_name),
+ * figure out whether that can be merged with its predecessor or its
+ * successor.  Or both (it neatly fills a hole).
  *
  * In most cases - when called for mmap, brk or mremap - [addr,end) is
  * certain not to be mapped by the time vma_merge is called; but when
@@ -1098,7 +1271,8 @@ struct vm_area_struct *vma_merge(struct mm_struct *mm,
 			unsigned long end, unsigned long vm_flags,
 			struct anon_vma *anon_vma, struct file *file,
 			pgoff_t pgoff, struct mempolicy *policy,
-			struct vm_userfaultfd_ctx vm_userfaultfd_ctx)
+			struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
+			const char __user *anon_name)
 {
 	pgoff_t pglen = (end - addr) >> PAGE_SHIFT;
 	struct vm_area_struct *area, *next;
@@ -1131,7 +1305,8 @@ struct vm_area_struct *vma_merge(struct mm_struct *mm,
 			mpol_equal(vma_policy(prev), policy) &&
 			can_vma_merge_after(prev, vm_flags,
 					    anon_vma, file, pgoff,
-					    vm_userfaultfd_ctx)) {
+					    vm_userfaultfd_ctx,
+					    anon_name)) {
 		/*
 		 * OK, it can.  Can we now merge in the successor as well?
 		 */
@@ -1140,7 +1315,8 @@ struct vm_area_struct *vma_merge(struct mm_struct *mm,
 				can_vma_merge_before(next, vm_flags,
 						     anon_vma, file,
 						     pgoff+pglen,
-						     vm_userfaultfd_ctx) &&
+						     vm_userfaultfd_ctx,
+						     anon_name) &&
 				is_mergeable_anon_vma(prev->anon_vma,
 						      next->anon_vma, NULL)) {
 							/* cases 1, 6 */
@@ -1163,7 +1339,8 @@ struct vm_area_struct *vma_merge(struct mm_struct *mm,
 			mpol_equal(policy, vma_policy(next)) &&
 			can_vma_merge_before(next, vm_flags,
 					     anon_vma, file, pgoff+pglen,
-					     vm_userfaultfd_ctx)) {
+					     vm_userfaultfd_ctx,
+					     anon_name)) {
 		if (prev && addr < prev->vm_end)	/* case 4 */
 			err = __vma_adjust(prev, prev->vm_start,
 					 addr, prev->vm_pgoff, NULL, next);
@@ -1673,7 +1850,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 	 * Can we just expand an old mapping?
 	 */
 	vma = vma_merge(mm, prev, addr, addr + len, vm_flags,
-			NULL, file, pgoff, NULL, NULL_VM_UFFD_CTX);
+			NULL, file, pgoff, NULL, NULL_VM_UFFD_CTX, NULL);
 	if (vma)
 		goto out;
 
@@ -2733,6 +2910,7 @@ int do_munmap(struct mm_struct *mm, unsigned long start, size_t len)
 
 	return 0;
 }
+EXPORT_SYMBOL(do_munmap);
 
 int vm_munmap(unsigned long start, size_t len)
 {
@@ -2928,7 +3106,7 @@ static int do_brk(unsigned long addr, unsigned long request)
 
 	/* Can we just expand an old private anonymous mapping? */
 	vma = vma_merge(mm, prev, addr, addr + len, flags,
-			NULL, NULL, pgoff, NULL, NULL_VM_UFFD_CTX);
+			NULL, NULL, pgoff, NULL, NULL_VM_UFFD_CTX, NULL);
 	if (vma)
 		goto out;
 
@@ -3089,7 +3267,7 @@ struct vm_area_struct *copy_vma(struct vm_area_struct **vmap,
 		return NULL;	/* should never get here */
 	new_vma = vma_merge(mm, prev, addr, addr + len, vma->vm_flags,
 			    vma->anon_vma, vma->vm_file, pgoff, vma_policy(vma),
-			    vma->vm_userfaultfd_ctx);
+			    vma->vm_userfaultfd_ctx, vma_get_anon_name(vma));
 	if (new_vma) {
 		/*
 		 * Source vma may have been merged into new_vma

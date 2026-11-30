@@ -50,3 +50,16 @@ config UBIFS_ATIME_SUPPORT
 	  strictatime is the "heavy", relatime is "lighter", etc.
 
 	  If unsure, say 'N'
+
+config UBIFS_MTD_VHASH
+	bool "UBIFS VHASH Security"
+	depends on UBIFS_FS
+	default n
+	select CRYPTO_NVT_CRYPT_V2
+	select ENABLE_NVT_MTD_VHASH
+	help
+	  UBIFS_MTD_VHASH is a anti-roll back mechanism which enable check
+	  version of all images.
+
+	  If in doubt, say "N".
+

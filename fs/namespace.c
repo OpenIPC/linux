@@ -26,7 +26,10 @@
 #include <linux/task_work.h>
 #include "pnode.h"
 #include "internal.h"
-
+#if defined(CONFIG_DM_NFSB)
+#include <linux/nfsb.h>
+#endif
+ 
 /* Maximum number of mounts in a mount namespace */
 unsigned int sysctl_mount_max __read_mostly = 100000;
 
@@ -227,6 +230,7 @@ static struct mount *alloc_vfsmnt(const char *name)
 		mnt->mnt_count = 1;
 		mnt->mnt_writers = 0;
 #endif
+		mnt->mnt.data = NULL;
 
 		INIT_HLIST_NODE(&mnt->mnt_hash);
 		INIT_LIST_HEAD(&mnt->mnt_child);
@@ -581,6 +585,7 @@ int sb_prepare_remount_readonly(struct super_block *sb)
 
 static void free_vfsmnt(struct mount *mnt)
 {
+	kfree(mnt->mnt.data);
 	kfree_const(mnt->mnt_devname);
 #ifdef CONFIG_SMP
 	free_percpu(mnt->mnt_pcp);
@@ -975,10 +980,18 @@ vfs_kern_mount(struct file_system_type *type, int flags, const char *name, void 
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 
+	if (type->alloc_mnt_data) {
+		mnt->mnt.data = type->alloc_mnt_data();
+		if (!mnt->mnt.data) {
+			mnt_free_id(mnt);
+			free_vfsmnt(mnt);
+			return ERR_PTR(-ENOMEM);
+		}
+	}
 	if (flags & MS_KERNMOUNT)
 		mnt->mnt.mnt_flags = MNT_INTERNAL;
 
-	root = mount_fs(type, flags, name, data);
+	root = mount_fs(type, flags, name, &mnt->mnt, data);
 	if (IS_ERR(root)) {
 		mnt_free_id(mnt);
 		free_vfsmnt(mnt);
@@ -1021,6 +1034,14 @@ static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 	mnt = alloc_vfsmnt(old->mnt_devname);
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
+
+	if (sb->s_op->clone_mnt_data) {
+		mnt->mnt.data = sb->s_op->clone_mnt_data(old->mnt.data);
+		if (!mnt->mnt.data) {
+			err = -ENOMEM;
+			goto out_free;
+		}
+	}
 
 	if (flag & (CL_SLAVE | CL_PRIVATE | CL_SHARED_TO_SLAVE))
 		mnt->mnt_group_id = 0; /* not a peer of original */
@@ -2306,8 +2327,14 @@ static int do_remount(struct path *path, int flags, int mnt_flags,
 		err = change_mount_flags(path->mnt, flags);
 	else if (!capable(CAP_SYS_ADMIN))
 		err = -EPERM;
-	else
-		err = do_remount_sb(sb, flags, data, 0);
+	else {
+		err = do_remount_sb2(path->mnt, sb, flags, data, 0);
+		namespace_lock();
+		lock_mount_hash();
+		propagate_remount(mnt);
+		unlock_mount_hash();
+		namespace_unlock();
+	}
 	if (!err) {
 		lock_mount_hash();
 		mnt_flags |= mnt->mnt.mnt_flags & ~MNT_USER_SETTABLE_MASK;
@@ -2723,6 +2750,12 @@ char *copy_mount_string(const void __user *data)
 	return data ? strndup_user(data, PAGE_SIZE) : NULL;
 }
 
+#if defined(CONFIG_DM_NFSB)
+extern int nvt_dm_check_nfsb(struct nfsb_header *hdr, const char* dev_path);
+extern int nvt_dm_setup_linear(struct nfsb_header *hdr, dev_t *dev);
+extern int nvt_dm_setup_nfsb(struct nfsb_header *hdr, dev_t *dev, const char* dir_name, char* mapper_path);
+#endif 	
+
 /*
  * Flags is a 32-bit value that allows up to 31 non-fs dependent flags to
  * be given to the mount() call (ie: read-only, no-dev, no-suid etc).
@@ -2743,14 +2776,73 @@ long do_mount(const char *dev_name, const char __user *dir_name,
 	struct path path;
 	int retval = 0;
 	int mnt_flags = 0;
-
+#if defined(CONFIG_DM_NFSB)
+	int is_nfsb = 0;
+	dev_t nfsb_dev;
+	char mapper_path[256] = {0};
+	char dev_real_path[256] = {};
+	struct path dev_path;
+	const char *ptr = NULL;
+	int err;
+#endif 	
+ 
 	/* Discard magic */
 	if ((flags & MS_MGC_MSK) == MS_MGC_VAL)
 		flags &= ~MS_MGC_MSK;
 
+#if defined(CONFIG_DM_NFSB)
 	/* Basic sanity checks */
+	if (!dir_name || !*dir_name || !memchr(dir_name, 0, PAGE_SIZE))
+		return -EINVAL;
+#endif 	
+
 	if (data_page)
 		((char *)data_page)[PAGE_SIZE - 1] = 0;
+
+#if defined(CONFIG_DM_NFSB)
+	if(type_page != NULL && (strncmp(type_page,"nfsb",strlen("nfsb")) == 0)) {
+		struct nfsb_header *hdr = NULL;
+		int nfsb_ret = 1;
+
+		err = kern_path(dev_name, LOOKUP_FOLLOW, &dev_path);
+
+		if(!err) {
+			ptr = d_path(&dev_path, dev_real_path, sizeof(dev_real_path));
+			if(IS_ERR(ptr))
+				ptr = dev_name;
+		}
+
+		nfsb_dev = name_to_dev_t(ptr);
+ 
+		is_nfsb = 1;
+
+		hdr = kmalloc(sizeof(struct nfsb_header), GFP_KERNEL);
+		if(!hdr)
+			return -ENOMEM;
+
+		nfsb_ret = nvt_dm_check_nfsb(hdr, dev_name);
+		if(!nfsb_ret) {
+			nfsb_ret = -EINVAL;
+			goto nfsb_out;
+		}
+
+		nfsb_ret = nvt_dm_setup_linear(hdr, &nfsb_dev);
+		if(!nfsb_ret) {
+			nfsb_ret = -EINVAL;
+			goto nfsb_out;
+		}
+
+		nfsb_ret = nvt_dm_setup_nfsb(hdr, &nfsb_dev, dir_name, mapper_path);
+		if(!nfsb_ret) {
+			nfsb_ret = -EINVAL;
+			goto nfsb_out;
+		}
+nfsb_out:
+		kfree(hdr);
+		if(nfsb_ret < 0)
+			return nfsb_ret;
+	}
+#endif
 
 	/* ... and get the mountpoint */
 	retval = user_path(dir_name, &path);
@@ -2808,8 +2900,21 @@ long do_mount(const char *dev_name, const char __user *dir_name,
 	else if (flags & MS_MOVE)
 		retval = do_move_mount(&path, dev_name);
 	else
+
+#if defined(CONFIG_DM_NFSB)		
+	{
+		if(is_nfsb)
+			retval = do_new_mount(&path, "ext4", flags, mnt_flags,
+					mapper_path, data_page);
+		else	
+			retval = do_new_mount(&path, type_page, flags, mnt_flags,
+					dev_name, data_page);
+	}
+#else
 		retval = do_new_mount(&path, type_page, flags, mnt_flags,
 				      dev_name, data_page);
+#endif	
+
 dput_out:
 	path_put(&path);
 	return retval;

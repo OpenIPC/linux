@@ -48,6 +48,15 @@
 #define DVB_DEVICE_CA         6
 #define DVB_DEVICE_NET        7
 #define DVB_DEVICE_OSD        8
+#ifdef CONFIG_NVT_DEMUX
+#define DVB_DEVICE_DVR_HDR    9
+#define DVB_DEVICE_HCAS      10
+#ifdef CONFIG_DVB_ATSC30DMX
+#define DVB_DEVICE_ATSC30    11
+#define DVB_DEVICE_LMT       12
+#endif
+#define DVB_DEVICE_TEMI      13
+#endif
 
 #define DVB_DEFINE_MOD_OPT_ADAPTER_NR(adapter_nr) \
 	static short adapter_nr[] = \
@@ -262,6 +271,11 @@ int dvb_generic_open (struct inode *inode, struct file *file);
 int dvb_generic_release (struct inode *inode, struct file *file);
 long dvb_generic_ioctl (struct file *file,
 			      unsigned int cmd, unsigned long arg);
+
+#ifdef CONFIG_COMPAT
+long dvb_compat_generic_ioctl(struct file *file,
+		       unsigned int cmd, unsigned long arg);
+#endif
 
 /* we don't mess with video_usercopy() any more,
 we simply define out own dvb_usercopy(), which will hopefully become

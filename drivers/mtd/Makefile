@@ -30,7 +30,14 @@ obj-$(CONFIG_MTD_SWAP)		+= mtdswap.o
 nftl-objs		:= nftlcore.o nftlmount.o
 inftl-objs		:= inftlcore.o inftlmount.o
 
-obj-y		+= chips/ lpddr/ maps/ devices/ nand/ onenand/ tests/
+obj-y		+= chips/ lpddr/ maps/ nand/ devices/ onenand/ tests/
 
 obj-$(CONFIG_MTD_SPI_NOR)	+= spi-nor/
+obj-$(CONFIG_MTD_SPINAND)	+= spiflash/ nvt_flash_spi/
+obj-$(CONFIG_MTD_SPINOR)	+= spiflash/ nvt_flash_spi/
+obj-$(CONFIG_MTD_SPI020NOR)	+= spiflash/ nvt_flash_spi/
+obj-$(CONFIG_MTD_SPI020NAND)	+= spiflash/ nvt_flash_spi/
+
 obj-$(CONFIG_MTD_UBI)		+= ubi/
+obj-$(CONFIG_ENABLE_NVT_MTD_VHASH)	+= nvt_vhash_check.o
+obj-$(CONFIG_NVT_MTD_EC_STATISTIC)	+= mtd_nand_statistic.o

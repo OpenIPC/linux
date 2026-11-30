@@ -38,6 +38,10 @@ MODULE_PARM_DESC(debug, "Turn on/off debugging (default:off).");
 
 #define dprintk	if (debug) printk
 
+#ifdef CONFIG_NVT_DEMUX
+#define DEFAULT_DMX_BUFFER_SIZE	(128*1024)
+#endif
+
 static int dvb_dmxdev_buffer_write(struct dvb_ringbuffer *buf,
 				   const u8 *src, size_t len)
 {
@@ -125,6 +129,10 @@ static int dvb_dvr_open(struct inode *inode, struct file *file)
 	struct dvb_device *dvbdev = file->private_data;
 	struct dmxdev *dmxdev = dvbdev->priv;
 	struct dmx_frontend *front;
+#ifdef CONFIG_NVT_DEMUX
+	struct dmx_demux *demux = dmxdev->demux;
+	struct dvb_demux *dvbdemux = (struct dvb_demux *)demux;
+#endif
 
 	dprintk("function : %s\n", __func__);
 
@@ -143,6 +151,10 @@ static int dvb_dvr_open(struct inode *inode, struct file *file)
 		}
 	}
 
+#ifdef CONFIG_NVT_DEMUX
+	/* Clear flag, Playback */
+	dvbdemux->record_mode = DMX_REC_MODE_DIGITAL;
+#endif
 	if ((file->f_flags & O_ACCMODE) == O_RDONLY) {
 		void *mem;
 		if (!dvbdev->readers) {
@@ -154,6 +166,24 @@ static int dvb_dvr_open(struct inode *inode, struct file *file)
 			mutex_unlock(&dmxdev->mutex);
 			return -ENOMEM;
 		}
+#ifdef CONFIG_NVT_DEMUX
+		/*DVR record is implemented by hardware. */
+		/*check the hardware DVR recorder.*/
+		if (dmxdev->capabilities & DMXDEV_CAP_SCRAMBLE_DVR) {
+			if (!dmxdev->scr_dvr->open) {
+				vfree(mem);
+				mutex_unlock(&dmxdev->mutex);
+				return -EOPNOTSUPP;
+			}
+
+			/* Open DVR recorder fail */
+			if (dmxdev->scr_dvr->open(dmxdev->scr_dvr)) {
+				vfree(mem);
+				mutex_unlock(&dmxdev->mutex);
+				return -EBUSY;
+			}
+		}
+#endif
 		dvb_ringbuffer_init(&dmxdev->dvr_buffer, mem, DVR_BUFFER_SIZE);
 		dvbdev->readers--;
 	}
@@ -185,6 +215,10 @@ static int dvb_dvr_release(struct inode *inode, struct file *file)
 	struct dvb_device *dvbdev = file->private_data;
 	struct dmxdev *dmxdev = dvbdev->priv;
 
+#ifdef CONFIG_NVT_DEMUX
+        struct dmx_demux *demux = dmxdev->demux;
+        struct dvb_demux *dvbdemux = (struct dvb_demux *)demux;
+#endif
 	mutex_lock(&dmxdev->mutex);
 
 	if ((file->f_flags & O_ACCMODE) == O_WRONLY) {
@@ -202,6 +236,14 @@ static int dvb_dvr_release(struct inode *inode, struct file *file)
 			spin_unlock_irq(&dmxdev->lock);
 			vfree(mem);
 		}
+#ifdef CONFIG_NVT_DEMUX
+		/*DVR record is implemented by hardware.*/
+		/*check the hardware DVR recorder.*/
+		if (dmxdev->capabilities & DMXDEV_CAP_SCRAMBLE_DVR) {
+			if (dmxdev->scr_dvr->close)
+				dmxdev->scr_dvr->close(dmxdev->scr_dvr);
+			}
+#endif
 	}
 	/* TODO */
 	dvbdev->users--;
@@ -210,7 +252,10 @@ static int dvb_dvr_release(struct inode *inode, struct file *file)
 		wake_up(&dvbdev->wait_queue);
 	} else
 		mutex_unlock(&dmxdev->mutex);
-
+#ifdef CONFIG_NVT_DEMUX
+	/* Clear flag, Playback */
+	dvbdemux->record_mode = DMX_REC_MODE_DIGITAL;
+#endif
 	return 0;
 }
 
@@ -374,8 +419,12 @@ static int dvb_dmxdev_section_callback(const u8 *buffer1, size_t buffer1_len,
 		ret = dvb_dmxdev_buffer_write(&dmxdevfilter->buffer, buffer2,
 					      buffer2_len);
 	}
-	if (ret < 0)
+	if (ret < 0){
+#ifndef CONFIG_NVT_DEMUX
+		dvb_ringbuffer_flush(&dmxdevfilter->buffer);
+#endif
 		dmxdevfilter->buffer.error = ret;
+	}
 	if (dmxdevfilter->params.sec.flags & DMX_ONESHOT)
 		dmxdevfilter->state = DMXDEV_STATE_DONE;
 	spin_unlock(&dmxdevfilter->dev->lock);
@@ -410,12 +459,51 @@ static int dvb_dmxdev_ts_callback(const u8 *buffer1, size_t buffer1_len,
 	ret = dvb_dmxdev_buffer_write(buffer, buffer1, buffer1_len);
 	if (ret == buffer1_len)
 		ret = dvb_dmxdev_buffer_write(buffer, buffer2, buffer2_len);
+    if (ret < 0) {
+#ifndef CONFIG_NVT_DEMUX
+            dvb_ringbuffer_flush(buffer);
+#endif
+            buffer->error = ret;
+        }
+        spin_unlock(&dmxdevfilter->dev->lock);
+        wake_up(&buffer->queue);
+        return 0;
+    }
+
+#ifdef CONFIG_NVT_DEMUX
+	static int dvb_dmxdev_ts_hdr_callback(const u8 *buffer1, size_t buffer1_len,
+				const u8 *buffer2, size_t buffer2_len,
+				struct dmx_ts_feed *feed,
+				enum dmx_success success)
+	{
+		struct dmxdev_filter *dmxdevfilter = feed->priv;
+		struct dvb_ringbuffer *buffer;
+		int ret;
+
+		spin_lock(&dmxdevfilter->dev->lock);
+		if (dmxdevfilter->params.pes.output == DMX_OUT_DECODER) {
+			spin_unlock(&dmxdevfilter->dev->lock);
+			return 0;
+		}
+
+		buffer = &dmxdevfilter->dev->dvr_hdr_buffer;
+		if (buffer->error) {
+			spin_unlock(&dmxdevfilter->dev->lock);
+			wake_up(&buffer->queue);
+			return 0;
+		}
+
+		ret = dvb_dmxdev_buffer_write(buffer, buffer1, buffer1_len);
+		if (ret == (int)buffer1_len)
+			ret = dvb_dmxdev_buffer_write(buffer, buffer2, buffer2_len);
+
 	if (ret < 0)
 		buffer->error = ret;
 	spin_unlock(&dmxdevfilter->dev->lock);
 	wake_up(&buffer->queue);
 	return 0;
 }
+#endif
 
 /* stop feed but only mark the specified filter as stopped (state set) */
 static int dvb_dmxdev_feed_stop(struct dmxdev_filter *dmxdevfilter)
@@ -472,16 +560,31 @@ static int dvb_dmxdev_feed_restart(struct dmxdev_filter *filter)
 {
 	int i;
 	struct dmxdev *dmxdev = filter->dev;
+#ifndef CONFIG_NVT_DEMUX
 	u16 pid = filter->params.sec.pid;
+#endif
 
 	for (i = 0; i < dmxdev->filternum; i++)
+#ifdef CONFIG_NVT_DEMUX
+	if (dmxdev->filter[i].state >= DMXDEV_STATE_GO &&
+		dmxdev->filter[i].type == DMXDEV_TYPE_SEC) {
+		if (dmxdev->demux->match_filter
+			(dmxdev->filter[i].feed.sec,
+			&dmxdev->filter[i].params.sec,
+			&filter->params.sec)) {
+				dvb_dmxdev_feed_start
+				(&dmxdev->filter[i]);
+				return 0;
+			}
+		}
+#else
 		if (dmxdev->filter[i].state >= DMXDEV_STATE_GO &&
 		    dmxdev->filter[i].type == DMXDEV_TYPE_SEC &&
 		    dmxdev->filter[i].params.sec.pid == pid) {
 			dvb_dmxdev_feed_start(&dmxdev->filter[i]);
 			return 0;
 		}
-
+#endif
 	filter->dev->demux->release_section_feed(dmxdev->demux,
 						 filter->feed.sec);
 
@@ -586,6 +689,16 @@ static int dvb_dmxdev_start_feed(struct dmxdev *dmxdev,
 	if (ret < 0)
 		return ret;
 
+#ifdef CONFIG_NVT_DEMUX
+	if (dmxdev->demux->capabilities & DMX_TS_HEADER_PARSER) {
+		ret = dmxdev->demux->add_ts_hdr_cb(dmxdev->demux, feed->ts,
+		dvb_dmxdev_ts_hdr_callback);
+		if (ret < 0) {
+			dmxdev->demux->release_ts_feed(dmxdev->demux, feed->ts);
+			return ret;
+		}
+	}
+#endif
 	tsfeed = feed->ts;
 	tsfeed->priv = filter;
 
@@ -641,12 +754,27 @@ static int dvb_dmxdev_filter_start(struct dmxdev_filter *filter)
 
 		/* find active filter/feed with same PID */
 		for (i = 0; i < dmxdev->filternum; i++) {
+#ifdef CONFIG_NVT_DEMUX
+		if (dmxdev->filter[i].state >= DMXDEV_STATE_GO &&
+			dmxdev->filter[i].type ==
+			DMXDEV_TYPE_SEC) {
+			if (dmxdev->demux->match_filter
+				(dmxdev->filter[i].feed.sec,
+				&dmxdev->filter[i].params.sec,
+				&filter->params.sec)) {
+				*secfeed = dmxdev->
+				filter[i].feed.sec;
+				break;
+			}
+		}
+#else
 			if (dmxdev->filter[i].state >= DMXDEV_STATE_GO &&
 			    dmxdev->filter[i].type == DMXDEV_TYPE_SEC &&
 			    dmxdev->filter[i].params.sec.pid == para->pid) {
 				*secfeed = dmxdev->filter[i].feed.sec;
 				break;
 			}
+#endif
 		}
 
 		/* if no feed found, try to allocate new one */
@@ -959,10 +1087,26 @@ static int dvb_demux_do_ioctl(struct file *file,
 	struct dmxdev_filter *dmxdevfilter = file->private_data;
 	struct dmxdev *dmxdev = dmxdevfilter->dev;
 	unsigned long arg = (unsigned long)parg;
+#ifdef CONFIG_NVT_DEMUX
+	unsigned int nr = _IOC_NR(cmd);
+#endif
 	int ret = 0;
 
 	if (mutex_lock_interruptible(&dmxdev->mutex))
 		return -ERESTARTSYS;
+
+#ifdef CONFIG_NVT_DEMUX
+	if (nr >= DMX_IOCTL_BASE && nr <= DMX_IOCTL_END) {
+		if (!dmxdev->demux->ioctl) {
+			mutex_unlock(&dmxdev->mutex);
+			return -EINVAL;
+		}
+
+		ret = dmxdev->demux->ioctl(dmxdev->demux, cmd, parg);
+		mutex_unlock(&dmxdev->mutex);
+		return ret;
+	}
+#endif
 
 	switch (cmd) {
 	case DMX_START:
@@ -1021,7 +1165,7 @@ static int dvb_demux_do_ioctl(struct file *file,
 		dmxdev->demux->get_pes_pids(dmxdev->demux, parg);
 		break;
 
-#if 0
+#ifdef CONFIG_NVT_DEMUX
 	/* Not used upstream and never documented */
 
 	case DMX_GET_CAPS:
@@ -1069,7 +1213,12 @@ static int dvb_demux_do_ioctl(struct file *file,
 		ret = dvb_dmxdev_remove_pid(dmxdev, dmxdevfilter, *(u16 *)parg);
 		mutex_unlock(&dmxdevfilter->mutex);
 		break;
-
+#ifdef CONFIG_NVT_DEMUX
+	case DMX_GET_STATUS:
+		dmxdev->demux->get_status(dmxdev->demux,
+		(struct dmx_status *)parg);
+		break;
+#endif
 	default:
 		ret = -ENOTTY;
 		break;
@@ -1083,6 +1232,14 @@ static long dvb_demux_ioctl(struct file *file, unsigned int cmd,
 {
 	return dvb_usercopy(file, cmd, arg, dvb_demux_do_ioctl);
 }
+
+#ifdef CONFIG_COMPAT
+static long dvb_compat_demux_ioctl(struct file *file,
+		       unsigned int cmd, unsigned long arg)
+{
+	return dvb_demux_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
+}
+#endif
 
 static unsigned int dvb_demux_poll(struct file *file, poll_table *wait)
 {
@@ -1132,6 +1289,9 @@ static const struct file_operations dvb_demux_fops = {
 	.owner = THIS_MODULE,
 	.read = dvb_demux_read,
 	.unlocked_ioctl = dvb_demux_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl = dvb_compat_demux_ioctl,
+#endif	
 	.open = dvb_demux_open,
 	.release = dvb_demux_release,
 	.poll = dvb_demux_poll,
@@ -1153,17 +1313,69 @@ static int dvb_dvr_do_ioctl(struct file *file,
 {
 	struct dvb_device *dvbdev = file->private_data;
 	struct dmxdev *dmxdev = dvbdev->priv;
+#ifdef CONFIG_NVT_DEMUX
+	struct dmx_demux *demux = dmxdev->demux;
+	struct dvb_demux *dvbdemux = (struct dvb_demux *)demux;
+#endif
 	unsigned long arg = (unsigned long)parg;
+#ifdef CONFIG_NVT_DEMUX
+	unsigned int nr = _IOC_NR(cmd);
+	int ret = 0;
+#else
 	int ret;
+#endif
 
-	if (mutex_lock_interruptible(&dmxdev->mutex))
-		return -ERESTARTSYS;
+if (mutex_lock_interruptible(&dmxdev->mutex))
+	return -ERESTARTSYS;
+
+#ifdef CONFIG_NVT_DEMUX
+	if (nr >= DMX_IOCTL_BASE && nr <= DMX_IOCTL_END) {
+		if (!dmxdev->demux->ioctl) {
+			mutex_unlock(&dmxdev->mutex);
+			return -EINVAL;
+		}
+		ret = dmxdev->demux->ioctl(dmxdev->demux, cmd, parg);
+		mutex_unlock(&dmxdev->mutex);
+		return ret;
+	}
+#endif
 
 	switch (cmd) {
 	case DMX_SET_BUFFER_SIZE:
 		ret = dvb_dvr_set_buffer_size(dmxdev, arg);
 		break;
+#ifdef CONFIG_NVT_DEMUX
+		/*case DVR_SET_DATA_TYPE:*/
+		/*  if (!dmxdev->scr_dvr || !dmxdev->scr_dvr->set_data_type) {*/
+		/*  ret = -EINVAL;*/
+		/*      break;*/
+		/*  }*/
+		/*  ret = dmxdev->scr_dvr->set_data_type*/
+		/*(dmxdev->scr_dvr, *(u32 *)parg);*/
+		/*  break;*/
+	case DVR_SET_SCR:
+		if (!dmxdev->scr_dvr || !dmxdev->scr_dvr->set_scr) {
+			ret = -EINVAL;
+			break;
+		}
+		ret = dmxdev->scr_dvr->set_scr(dmxdev->scr_dvr, parg);
+		break;
+	case DVR_SET_DESCR:
+		if (!dmxdev->scr_dvr || !dmxdev->scr_dvr->set_descr) {
+			ret = -EINVAL;
+			break;
+		}
+		ret = dmxdev->scr_dvr->set_descr(dmxdev->scr_dvr, parg);
+		break;
 
+	case DMX_SET_RECORD_MODE:
+		if (arg > DMX_REC_MODE_ANALOG) {
+			ret = -EINVAL;
+			break;
+		}
+		dvbdemux->record_mode = arg;
+		break;
+#endif
 	default:
 		ret = -EINVAL;
 		break;
@@ -1177,6 +1389,14 @@ static long dvb_dvr_ioctl(struct file *file,
 {
 	return dvb_usercopy(file, cmd, arg, dvb_dvr_do_ioctl);
 }
+
+#ifdef CONFIG_COMPAT
+static long dvb_compat_dvr_ioctl(struct file *file,
+		       unsigned int cmd, unsigned long arg)
+{
+	return dvb_dvr_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
+}
+#endif
 
 static unsigned int dvb_dvr_poll(struct file *file, poll_table *wait)
 {
@@ -1208,6 +1428,9 @@ static const struct file_operations dvb_dvr_fops = {
 	.read = dvb_dvr_read,
 	.write = dvb_dvr_write,
 	.unlocked_ioctl = dvb_dvr_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl = dvb_compat_dvr_ioctl,
+#endif		
 	.open = dvb_dvr_open,
 	.release = dvb_dvr_release,
 	.poll = dvb_dvr_poll,
@@ -1223,6 +1446,227 @@ static const struct dvb_device dvbdev_dvr = {
 #endif
 	.fops = &dvb_dvr_fops
 };
+
+#ifdef CONFIG_NVT_DEMUX
+static int dvb_dvr_hdr_open(struct inode *inode, struct file *file)
+{
+	struct dvb_device *dvbdev = file->private_data;
+	struct dmxdev *dmxdev = dvbdev->priv;
+	size_t size = DVR_HDR_BUFFER_SIZE;
+
+	dprintk("function : %s\n", __func__);
+
+	if (mutex_lock_interruptible(&dmxdev->mutex))
+		return -ERESTARTSYS;
+
+	if (dmxdev->exit) {
+		mutex_unlock(&dmxdev->mutex);
+		return -ENODEV;
+	}
+
+	if (!(dmxdev->demux->capabilities & DMX_TS_HEADER_PARSER)) {
+		mutex_unlock(&dmxdev->mutex);
+		return -ENODEV;
+	}
+
+	if ((file->f_flags & O_ACCMODE) == O_RDONLY) {
+		void *mem;
+
+		if (!dvbdev->readers) {
+			mutex_unlock(&dmxdev->mutex);
+			return -EBUSY;
+		}
+		mem = vmalloc((unsigned long)size);
+		if (!mem) {
+			mutex_unlock(&dmxdev->mutex);
+			return -ENOMEM;
+		}
+		dvb_ringbuffer_init(&dmxdev->dvr_hdr_buffer, mem,
+				size);
+		dvbdev->readers--;
+	}
+
+	dvbdev->users++;
+	mutex_unlock(&dmxdev->mutex);
+	return 0;
+}
+
+static int dvb_dvr_hdr_release(struct inode *inode, struct file *file)
+{
+	struct dvb_device *dvbdev = file->private_data;
+	struct dmxdev *dmxdev = dvbdev->priv;
+
+	mutex_lock(&dmxdev->mutex);
+
+	if ((file->f_flags & O_ACCMODE) == O_RDONLY) {
+		dvbdev->readers++;
+		if (dmxdev->dvr_hdr_buffer.data) {
+			void *mem = dmxdev->dvr_hdr_buffer.data;
+
+			/*memory barrier*/
+			mb();
+			spin_lock_irq(&dmxdev->lock);
+			dmxdev->dvr_hdr_buffer.data = NULL;
+			spin_unlock_irq(&dmxdev->lock);
+			vfree(mem);
+		}
+	}
+	/* TODO */
+	dvbdev->users--;
+	if (dvbdev->users == 1 && dmxdev->exit == 1) {
+		fops_put(file->f_op);
+		file->f_op = NULL;
+		mutex_unlock(&dmxdev->mutex);
+		wake_up(&dvbdev->wait_queue);
+	} else
+		mutex_unlock(&dmxdev->mutex);
+
+	return 0;
+}
+
+static ssize_t dvb_dvr_hdr_read(struct file *file, char __user *buf,
+		size_t count, loff_t *ppos)
+{
+	struct dvb_device *dvbdev = file->private_data;
+	struct dmxdev *dmxdev = dvbdev->priv;
+
+	if (dmxdev->exit)
+		return -ENODEV;
+
+	return dvb_dmxdev_buffer_read(&dmxdev->dvr_hdr_buffer,
+			file->f_flags & O_NONBLOCK,
+			buf, count, ppos);
+}
+
+static int dvb_dvr_hdr_set_buffer_size(struct dmxdev *dmxdev,
+				      unsigned long size)
+{
+	struct dvb_ringbuffer *buf = &dmxdev->dvr_hdr_buffer;
+#ifndef CONFIG_DVB_LINKED_RBUF
+	void *newmem;
+	void *oldmem;
+
+	dprintk("function : %s\n", __func__);
+
+	if (buf->size == (ssize_t)size)
+		return 0;
+	if (!size)
+		return -EINVAL;
+
+	newmem = vmalloc(size);
+	if (!newmem)
+		return -ENOMEM;
+
+	oldmem = buf->data;
+
+	spin_lock_irq(&dmxdev->lock);
+	buf->data = newmem;
+	buf->size = (ssize_t)size;
+
+#endif
+	/* reset and not flush in case the buffer shrinks */
+	dvb_ringbuffer_reset(buf);
+#ifndef CONFIG_DVB_LINKED_RBUF
+	spin_unlock_irq(&dmxdev->lock);
+
+	vfree(oldmem);
+#endif
+	return 0;
+}
+
+static int dvb_dvr_hdr_do_ioctl(struct file *file,
+			    unsigned int cmd, void *parg)
+{
+	struct dvb_device *dvbdev = file->private_data;
+	struct dmxdev *dmxdev = dvbdev->priv;
+	unsigned long arg = (unsigned long)parg;
+	unsigned int nr = _IOC_NR(cmd);
+	int ret;
+
+	if (mutex_lock_interruptible(&dmxdev->mutex))
+		return -ERESTARTSYS;
+
+	if (nr >= DMX_IOCTL_BASE && nr <= DMX_IOCTL_END) {
+		if (!dmxdev->demux->ioctl) {
+			mutex_unlock(&dmxdev->mutex);
+			return -EINVAL;
+		}
+
+		ret = dmxdev->demux->ioctl(dmxdev->demux, cmd, parg);
+		mutex_unlock(&dmxdev->mutex);
+		return ret;
+	}
+
+	switch (cmd) {
+	case DMX_SET_BUFFER_SIZE:
+		ret = dvb_dvr_hdr_set_buffer_size(dmxdev, arg);
+		break;
+
+	default:
+		ret = -EINVAL;
+		break;
+	}
+	mutex_unlock(&dmxdev->mutex);
+	return ret;
+}
+
+static long dvb_dvr_hdr_ioctl(struct file *file,
+		unsigned int cmd, unsigned long arg)
+{
+	return dvb_usercopy(file, cmd, arg, dvb_dvr_hdr_do_ioctl);
+}
+
+#ifdef CONFIG_COMPAT
+static long dvb_compat_dvr_hdr_ioctl(struct file *file,
+		       unsigned int cmd, unsigned long arg)
+{
+	return dvb_dvr_hdr_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
+}
+#endif
+
+static unsigned int dvb_dvr_hdr_poll(struct file *file, poll_table *wait)
+{
+	struct dvb_device *dvbdev = file->private_data;
+	struct dmxdev *dmxdev = dvbdev->priv;
+	unsigned int mask = 0;
+
+	dprintk("function : %s\n", __func__);
+
+	poll_wait(file, &dmxdev->dvr_hdr_buffer.queue, wait);
+
+	if ((file->f_flags & O_ACCMODE) == O_RDONLY) {
+		if (dmxdev->dvr_hdr_buffer.error)
+			mask |= (POLLIN | POLLRDNORM | POLLPRI | POLLERR);
+
+		if (!dvb_ringbuffer_empty(&dmxdev->dvr_hdr_buffer))
+			mask |= (POLLIN | POLLRDNORM | POLLPRI);
+	} else
+		mask |= (POLLOUT | POLLWRNORM | POLLPRI);
+
+	return mask;
+}
+
+static const struct file_operations dvb_dvr_hdr_fops = {
+	.owner = THIS_MODULE,
+	.read = dvb_dvr_hdr_read,
+	.unlocked_ioctl = dvb_dvr_hdr_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl = dvb_compat_dvr_hdr_ioctl,
+#endif	
+	.open = dvb_dvr_hdr_open,
+	.release = dvb_dvr_hdr_release,
+	.poll = dvb_dvr_hdr_poll,
+	.llseek = default_llseek,
+};
+
+static struct dvb_device dvbdev_dvr_hdr = {
+	.priv = NULL,
+	.readers = 1,
+	.users = 1,
+	.fops = &dvb_dvr_hdr_fops
+};
+#endif
+
 int dvb_dmxdev_init(struct dmxdev *dmxdev, struct dvb_adapter *dvb_adapter)
 {
 	int i;
@@ -1249,6 +1693,14 @@ int dvb_dmxdev_init(struct dmxdev *dmxdev, struct dvb_adapter *dvb_adapter)
 			    dmxdev, DVB_DEVICE_DVR, dmxdev->filternum);
 
 	dvb_ringbuffer_init(&dmxdev->dvr_buffer, NULL, 8192);
+#ifdef CONFIG_NVT_DEMUX
+	if (dmxdev->demux->capabilities & DMX_TS_HEADER_PARSER) {
+		dvb_register_device(dvb_adapter, &dmxdev->dvr_hdr_dvbdev,
+		&dvbdev_dvr_hdr, dmxdev, DVB_DEVICE_DVR_HDR, dmxdev->filternum);
+		dvb_ringbuffer_init(&dmxdev->dvr_hdr_buffer,
+		NULL, DEFAULT_DMX_BUFFER_SIZE);
+	}
+#endif
 
 	return 0;
 }
@@ -1269,7 +1721,15 @@ void dvb_dmxdev_release(struct dmxdev *dmxdev)
 
 	dvb_unregister_device(dmxdev->dvbdev);
 	dvb_unregister_device(dmxdev->dvr_dvbdev);
-
+#ifdef CONFIG_NVT_DEMUX
+	if (dmxdev->demux->capabilities & DMX_TS_HEADER_PARSER) {
+		if (dmxdev->dvr_hdr_dvbdev->users > 1) {
+			wait_event(dmxdev->dvr_hdr_dvbdev->wait_queue,
+			dmxdev->dvr_hdr_dvbdev->users == 1);
+		}
+		dvb_unregister_device(dmxdev->dvr_hdr_dvbdev);
+	}
+#endif
 	vfree(dmxdev->filter);
 	dmxdev->filter = NULL;
 	dmxdev->demux->close(dmxdev->demux);

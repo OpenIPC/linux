@@ -19,6 +19,8 @@
 #include <linux/of_irq.h>
 #include <linux/of_platform.h>
 #include <linux/clk.h>
+#include <linux/gpio.h>
+#include <linux/of_gpio.h>
 
 #include "8250.h"
 
@@ -140,6 +142,16 @@ static int of_platform_serial_setup(struct platform_device *ofdev,
 	if (of_find_property(np, "no-loopback-test", NULL))
 		port->flags |= UPF_SKIP_TEST;
 
+	port->hw_flowctrl = 0;
+	if (of_property_read_u32(np, "hw_flowctrl", &prop) == 0) {
+		port->hw_flowctrl = prop;
+	}
+
+	port->rx_trig_level = 0;
+	if (of_property_read_u32(np, "rx_trig_level", &prop) == 0) {
+		port->rx_trig_level = prop;
+	}
+
 	port->dev = &ofdev->dev;
 
 	switch (type) {
@@ -174,6 +186,8 @@ static int of_platform_serial_probe(struct platform_device *ofdev)
 	struct of_serial_info *info;
 	struct uart_port port;
 	int port_type;
+	u32 prop;
+	u32 prop_array[2] = {0};
 	int ret;
 
 	match = of_match_device(of_platform_serial_table, &ofdev->dev);
@@ -209,9 +223,41 @@ static int of_platform_serial_probe(struct platform_device *ofdev)
 		    (tx_threshold < port.fifosize))
 			port8250.tx_loadsz = port.fifosize - tx_threshold;
 
-		if (of_property_read_bool(ofdev->dev.of_node,
-					  "auto-flow-control"))
-			port8250.capabilities |= UART_CAP_AFE;
+	if (of_property_read_bool(ofdev->dev.of_node, "auto-flow-control") || port8250.port.hw_flowctrl)
+		port8250.capabilities |= UART_CAP_AFE;
+
+#ifdef CONFIG_SERIAL_8250_DMA
+		if (of_property_count_strings(ofdev->dev.of_node, "dma-names") > 0) {
+			port8250.dma = devm_kzalloc(port8250.port.dev, sizeof(*port8250.dma), GFP_KERNEL);
+			if (!port8250.dma)
+					  dev_err(&ofdev->dev, "No enough memory, ignored DMA mode\n");
+			else
+					  dev_err(&ofdev->dev, "Set DMA mode\n");
+		}
+#endif
+
+		/* Add for rts gpio */
+		if (of_property_read_u32(ofdev->dev.of_node, "rts-gpio-enable", &prop) == 0)
+			port8250.rts_gpio_enable = prop;
+
+		if (of_property_read_u32_array(ofdev->dev.of_node, "rts-gpio", prop_array, 2) == 0) {
+			port8250.rts_gpio = prop_array[0];
+			port8250.rts_default_value = prop_array[1];
+		}
+
+		if (of_property_read_u32(ofdev->dev.of_node, "rts-active-high", &prop) == 0)
+			port8250.rts_active_high = prop;
+
+		if (of_property_read_u32_array(ofdev->dev.of_node, "rts-delay", prop_array, 2) == 0) {
+			port8250.delay_rts_before_send = prop_array[0];
+			port8250.delay_rts_after_send= prop_array[1];
+		}
+
+		if (of_property_read_u32(ofdev->dev.of_node, "rs485-rx-during-tx", &prop) == 0)
+			port8250.rs485_rx_during_tx = prop;
+		else
+			/* 1 is full-duplex (default); 0 is half-duplex, when start_tx it will stop_rx */
+			port8250.rs485_rx_during_tx = 1;
 
 		ret = serial8250_register_8250_port(&port8250);
 		break;

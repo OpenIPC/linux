@@ -1,0 +1,134 @@
+#
+# NVT FASTETH MAC network device configuration
+#
+
+config NVT_FASTETH_MAC
+	tristate "Novatek Fast Ethernet Mac support"
+	help
+	  Support for Novatek Mac and Internal phy.
+	  This is the network dependent layer
+	  to handle network related functionality.
+	  To compile this driver as a module, choose M here.
+choice
+	prompt "NVT Ethernet serial"
+	depends on NVT_FASTETH_MAC
+	default NVT_ETH_17_SERIAL
+
+config NVT_ETH_16_SERIAL
+	bool "NVT_ETH_16_serial: 16M(658), 16L(458), 563/563B"
+	help
+	  It is used for ETH differentiation of NVT SOC.
+	  This is the network dependent layer for 16 serial,
+	  which handles network related functionality.
+	  To compile this driver as a module, choose M here.
+
+config NVT_ETH_17_SERIAL
+	bool "NVT_ETH_17_serial: 563C, 172, 671, 673"
+	help
+	  It is used for ETH differentiation of NVT SOC.
+	  This is the network dependent layer for 17 serial,
+	  which handles network related functionality.
+	  To compile this driver as a module, choose M here.
+endchoice
+
+config NVT_FASTETH_MAC_NAPI
+	bool "Novatek Fast Ethernet NAPI Support"
+	depends on NVT_FASTETH_MAC
+	help
+	  Support the NAPI function.
+	  New API (also referred to as NAPI) is an interface
+	  to use interrupt mitigation techniques
+	  for networking devices in the driver.
+
+config NVT_ETH_PHY_POWER_DOWN
+	bool "Novatek Fast Ethernet internal PHY power control"
+	depends on NVT_FASTETH_MAC
+	default n
+	help
+	  Support the PHY power control in STR and normal boot.
+
+choice
+	prompt "Ethernet Phy Type"
+	depends on NVT_FASTETH_MAC
+	default NVT_INTERNAL_PHY
+
+config NVT_RTL_PHY_SUPPORT
+	bool "Realtek Ethernet Phy Support"
+	help
+	  Realtek Ethernet Phy Support
+	  If use Realtek Ethernet Phy,
+	  please select this.
+	  It is rarely used in NVT now.
+
+config NVT_INTERNAL_PHY
+	bool "Novatek Ethernet Phy Support"
+	help
+	  Novatek Ethernet Phy Support.
+	  If use Novatek Ethernet Phy,
+	  please select this.
+	  It is most used in NVT.
+endchoice
+
+choice
+	prompt "Novatek Ethernet PHY Type"
+	depends on NVT_FASTETH_MAC && NVT_INTERNAL_PHY
+	default NVT_PHY_NVT72675 if ARCH_NVT72675 || MACH_NVT_TC72675 || MACH_NVT_72675_FPGA
+	default NVT_PHY_NVT72671 if ARCH_NVT72671 || MACH_NVT_TC72671
+	default NVT_PHY_NVT72673 if ARCH_NVT72673 || MACH_NVT_TC72673
+	default NVT_PHY_NVT72172
+	help
+	  This value can be used to select the type of Novatek
+	  Ethernet PHY
+
+config NVT_PHY_NVT72675
+	bool "NVT72675"
+	depends on ARCH_NVT72675 || MACH_NVT_TC72675 || MACH_NVT_72675_FPGA
+	help
+	  The Novatek Ethernet NVT72675 PHY
+	  Same as NVT72671 PHY
+	  If FPGA set (MACH_NVT_72675_FPGA),
+	  Using 28nm best setting in necessary
+
+config NVT_PHY_NVT72673
+	bool "NVT72673"
+	depends on ARCH_NVT72673 || MACH_NVT_TC72673
+	help
+	  The Novatek Ethernet NVT72673 PHY
+
+config NVT_PHY_NVT72671
+	bool "NVT72671"
+	depends on ARCH_NVT72671 || MACH_NVT_TC72671
+	help
+	  The Novatek Ethernet NVT72671 PHY
+	  Same as NVT72673 PHY.
+	  But Power-Up sequence and Best setting are different.
+	  Power-Down is the same as NVT72673 PHY.
+
+config NVT_PHY_NVT72172
+	bool "NVT72172"
+	depends on ARCH_NVT72172
+	help
+	  The Novatek Ethernet NVT72172 PHY
+endchoice
+
+config NVT_ETH_TRIM_SWING_MODIFY
+	bool "Novatek Ethernet modify trim SWING value"
+	depends on NVT_PHY_NVT72673
+	default n
+	help
+	  Sometime after trimming,
+	  project need to modify SWING value themself.
+	  If enable this config,
+	  Can modify swing themself by following KCONFIG.
+
+config NVT_ETH_SWING_PARA
+	prompt "Novatek Ethernet swing parameter"
+	depends on NVT_ETH_TRIM_SWING_MODIFY
+	hex
+	default 0x0
+	help
+	  Set swing to decrease 1, value is 0x1f
+	  Set swing to decrease 2, value is 0x1e
+	  Set swing to increase 1, value is 0x01
+	  Set swing to increase 2, value is 0x02
+

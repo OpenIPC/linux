@@ -67,6 +67,8 @@ obj-$(CONFIG_TI_DMA_CROSSBAR) += ti-dma-crossbar.o
 obj-$(CONFIG_TI_EDMA) += edma.o
 obj-$(CONFIG_XGENE_DMA) += xgene-dma.o
 obj-$(CONFIG_ZX_DMA) += zx296702_dma.o
+obj-$(CONFIG_FTDMAC030) += ftdmac030.o
+obj-$(CONFIG_FTDMAC020) += ftdmac020.o
 
 obj-y += qcom/
 obj-y += xilinx/

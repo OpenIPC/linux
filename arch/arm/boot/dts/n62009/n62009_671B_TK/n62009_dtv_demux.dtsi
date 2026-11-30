@@ -1,0 +1,18 @@
+/* 
+* dtv_demux.dtsi
+*/ 
+/ {
+    demux_tbl {
+    Video_0 {region = <0x00000000 0x00000000>;cma = <0>;};
+    Video_1 {region = <0x00000000 0x00000000>;cma = <0>;};
+    Audio_0 {region = <0x00000000 0x00040000>;cma = <0>;};
+    Audio_1 {region = <0x00040000 0x00040000>;cma = <0>;};
+    Audio_2 {region = <0x00080000 0x00040000>;cma = <0>;};
+    Audio_3 {region = <0x000C0000 0x00040000>;cma = <0>;};
+    Others {region = <0x00100000 0x00300000>;cma = <0>;};
+    PVR_0_Record_Filt {region = <0x00400000 0x00300000>;cma = <0>;};
+    Marlin_PVR_0_Record_Filt {region = <0x00700000 0x00300000>;cma = <0>;};
+    PVR_0_Playback {region = <0x00A00000 0x00100000>;cma = <0>;};
+    Marlin_PVR_0_Playback {region = <0x00B00000 0x00100000>;cma = <0>;};
+    };
+};

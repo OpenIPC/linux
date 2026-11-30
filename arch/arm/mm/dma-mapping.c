@@ -282,7 +282,13 @@ static void __dma_clear_buffer(struct page *page, size_t size, int coherent_flag
 	 * lurking in the kernel direct-mapped region is invalidated.
 	 */
 	if (PageHighMem(page)) {
+#ifdef CONFIG_SPARSEMEM
+	/* add CONFIG_SPARSEMEM as note. */
+		unsigned long pfn = page_to_pfn(page);
+		phys_addr_t base = __pfn_to_phys(pfn);
+#else
 		phys_addr_t base = __pfn_to_phys(page_to_pfn(page));
+#endif
 		phys_addr_t end = base + size;
 		while (size > 0) {
 			void *ptr = kmap_atomic(page);
@@ -290,7 +296,12 @@ static void __dma_clear_buffer(struct page *page, size_t size, int coherent_flag
 			if (coherent_flag != COHERENT)
 				dmac_flush_range(ptr, ptr + PAGE_SIZE);
 			kunmap_atomic(ptr);
+#ifdef CONFIG_SPARSEMEM
+	/* add CONFIG_SPARSEMEM as note. */
+			page = pfn_to_page(++pfn);
+#else
 			page++;
+#endif
 			size -= PAGE_SIZE;
 		}
 		if (coherent_flag != COHERENT)

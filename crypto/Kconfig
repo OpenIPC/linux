@@ -124,6 +124,12 @@ config CRYPTO_ECDH
 	help
 	  Generic implementation of the ECDH algorithm
 
+config CRYPTO_MPUINT
+	tristate "Multi-precision integer support"
+	help
+	  This option enables the multiple precision unsigned integer
+	  functions required for MPU computations.
+
 config CRYPTO_MANAGER
 	tristate "Cryptographic algorithm manager"
 	select CRYPTO_MANAGER2
@@ -1444,6 +1450,20 @@ config CRYPTO_SERPENT_AVX2_X86_64
 	  See also:
 	  <http://www.cl.cam.ac.uk/~rja14/serpent.html>
 
+config CRYPTO_SPECK
+	tristate "Speck cipher algorithm"
+	select CRYPTO_ALGAPI
+	help
+	  Speck is a lightweight block cipher that is tuned for optimal
+	  performance in software (rather than hardware).
+
+	  Speck may not be as secure as AES, and should only be used on systems
+	  where AES is not fast enough.
+
+	  See also: <https://eprint.iacr.org/2013/404.pdf>
+
+	  If unsure, say N.
+
 config CRYPTO_TEA
 	tristate "TEA, XTEA and XETA cipher algorithms"
 	select CRYPTO_ALGAPI
@@ -1460,6 +1480,35 @@ config CRYPTO_TEA
 
 	  Xtendend Encryption Tiny Algorithm is a mis-implementation
 	  of the XTEA algorithm for compatibility purposes.
+
+config CRYPTO_USE_NVT_CRYPT_TOOL
+	bool
+
+config CRYPTO_MPURSA
+	tristate "Multi-precision integer RSA support"
+	select CRYPTO_MPUINT
+	help
+	  Multiple-recision unsigned integer RSA algorithm.
+
+choice
+	prompt "NVT Crypto engine"
+	depends on PLAT_NOVATEK && !ARCH_NVT_IVOT_V7
+	default CRYPTO_NVT_CRYPT
+
+config CRYPTO_NVT_CRYPT	  
+	tristate "use novatek crypt engine"
+	select CRYPTO_USE_NVT_CRYPT_TOOL
+	help
+	  User novatek crypto engine to speed up
+
+config CRYPTO_NVT_CRYPT_V2
+	tristate "use novatek crypt engine V2"
+	select CRYPTO_USE_NVT_CRYPT_TOOL
+	help
+	  User novatek crypto engine to speed up
+
+endchoice
+
 
 config CRYPTO_TWOFISH
 	tristate "Twofish cipher algorithm"
@@ -1607,6 +1656,15 @@ config CRYPTO_LZ4HC
 	select LZ4_DECOMPRESS
 	help
 	  This is the LZ4 high compression mode algorithm.
+
+config CRYPTO_ZSTD
+	tristate "Zstd compression algorithm"
+	select CRYPTO_ALGAPI
+	select CRYPTO_ACOMP2
+	select ZSTD_COMPRESS
+	select ZSTD_DECOMPRESS
+	help
+	  This is the zstd algorithm.
 
 comment "Random Number Generation"
 

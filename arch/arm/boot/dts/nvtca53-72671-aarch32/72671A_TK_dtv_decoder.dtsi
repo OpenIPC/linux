@@ -1,0 +1,15 @@
+/* 
+* dtv_decoder.dtsi
+*/ 
+/ {
+    va_tbl {
+    va_0 {region = <0x00000000 0x100000>;};
+    va_1 {region = <0x00100000 0x100000>;};
+  };
+  dtv_tbl {
+    /* first write DPB0*/
+    dtv_0 {region = <0x0000000 0xC000000>;};
+    /* first write DPB1*/
+    dtv_1 {region = <0xC000000 0x3400000>;};
+  }; 
+};

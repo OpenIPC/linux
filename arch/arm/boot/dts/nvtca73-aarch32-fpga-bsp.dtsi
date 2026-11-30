@@ -1,0 +1,177 @@
+/*
+ * dts file for Novatek NT72671 SoC
+ *
+ * Copyright (C) 2014, Novatek Microelectronics Corp.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ */
+
+/ {
+	compatible = "nvt,ca53";
+	interrupt-parent = <&gic>;
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x0>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0xfd0201c0>;
+			next-level-cache = <&L2>;
+			clock-frequency = <60000000>;
+		};
+		
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x1>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0xfd0201c8>;
+			next-level-cache = <&L2>;
+			clock-frequency = <60000000>;
+		};
+
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x2>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0xfd0201d0>;
+			next-level-cache = <&L2>;
+			clock-frequency = <60000000>;
+		};
+
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x3>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0xfd0201d8>;
+			next-level-cache = <&L2>;
+			clock-frequency = <60000000>;
+		};
+
+		L2: l2-cache0 {
+			compatible = "cache";
+		};
+
+	};
+
+	gic: interrupt-controller@ffd00000 {
+		compatible = "arm,cortex-a7-gic";
+		#interrupt-cells = <3>;
+		interrupt-controller;
+		reg =	<0xffd01000 0x1000>,		/* GIC Dist */
+			<0xffd02000 0x1000>,		/* GIC CPU */
+			<0xffd04000 0x2000>,		/* GIC VCPU Control */
+			<0xffd06000 0x2000>;		/* GIC VCPU */
+		interrupts = <1 9 0xf04>;			/* GIC Maintenence IRQ */
+	};
+
+	timer {
+		compatible = "arm,armv7-timer";	/* active low level-sensitive */
+		interrupts = <1 13 0xf08>,	/* Secure */
+			     <1 14 0xf08>,	/* Non-secure */
+			     <1 11 0xf08>,	/* Virtual */
+			     <1 10 0xf08>;	/* Hypervisor */
+		clock-frequency = <0xb71b00>;
+		always-on;
+	};
+	
+	pmu {
+		compatible = "arm,cortex-a7-pmu";
+		interrupts = <0 105 4>,
+				 <0 106 4>,
+				 <0 107 4>,
+				 <0 108 4>;
+		interrupt-affinity = <&cpu0>, <&cpu1>, <&cpu2>, <&cpu3>;
+	};
+
+	clk_gen {
+		compatible = "nvt,clkgen";
+		reg = <0xfd020000 0x3000>,
+			  <0xfd670000 0x1000>,
+			  <0xfd720000 0x400>,
+			  <0xfd0f0c18 0x4>;
+	};
+
+	periph_clk: periph_clk {
+		compatible = "nvt,periph_clk";
+		#clock-cells = <0>;
+		clock-output-names = "periph_clk";
+	};
+
+	ahb_clk: ahb_clk {
+		compatible = "nvt,ahb_clk";
+		#clock-cells = <0>;
+		clock-output-names = "ahb_clk";
+	};
+
+	cmdq@0xfc048500 {
+		compatible = "nvt,cmdq_hci";
+		//    SDC
+		reg = <0xfc048500 0x100>;
+		interrupts = <0 63 4>;
+	};
+
+	ethernet@fd160000 {
+		compatible = "nvt,synopsys-mac";
+		//MAC & DMA & GPIO mux & Clock pad-in mux & Clock control
+		reg = <0xfd160000 0x0ffc>,
+		      <0xfd161000 0x0054>,
+		      <0xfd100400 0x4>,
+		      <0xfc040bf0 0x4>,
+		      <0xfc040bf4 0x4>;
+		interrupts = <0 42 4>;
+	};
+
+	mmc@0xfc048300 {
+		compatible = "nvt,hsmmc";
+		//    SDC                 NFC                 FCR
+		reg = <0xfc048300 0x100>,
+	        <0xfc048000 0x200>,
+	        <0xfc048200 0x100>;
+		interrupts = <0 63 4>;
+		max-bus-frequency = <180000000>;
+	};
+
+	nfc@0xfc048000 {
+		compatible = "nvt,nfc";
+		//    NFC
+		reg = <0xfc048000 0x200>;
+		interrupts = <0 63 4>;
+	};
+
+	uart@fd091000 {
+		compatible = "ns16550a";
+		reg = <0xfd091000 0x1000>;
+		reg-shift = <2>;
+		reg-io-width = <4>;
+		no-loopback-test = <1>;
+		clock-frequency = <12000000>;
+		interrupt-parent = <&gic>;
+		interrupts = <0 29 4>;
+	};
+
+	unzip@0xfd6f0000 {
+		compatible = "nvt,unzip";
+		interrupts = <0 97 4>;
+		reg = <0xfd6f0000 0x40>;
+		enable_fifo_mode;
+	};
+	
+	atf@0xfd060100 {
+		compatible = "nvt,atf";
+		interrupts = <0 140 4>;
+		reg = <0xfd060100 0xc0>;
+	};
+
+};

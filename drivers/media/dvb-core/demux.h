@@ -60,6 +60,18 @@
 #define DMX_MAX_SECFEED_SIZE (DMX_MAX_SECTION_SIZE + 188)
 #endif
 
+#ifdef CONFIG_NVT_DEMUX
+enum dmx_success {
+	DMX_OK = 0, /* Received Ok */
+	DMX_LENGTH_ERROR, /* Incorrect length */
+	DMX_OVERRUN_ERROR, /* Receiver ring buffer overrun */
+	DMX_CRC_ERROR, /* Incorrect CRC */
+	DMX_FRAME_ERROR, /* Frame alignment error */
+	DMX_FIFO_ERROR, /* Receiver FIFO overrun */
+	DMX_MISSED_ERROR /* Receiver missed packet */
+} ;
+#endif
+
 /*
  * TS packet reception
  */
@@ -295,6 +307,15 @@ typedef int (*dmx_section_cb)(const u8 *buffer1,
 			      size_t buffer2_len,
 			      struct dmx_section_filter *source);
 
+#ifdef CONFIG_NVT_DEMUX
+typedef int (*dmx_ts_hdr_cb) (const u8 *buffer1,
+			      size_t buffer1_len,
+			      const u8 *buffer2,
+			      size_t buffer2_len,
+			      struct dmx_ts_feed *feed,
+			      enum dmx_success success);
+#endif
+
 /*
  * DVB Front-End
  */
@@ -345,8 +366,16 @@ struct dmx_frontend {
  */
 enum dmx_demux_caps {
 	DMX_TS_FILTERING = 1,
+#ifdef CONFIG_NVT_DEMUX
+	DMX_PES_FILTERING =2,
+#endif	
 	DMX_SECTION_FILTERING = 4,
 	DMX_MEMORY_BASED_FILTERING = 8,
+#ifdef CONFIG_NVT_DEMUX
+	DMX_CRC_CHECKING = 16,
+	DMX_TS_DESCRAMBLING = 32,
+	DMX_TS_HEADER_PARSER =64,                   
+#endif
 };
 
 /*
@@ -561,9 +590,17 @@ struct dmx_demux {
 	int (*close)(struct dmx_demux *demux);
 	int (*write)(struct dmx_demux *demux, const char __user *buf,
 		     size_t count);
+#ifdef CONFIG_NVT_DEMUX
+	int (*ioctl) (struct dmx_demux* demux, unsigned int cmd, void *parg);
+#endif /* CONFIG_NVT_TK_DRIVER */
 	int (*allocate_ts_feed)(struct dmx_demux *demux,
 				struct dmx_ts_feed **feed,
 				dmx_ts_cb callback);
+#ifdef CONFIG_NVT_DEMUX
+	int (*add_ts_hdr_cb) (struct dmx_demux* demux,
+				struct dmx_ts_feed* feed,
+				dmx_ts_hdr_cb callback);
+#endif
 	int (*release_ts_feed)(struct dmx_demux *demux,
 			       struct dmx_ts_feed *feed);
 	int (*allocate_section_feed)(struct dmx_demux *demux,
@@ -583,7 +620,10 @@ struct dmx_demux {
 	int (*get_pes_pids)(struct dmx_demux *demux, u16 *pids);
 
 	/* private: */
-
+#ifdef CONFIG_NVT_DEMUX
+	int (*get_caps)(struct dmx_demux *demux, struct dmx_caps *caps);
+	int (*set_source)(struct dmx_demux *demux, const dmx_source_t *src);
+#endif
 	/*
 	 * Only used at av7110, to read some data from firmware.
 	 * As this was never documented, we have no clue about what's
@@ -591,6 +631,14 @@ struct dmx_demux {
 	 */
 	int (*get_stc)(struct dmx_demux *demux, unsigned int num,
 		       u64 *stc, unsigned int *base);
+#ifdef CONFIG_NVT_DEMUX
+	int (*get_status) (struct dmx_demux *demux,
+			struct dmx_status *dmx_status);
+	int (*set_dvr_idx)(struct dmx_demux *demux, dvr_index_config_t *dvr_index);
+	bool (*match_filter)(struct dmx_section_feed *feed,
+				struct dmx_sct_filter_params *old_param,
+				struct dmx_sct_filter_params *new_param);
+#endif /* CONFIG_NVT_TK_DRIVER */
 };
 
 #endif /* #ifndef __DEMUX_H */

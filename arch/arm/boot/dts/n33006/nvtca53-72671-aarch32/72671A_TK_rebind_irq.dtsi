@@ -1,0 +1,9 @@
+/* 
+* 72671B_TK_rebind_irq.dtsi
+*/ 
+/ {
+    NT.MPEG2IP.MAIN{
+		interrupts = <0 13 1>;
+		interrupt-affinity = <2>;
+	};
+};

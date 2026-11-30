@@ -1,0 +1,31 @@
+
+/ {
+	firmware {
+		android {
+			compatible = "android,firmware";
+			fstab {
+				compatible = "android,fstab";
+#if !defined(CONFIG_ANDROID_AB_UPDATE)
+				system {
+					compatible = "android,system";
+					dev = "/dev/block/platform/fc048300.mmc/by-name/system";
+					type = "ext4";
+					mnt_flags = "ro,noatime";
+					fsmgr_flags = "wait";
+				};
+#endif
+				vendor {
+					compatible = "android,vendor";
+					dev = "/dev/block/platform/fc048300.mmc/by-name/vendor";
+					type = "ext4";
+					mnt_flags = "ro,noatime";
+#if defined(CONFIG_ANDROID_AB_UPDATE)
+					fsmgr_flags = "wait,slotselect";
+#else
+					fsmgr_flags = "wait";
+#endif
+				};
+			};
+		};
+	};
+};

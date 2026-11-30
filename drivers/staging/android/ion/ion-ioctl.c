@@ -91,6 +91,8 @@ long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	if (!(dir & _IOC_WRITE))
 		memset(&data, 0, sizeof(data));
 
+	ION_DEBUG_PRINT(4, ("dev = %p cmd = 0x%x\r\n", dev, cmd));
+
 	switch (cmd) {
 	case ION_IOC_ALLOC:
 	{
@@ -105,6 +107,13 @@ long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		data.allocation.handle = handle->id;
 
+		ION_DEBUG_PRINT(3,
+("client(%s) = %p handle = %p id = %d alloc size = %d mask = 0x%x -alloc\r\n",
+		client->name, client, handle, handle->id,
+		(unsigned int)data.allocation.len,
+		data.allocation.heap_id_mask));
+
+
 		cleanup_handle = handle;
 		break;
 	}
@@ -118,6 +127,12 @@ long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			mutex_unlock(&client->lock);
 			return PTR_ERR(handle);
 		}
+
+		ION_DEBUG_PRINT(3,
+		("client(%s) = %p handle = %p id = %d ionbuffer = %p- free\r\n",
+		client->name, client, handle,
+		data.handle.handle, handle->buffer));
+
 		ion_free_nolock(client, handle);
 		ion_handle_put_nolock(handle);
 		mutex_unlock(&client->lock);
@@ -129,12 +144,24 @@ long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		struct ion_handle *handle;
 
 		handle = ion_handle_get_by_id(client, data.handle.handle);
-		if (IS_ERR(handle))
+		if (IS_ERR(handle)){
+			ION_DEBUG_PRINT(1, ("get handle failed id = %d \r\n",
+				data.handle.handle));
+
 			return PTR_ERR(handle);
+		}
 		data.fd.fd = ion_share_dma_buf_fd(client, handle);
 		ion_handle_put(handle);
-		if (data.fd.fd < 0)
+		if (data.fd.fd < 0){
+			ION_DEBUG_PRINT(1, ("get share dma buf fd failed\r\n"));
 			ret = data.fd.fd;
+		} else {
+			ION_DEBUG_PRINT(3,
+("client(%s) = %p handle = %p id = %d share fd = %d ionbuffer = %p-share\r\n",
+			client->name, client, handle,
+			data.handle.handle, data.fd.fd, handle->buffer));
+		}
+
 		break;
 	}
 	case ION_IOC_IMPORT:

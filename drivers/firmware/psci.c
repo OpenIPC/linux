@@ -508,6 +508,13 @@ static void __init psci_init_migrate(void)
 
 	cpu = get_logical_index(cpuid);
 	resident_cpu = cpu >= 0 ? cpu : -1;
+#if defined(CONFIG_NVT_PSCI_RESIDENT_CPU_FALLBACK)
+	/* force on core 1 */
+	if (resident_cpu == -1) {
+		resident_cpu = 1;
+		pr_info("cpu%d force res_cpu%d\n", cpu, resident_cpu);
+	}
+#endif
 
 	pr_info("Trusted OS resident on physical CPU 0x%lx\n", cpuid);
 }

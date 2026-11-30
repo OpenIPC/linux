@@ -1,0 +1,145 @@
+/dts-v1/;
+
+/include/ "../nvtca53-72671-aarch32-bsp.dtsi"
+/include/ "../nvtca53-72671-aarch32-peripherals.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_gpio_TKB.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_Aud_Config_Ms12V2.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_i2c.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_Scaler_FB.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_Scaler_Src.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_dtv_demux.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_video_es.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_mem_tbl.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_dtv_decoder.dtsi"
+#include "nvtca53-72671B-aarch32/72671B_TK_rebind_irq.dtsi"
+
+/ {
+	chosen {
+		bootargs = "console=ttyS0,115200 no_console_suspend earlyprintk rootflags=nvt_security vmalloc=504M maxcpus=4 ubi.mtd=12 ubi.block=0,0 root=/dev/ubiblock0_0 rootfstype=squashfs ro quiet init=/init rootwait";
+		nvt_id_str = "72671B_TK_Ms12V2";
+	};
+	memory {
+		/* mem=744M@40M mem=56M@2048M */
+		device_type = "memory";
+		reg = <0x02800000 0x2E800000 0x80000000 0x03800000>;
+	};
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			operating-points-v2 = <&ca53_opp>;
+			/*
+			#cooling-cells = <2>;
+			cooling-min-level = <1>; // min OPP freq
+			cooling-max-level = <0>; // max OPP freq
+			*/
+		};
+
+		cpu1: cpu@1 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <900000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp01 {
+			opp-hz = /bits/ 64 <900000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+	};
+
+reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x1000000>;
+			alignment = <0x800000>;
+			linux,cma-default;
+		};
+
+		//fr2ip_dma_w
+		cma1: cma_1 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x29000000 0x04000000>;
+		};
+
+		//pre_cma
+		cma2: cma_2 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x2D000000 0x04000000>;
+		};
+
+		//dtv_cma
+		cma3: cma_3 {
+				compatible = "shared-dma-pool";
+				reusable;
+				reg = <0x80000000 0x03800000>;
+		};
+
+
+	};
+
+
+	fr2ip_dma_w {
+		compatible = "nvt_cma";
+		memory-region = <&cma1>;
+		cma_zone_name = "cma_zone_fr2ip";
+	};
+
+	pre_cma {
+		compatible = "nvt_cma";
+		memory-region = <&cma2>;
+		cma_zone_name = "cma_zone_pre";
+	};
+
+	dtv_cma {
+		compatible = "nvt_cma";
+		memory-region = <&cma3>;
+		cma_zone_name = "cma_zone_dtv";
+	};
+
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1 GPH23
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x800000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x800000>;  //REG_CLEAR
+	};
+
+};

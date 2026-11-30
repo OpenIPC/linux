@@ -1,0 +1,113 @@
+/*
+ * Novatek Ltd. 72671
+ *
+ * Cortex-A53 MPCore
+ *
+ */
+
+/dts-v1/;
+#include "../nvtca53-72671-aarch32-bsp.dtsi"
+#include "../nvtca53-72671-aarch32-peripherals.dtsi"
+#include "n62005_fstab.dtsi"
+
+#include "N62005_671B/N62005_gpio.dtsi"
+#include "N62005_671B/N62005_Aud_Config.dtsi"
+#include "N62005_671B/N62005_i2c.dtsi"
+#include "N62005_671B/N62005_Scaler_FB.dtsi"
+#include "N62005_671B/N62005_Scaler_Src.dtsi"
+#include "N62005_671B/N62005_dtv_demux.dtsi"
+#include "N62005_671B/N62005_mem_tbl.dtsi"
+#include "N62005_671B/N62005_dtv_decoder.dtsi"
+
+
+/ {
+	chosen {
+		nvt_id_str = "N62005_671B_A32";
+	};
+
+    //mem=750M@2M mem=4M@1020M mem=292M@2048M mem=52M@2504M
+	memory {
+		reg = <0x00200000 0x2EE00000 0x03FC00000 0x00400000 0x80000000 0x12400000 0x9C800000 0x03400000>;
+		device_type = "memory";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			operating-points-v2 = <&ca53_opp>;
+			/*
+			#cooling-cells = <2>;
+			cooling-min-level = <1>; // min OPP freq
+			cooling-max-level = <0>; // max OPP freq
+			*/
+		};
+
+		cpu1: cpu@1 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu2: cpu@2 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+
+		cpu3: cpu@3 {
+			operating-points-v2 = <&ca53_opp>;
+		};
+	};
+
+	ca53_opp: ca53_opp {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp00 {
+			opp-hz = /bits/ 64 <1100000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+		};
+		opp01 {
+			opp-hz = /bits/ 64 <1200000000>;
+			//opp-microvolt = <1000000>;
+			//clock-latency-ns = <1000000>; // 1ms
+			turbo-mode;
+		};
+	};
+
+
+	u2phy_1: nvt_usb2_phy@fd170000 {
+		vbus-on = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1 GPH20
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x100000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x100000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x100000>;  //REG_CLEAR
+	};
+
+	u3phy_1: nvt_usb3_phy@fd188000 {
+		vbus-on = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1 GPH23
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100044 0xFFFFFFFF 0x800000>;  //REG_SET
+
+		vbus-off = <0xFD100068 0xF0000000 0x0>,  //REG_MUXSEL_1
+			<0xFD100048 0x0 0x800000>,  //REG_IODIR
+			<0xFD100040 0xFFFFFFFF 0x800000>;  //REG_CLEAR
+	};
+
+	mmc_adll_phase{
+		adll-read-phase = <0x6>;
+		adll-write-phase = <0x1C>;
+
+	};
+
+	/* below usb setting is for 671 only */
+	xhci@fc200000 { /* port 2 */
+		usb3_enable = "1";
+	};
+
+	xhci@fc500000 { /* port 5 */
+		usb3_enable = "0";
+	};
+};
+

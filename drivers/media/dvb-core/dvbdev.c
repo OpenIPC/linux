@@ -150,6 +150,14 @@ int dvb_generic_release(struct inode *inode, struct file *file)
 }
 EXPORT_SYMBOL(dvb_generic_release);
 
+#ifdef CONFIG_COMPAT
+long dvb_compat_generic_ioctl(struct file *file,
+		       unsigned int cmd, unsigned long arg)
+{
+	return dvb_generic_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
+}
+EXPORT_SYMBOL(dvb_compat_generic_ioctl);
+#endif
 
 long dvb_generic_ioctl(struct file *file,
 		       unsigned int cmd, unsigned long arg)

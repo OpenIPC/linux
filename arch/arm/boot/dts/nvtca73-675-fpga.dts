@@ -1,0 +1,19 @@
+/dts-v1/;
+
+/include/ "nvtca73-72675-fpga-bsp.dtsi"
+/include/ "nvtca73-72675-fpga-peripherals.dtsi"
+
+/ {
+	model = "Novatek FPGA";
+	compatible = "nvt,ca73";
+
+	chosen {
+		bootargs = "console=ttyS0,57600n8 earlyprintk";
+	};
+
+        memory@00000000 {
+		device_type = "memory";
+		reg = <0x02800000 0x08000000>; /* kernel memory size is 128MB */
+        };
+
+};

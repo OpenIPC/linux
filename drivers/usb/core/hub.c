@@ -32,6 +32,19 @@
 
 #include "hub.h"
 #include "otg_whitelist.h"
+#if (defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD))
+#include "../host/NT72668.h"
+#include "asm/io.h"
+#include <linux/usb/otg.h>
+#if 0
+static void hub_init_func_4(struct work_struct *ws);
+#endif
+#endif
+
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+#include <linux/usb/phy.h>
+#include <linux/usb/nvt_usb_phy.h>
+#endif
 
 #define USB_VENDOR_GENESYS_LOGIC		0x05e3
 #define HUB_QUIRK_CHECK_PORT_AUTOSUSPEND	0x01
@@ -43,6 +56,11 @@ static DEFINE_SPINLOCK(device_state_lock);
 
 /* workqueue to process hub events */
 static struct workqueue_struct *hub_wq;
+
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+static bool bnvttest;
+module_param(bnvttest, bool, S_IRUGO | S_IWUSR);
+#endif
 static void hub_event(struct work_struct *work);
 
 /* synchronize hub-port add/remove and peering operations */
@@ -58,7 +76,12 @@ MODULE_PARM_DESC(blinkenlights, "true to cycle leds on hubs");
  * 10 seconds to send reply for the initial 64-byte descriptor request.
  */
 /* define initial 64-byte descriptor request timeout in milliseconds */
+
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+static int initial_descriptor_timeout = 1000;
+#else
 static int initial_descriptor_timeout = USB_CTRL_GET_TIMEOUT;
+#endif
 module_param(initial_descriptor_timeout, int, S_IRUGO|S_IWUSR);
 MODULE_PARM_DESC(initial_descriptor_timeout,
 		"initial 64-byte descriptor request timeout in milliseconds "
@@ -438,6 +461,23 @@ static char *to_led_name(int selector)
 	}
 }
 
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_NVT_SEAGATE_BAD_RX_TERM_WK)
+static void disable_rx_detect_and_toggle_power_work(struct work_struct *work)
+{
+	struct usb_hub		*hub =
+		container_of(work, struct usb_hub, seagate_1tb_wk_wq.work);
+	struct usb_device	*hdev = hub->hdev;
+	struct usb_hcd		*hcd = bus_to_hcd(hdev->bus);
+	struct nvt_u3_phy *pphy;
+	pphy = container_of(hcd->usb_phy, struct nvt_u3_phy, u_phy);
+	pphy->u_phy.set_vbus(&pphy->u_phy, 0);
+	pphy->set_phy_page_reg(pphy, 2, 0x14c, 0x80);
+	printk("[%s]\n", __func__);
+	msleep(1000);
+	pphy->u_phy.set_vbus(&pphy->u_phy, 1);
+}
+#endif
+
 /*
  * USB 2.0 spec Section 11.24.2.7.1.10 and table 11-7
  * for info about using port indicators
@@ -740,6 +780,9 @@ static void hub_tt_work(struct work_struct *work)
 	struct usb_hub		*hub =
 		container_of(work, struct usb_hub, tt.clear_work);
 	unsigned long		flags;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	int	count = 0;
+#endif
 
 	spin_lock_irqsave(&hub->tt.lock, flags);
 	while (!list_empty(&hub->tt.clear_list)) {
@@ -756,7 +799,11 @@ static void hub_tt_work(struct work_struct *work)
 		/* drop lock so HCD can concurrently report other TT errors */
 		spin_unlock_irqrestore(&hub->tt.lock, flags);
 		status = hub_clear_tt_buffer(hdev, clear->devinfo, clear->tt);
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+		if (status && status != -ENODEV && count < 3)
+#else
 		if (status && status != -ENODEV)
+#endif
 			dev_err(&hdev->dev,
 				"clear tt %d (%04x) error %d\n",
 				clear->tt, clear->devinfo, status);
@@ -768,6 +815,9 @@ static void hub_tt_work(struct work_struct *work)
 
 		kfree(clear);
 		spin_lock_irqsave(&hub->tt.lock, flags);
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+		count++;
+#endif
 	}
 	spin_unlock_irqrestore(&hub->tt.lock, flags);
 }
@@ -967,6 +1017,9 @@ int usb_remove_device(struct usb_device *udev)
 
 enum hub_activation_type {
 	HUB_INIT, HUB_INIT2, HUB_INIT3,		/* INITs must come first */
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	HUB_INIT4,
+#endif
 	HUB_POST_RESET, HUB_RESUME, HUB_RESET_RESUME,
 };
 
@@ -984,7 +1037,11 @@ static void hub_activate(struct usb_hub *hub, enum hub_activation_type type)
 	unsigned delay;
 
 	/* Continue a partial initialization */
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	if (type == HUB_INIT2 || type == HUB_INIT3 || type == HUB_INIT4) {
+#else
 	if (type == HUB_INIT2 || type == HUB_INIT3) {
+#endif
 		device_lock(&hdev->dev);
 
 		/* Was the hub disconnected while we were waiting? */
@@ -992,7 +1049,14 @@ static void hub_activate(struct usb_hub *hub, enum hub_activation_type type)
 			goto disconnected;
 		if (type == HUB_INIT2)
 			goto init2;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+		if (type == HUB_INIT3)
+			goto init3;
+		if (type == HUB_INIT4)
+			goto init4;
+#else
 		goto init3;
+#endif
 	}
 	kref_get(&hub->kref);
 
@@ -1060,6 +1124,26 @@ static void hub_activate(struct usb_hub *hub, enum hub_activation_type type)
 							"under this hub\n.");
 				}
 			}
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	/* for following the normal DC or AC on/off timing requirements */
+	/* TK566 WIFI disconnection issue because the following code
+	*  can not exactly delay usb interface resume timing.
+	*   Using old code.
+	*/
+			if (hdev->devpath[0] == '0')
+				msleep(300);
+/*
+*			if (hdev->devpath[0] == '0') {
+*				INIT_DELAYED_WORK(&hub->init_work,
+*							hub_init_func_4);
+*				queue_delayed_work(system_power_efficient_wq,
+*						&hub->init_work,
+*						msecs_to_jiffies(200));
+*				return;
+*			}
+*/
+init4:
+#endif
 			hub_power_on(hub, true);
 		} else {
 			hub_power_on(hub, true);
@@ -1242,6 +1326,17 @@ static void hub_init_func3(struct work_struct *ws)
 
 	hub_activate(hub, HUB_INIT3);
 }
+
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+#if 0
+static void hub_init_func_4(struct work_struct *ws)
+{
+	struct usb_hub *hub = container_of(ws, struct usb_hub, init_work.work);
+
+	hub_activate(hub, HUB_INIT4);
+}
+#endif
+#endif
 
 enum hub_quiescing_type {
 	HUB_DISCONNECT, HUB_PRE_RESET, HUB_SUSPEND
@@ -1714,6 +1809,7 @@ static int hub_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	 * - If user has indicated to prevent autosuspend by passing
 	 *   usbcore.autosuspend = -1 then keep autosuspend disabled.
 	 */
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(PM_RUNTIME_AUTOSUSPEND_FOR_HUB)
 #ifdef CONFIG_PM
 	if (hdev->dev.power.autosuspend_delay >= 0)
 		pm_runtime_set_autosuspend_delay(&hdev->dev, 0);
@@ -1732,6 +1828,7 @@ static int hub_probe(struct usb_interface *intf, const struct usb_device_id *id)
 		if (drv->bus_suspend && drv->bus_resume)
 			usb_enable_autosuspend(hdev);
 	}
+#endif
 
 	if (hdev->level == MAX_TOPO_LEVEL) {
 		dev_err(&intf->dev,
@@ -1777,6 +1874,9 @@ descriptor_error:
 	hub->hdev = hdev;
 	INIT_DELAYED_WORK(&hub->leds, led_work);
 	INIT_DELAYED_WORK(&hub->init_work, NULL);
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_NVT_SEAGATE_BAD_RX_TERM_WK)
+	INIT_DELAYED_WORK(&hub->seagate_1tb_wk_wq, disable_rx_detect_and_toggle_power_work);
+#endif
 	INIT_WORK(&hub->events, hub_event);
 	usb_get_intf(intf);
 	usb_get_dev(hdev);
@@ -2100,6 +2200,9 @@ void usb_disconnect(struct usb_device **pdev)
 	struct usb_device *udev = *pdev;
 	struct usb_hub *hub = NULL;
 	int port1 = 1;
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+	struct usb_hcd *hcd = bus_to_hcd(udev->bus);
+#endif
 
 	/* mark the device as inactive, so any further urb submissions for
 	 * this device (and any of its children) will fail immediately.
@@ -2118,7 +2221,11 @@ void usb_disconnect(struct usb_device **pdev)
 	usb_lock_device(udev);
 
 	hub_disconnect_children(udev);
-
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+	hcd->inactive_cnt = 0;
+	hcd->usb2_device_vid = 0;
+	hcd->usb2_device_pid = 0;
+#endif
 	/* deallocate hcd/hardware state ... nuking all pending urbs and
 	 * cleaning up all state associated with the current configuration
 	 * so that the hardware is now fully quiesced.
@@ -2653,8 +2760,16 @@ static bool hub_port_warm_reset_required(struct usb_hub *hub, int port1,
 		return true;
 
 	link_state = portstatus & USB_PORT_STAT_LINK_STATE;
+#if !defined(CONFIG_USB_NVT_COMPAT) || !defined(CONFIG_USB_NVT_EHCI_HCD)
 	return link_state == USB_SS_PORT_LS_SS_INACTIVE
 		|| link_state == USB_SS_PORT_LS_COMP_MOD;
+#else
+	if (bnvttest == 0)
+		return link_state == USB_SS_PORT_LS_SS_INACTIVE
+			|| link_state == USB_SS_PORT_LS_COMP_MOD;
+	else
+		return link_state == USB_SS_PORT_LS_SS_INACTIVE;
+#endif
 }
 
 static int hub_port_wait_reset(struct usb_hub *hub, int port1,
@@ -2744,6 +2859,15 @@ static int hub_port_wait_reset(struct usb_hub *hub, int port1,
 		udev->speed = USB_SPEED_LOW;
 	else
 		udev->speed = USB_SPEED_FULL;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD) && !defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	if (udev->speed < USB_SPEED_HIGH
+		&& bus_to_hcd(udev->bus)->nvt_flag == 0) {
+		bus_to_hcd(udev->bus)->nvt_flag = udev->speed;
+		pr_debug("hcd speed %d\n",
+			bus_to_hcd(udev->bus)->speed);
+		return -EAGAIN;
+	}
+#endif
 	return 0;
 }
 
@@ -2754,6 +2878,9 @@ static int hub_port_reset(struct usb_hub *hub, int port1,
 	int i, status;
 	u16 portchange, portstatus;
 	struct usb_port *port_dev = hub->ports[port1 - 1];
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+	struct usb_hcd *hcd =  bus_to_hcd(hub->hdev->bus);
+#endif
 
 	if (!hub_is_superspeed(hub->hdev)) {
 		if (warm) {
@@ -2779,6 +2906,22 @@ static int hub_port_reset(struct usb_hub *hub, int port1,
 
 	/* Reset the port */
 	for (i = 0; i < PORT_RESET_TRIES; i++) {
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+		if (hub_is_superspeed(hub->hdev)) {
+			if (hub_port_status(hub, port1, &portstatus, &portchange) == 0) {
+				if ((portstatus & USB_PORT_STAT_LINK_STATE)
+						== USB_SS_PORT_LS_SS_INACTIVE) {
+					hcd->inactive_cnt++;
+				}
+				if (hcd->inactive_cnt == 2) {
+					if (hcd->driver->port_nc3(hcd) < 0) {
+						dev_dbg(&port_dev->dev,"port_nc: de-assert rx term\n");
+						hcd->driver->port_nc(hcd);
+					}
+				}
+			}
+		}
+#endif
 		status = set_port_feature(hub->hdev, port1, (warm ?
 					USB_PORT_FEAT_BH_PORT_RESET :
 					USB_PORT_FEAT_RESET));
@@ -2819,7 +2962,14 @@ static int hub_port_reset(struct usb_hub *hub, int port1,
 			if (hub_port_status(hub, port1,
 					&portstatus, &portchange) < 0)
 				goto done;
-
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+			if (!(portstatus & USB_PORT_STAT_CONNECTION)) {
+				if (hcd->driver->port_nc3(hcd) < 0) {
+					dev_dbg(&port_dev->dev,"port_nc2: de-assert rx term\n");
+					hcd->driver->port_nc2(hcd);
+				}
+			}
+#endif
 			if (!hub_port_warm_reset_required(hub, port1,
 					portstatus))
 				goto done;
@@ -3480,8 +3630,21 @@ int usb_port_resume(struct usb_device *udev, pm_message_t msg)
 
 	status = check_port_resume_type(udev,
 			hub, port1, status, portchange, portstatus);
-	if (status == 0)
+	if (status == 0) {
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_STR_RECONNECT_STORAGE)
+		if (udev->actconfig->interface[0]
+		    && udev->actconfig->interface[0]->dev.driver
+		    && udev->actconfig->interface[0]->dev.driver->name) {
+			if (!strcmp(
+			udev->actconfig->interface[0]->dev.driver->name,
+			"usb-storage"))
+				hub_port_logical_disconnect(hub, port1);
+			else
+				status = finish_port_resume(udev);
+		} else
+#endif
 		status = finish_port_resume(udev);
+	}
 	if (status < 0) {
 		dev_dbg(&udev->dev, "can't resume, status %d\n", status);
 		hub_port_logical_disconnect(hub, port1);
@@ -3659,7 +3822,9 @@ static int hub_reset_resume(struct usb_interface *intf)
  */
 void usb_root_hub_lost_power(struct usb_device *rhdev)
 {
+#if !defined(CONFIG_USB_NVT_COMPAT) || !defined(CONFIG_USB_NVT_EHCI_HCD)
 	dev_warn(&rhdev->dev, "root hub lost power or was reset\n");
+#endif
 	rhdev->reset_resume = 1;
 }
 EXPORT_SYMBOL_GPL(usb_root_hub_lost_power);
@@ -4387,7 +4552,9 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 	if (retval < 0)		/* error or disconnect */
 		goto fail;
 	/* success, speed is known */
-
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	clear_bit(HCD_FLAG_NRY, &hcd->flags);
+#endif
 	retval = -ENODEV;
 
 	/* Don't allow speed changes at reset, except usb 3.0 to faster */
@@ -4493,6 +4660,13 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 			 */
 			for (operations = 0; operations < 3; ++operations) {
 				buf->bMaxPacketSize0 = 0;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+				if (test_bit(1, &hcd->porcd2)) {
+					retval = -ENOTCONN;
+					kfree(buf);
+					goto fail;
+				}
+#endif
 				r = usb_control_msg(udev, usb_rcvaddr0pipe(),
 					USB_REQ_GET_DESCRIPTOR, USB_DIR_IN,
 					USB_DT_DEVICE << 8, 0,
@@ -4527,8 +4701,22 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 			kfree(buf);
 
 			retval = hub_port_reset(hub, port1, udev, delay, false);
-			if (retval < 0)		/* error or disconnect */
+			if (retval < 0) {		/* error or disconnect */
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_NVT_SEAGATE_BAD_RX_TERM_WK)
+				if (retval == -ENOTCONN) {
+					if (!strcmp(hcd->driver->description,"xhci-hcd") &&
+						hub->hdev->parent == NULL &&
+						hub->hdev->speed < USB_SPEED_SUPER) {
+						printk("[%s] trigger wk\n", __func__);
+						queue_delayed_work(system_wq, &hub->seagate_1tb_wk_wq, 0);
+					}
+				}
+#endif
+				#if defined(CONFIG_USB_NVTIVOT_HCD)
+				set_bit(1, &hcd->modem_dongle);
+				#endif
 				goto fail;
+			}
 			if (oldspeed != udev->speed) {
 				dev_dbg(&udev->dev,
 					"device reset changed speed!\n");
@@ -4536,9 +4724,16 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 				goto fail;
 			}
 			if (r) {
-				if (r != -ENODEV)
+				if (r != -ENODEV) {
 					dev_err(&udev->dev, "device descriptor read/64, error %d\n",
 							r);
+					#if defined(CONFIG_USB_NVTIVOT_HCD)
+					dev_err(&udev->dev, "reinit port\n");
+					set_bit(1, &hcd->modem_dongle);
+					retval = -EMSGSIZE;
+					goto fail;
+					#endif
+				}
 				retval = -EMSGSIZE;
 				continue;
 			}
@@ -4552,6 +4747,12 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 		 */
 		if (udev->wusb == 0) {
 			for (operations = 0; operations < SET_ADDRESS_TRIES; ++operations) {
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+				if (test_bit(1, &hcd->porcd2)) {
+					retval = -ENOTCONN;
+					goto fail;
+				}
+#endif
 				retval = hub_set_address(udev, devnum);
 				if (retval >= 0)
 					break;
@@ -4561,6 +4762,11 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 				if (retval != -ENODEV)
 					dev_err(&udev->dev, "device not accepting address %d, error %d\n",
 							devnum, retval);
+
+				#if defined(CONFIG_USB_NVTIVOT_HCD)
+				dev_err(&udev->dev, "reinit port\n");
+				set_bit(1, &hcd->modem_dongle);
+				#endif
 				goto fail;
 			}
 			if (udev->speed >= USB_SPEED_SUPER) {
@@ -4584,13 +4790,22 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 			if (did_new_scheme)
 				break;
 		}
-
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+		if (test_bit(1, &hcd->porcd2)) {
+			retval = -ENOTCONN;
+			goto fail;
+		}
+#endif
 		retval = usb_get_device_descriptor(udev, 8);
 		if (retval < 8) {
-			if (retval != -ENODEV)
+			if (retval != -ENODEV) {
 				dev_err(&udev->dev,
 					"device descriptor read/8, error %d\n",
 					retval);
+				#if defined(CONFIG_USB_NVTIVOT_HCD)
+				set_bit(1, &hcd->modem_dongle);
+				#endif
+			}
 			if (retval >= 0)
 				retval = -EMSGSIZE;
 		} else {
@@ -4636,16 +4851,62 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 		udev->ep0.desc.wMaxPacketSize = cpu_to_le16(i);
 		usb_ep0_reinit(udev);
 	}
-
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	if (test_bit(1, &hcd->porcd2)) {
+		retval = -ENOTCONN;
+		goto fail;
+	}
+#endif
 	retval = usb_get_device_descriptor(udev, USB_DT_DEVICE_SIZE);
 	if (retval < (signed)sizeof(udev->descriptor)) {
-		if (retval != -ENODEV)
+		if (retval != -ENODEV) {
 			dev_err(&udev->dev, "device descriptor read/all, error %d\n",
 					retval);
+			#if defined(CONFIG_USB_NVTIVOT_HCD)
+			set_bit(1, &hcd->modem_dongle);
+			#endif
+		}
 		if (retval >= 0)
 			retval = -ENOMSG;
 		goto fail;
 	}
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD) && !defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	if ((hcd->driver->flags & HCD_USB2)
+	&& (udev->speed < USB_SPEED_HIGH)
+	&& (hdev->devpath[0] == '0')
+	&& (le16_to_cpu(udev->descriptor.idVendor) == 0x04e8)
+	&& (le16_to_cpu(udev->descriptor.idProduct) == 0x5014)) {
+		writel(0x0d, (hcd->regs + 0x40));
+	}
+	if ((hcd->driver->flags & HCD_USB2) && (udev->speed < USB_SPEED_HIGH)
+	&& (hdev->devpath[0] == '0')
+	&& (le16_to_cpu(udev->descriptor.idVendor) == 0x054c)
+	&& (le16_to_cpu(udev->descriptor.idProduct) == 0x01fb)) {
+		writel(0x0d, (hcd->regs + 0x40));
+	}
+	if ((hcd->driver->flags & HCD_USB2)
+	&& (udev->speed == USB_SPEED_HIGH)
+	&& (hdev->devpath[0] == '0')
+	&& (le16_to_cpu(udev->descriptor.idVendor) == 0x12d1)) {
+		set_bit(1, &hcd->modem_dongle);
+	}
+#endif
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	if ((hcd->driver->flags & HCD_USB2)
+	&& (udev->speed == USB_SPEED_HIGH)
+	&& (hdev->devpath[0] == '0')
+	&& (le16_to_cpu(udev->descriptor.idVendor) == 0x148f)) {
+		set_bit(1, &hcd->modem_dongle);
+	}
+#endif
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+	if ((hcd->driver->flags & HCD_USB3) &&
+			(udev->speed < USB_SPEED_SUPER) &&
+			(hdev->devpath[0] == '0')) {
+		hcd->usb2_device_vid = udev->descriptor.idVendor;
+		hcd->usb2_device_pid = udev->descriptor.idProduct;
+	}
+#endif
 
 	usb_detect_quirks(udev);
 
@@ -4666,6 +4927,20 @@ fail:
 	if (retval) {
 		hub_port_disable(hub, port1, 0);
 		update_devnum(udev, devnum);	/* for disconnect processing */
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD) && !defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+		if (udev->speed == USB_SPEED_SUPER)
+			hub_port_reset(hub, port1, udev,
+			HUB_BH_RESET_TIME, true);
+#endif
+#ifdef CONFIG_USB_EHCI_HCD_NVTIVOT
+		if (oldspeed == udev->speed) {
+			if (hdev->devpath[0] == '0') {
+				bus_to_hcd(hdev->bus)->driver->port_nc(bus_to_hcd(hdev->bus));
+			} else {
+				set_bit(1, &hcd->modem_dongle);
+			}
+		}
+#endif
 	}
 	mutex_unlock(hcd->address0_mutex);
 	return retval;
@@ -4947,6 +5222,13 @@ loop:
 		/* When halfway through our retry count, power-cycle the port */
 		if (i == (SET_CONFIG_TRIES / 2) - 1) {
 			dev_info(&port_dev->dev, "attempt power cycle\n");
+			#if defined(CONFIG_USB_NVTIVOT_HCD)
+			if (hdev->devpath[0] == '0') {
+				dev_err(&port_dev->dev, "do port pc reset\n");
+				bus_to_hcd(hdev->bus)->driver->port_nc(bus_to_hcd(hdev->bus));
+			} else
+				set_bit(1, &hcd->modem_dongle);
+			#endif
 			usb_hub_set_port_power(hdev, hub, port1, false);
 			msleep(2 * hub_power_on_good_delay(hub));
 			usb_hub_set_port_power(hdev, hub, port1, true);
@@ -4959,6 +5241,12 @@ loop:
 		if (status != -ENOTCONN && status != -ENODEV)
 			dev_err(&port_dev->dev,
 					"unable to enumerate USB device\n");
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+		if ((hdev->devpath[0] == '0') || (status != -ENOTCONN && status != -ENODEV)) {
+			dev_err(&port_dev->dev, "do port reset\n");
+			bus_to_hcd(hdev->bus)->driver->port_nc(bus_to_hcd(hdev->bus));
+		}
+#endif
 	}
 
 done:
@@ -5038,6 +5326,11 @@ static void port_event(struct usb_hub *hub, int port1)
 	struct usb_device *udev = port_dev->child;
 	struct usb_device *hdev = hub->hdev;
 	u16 portstatus, portchange;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	struct usb_hcd *hcd;
+
+	hcd =  bus_to_hcd(hdev->bus);
+#endif
 
 	connect_change = test_bit(port1, hub->change_bits);
 	clear_bit(port1, hub->event_bits);
@@ -5045,6 +5338,11 @@ static void port_event(struct usb_hub *hub, int port1)
 
 	if (hub_port_status(hub, port1, &portstatus, &portchange) < 0)
 		return;
+#if defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)
+	if (test_and_clear_bit((unsigned long)port1, &hcd->porcd)) {
+		portchange |= USB_PORT_STAT_C_CONNECTION;
+	}
+#endif
 
 	if (portchange & USB_PORT_STAT_C_CONNECTION) {
 		usb_clear_port_feature(hdev, port1, USB_PORT_FEAT_C_CONNECTION);
@@ -5118,9 +5416,19 @@ static void port_event(struct usb_hub *hub, int port1)
 		dev_dbg(&port_dev->dev, "do warm reset\n");
 		if (!udev || !(portstatus & USB_PORT_STAT_CONNECTION)
 				|| udev->state == USB_STATE_NOTATTACHED) {
+#if defined(CONFIG_USB_NVT_COMPAT) && IS_ENABLED(CONFIG_USB_NVT_XHCI_HCD)
+			if (hcd->driver->port_nc3(hcd) < 0) {
+				if (hub_port_reset(hub, port1, NULL,
+						HUB_BH_RESET_TIME, true) < 0)
+					hub_port_disable(hub, port1, 1);
+			} else {
+				dev_dbg(&port_dev->dev, "skip warm reset\n");
+			}
+#else
 			if (hub_port_reset(hub, port1, NULL,
 					HUB_BH_RESET_TIME, true) < 0)
 				hub_port_disable(hub, port1, 1);
+#endif
 		} else {
 			usb_unlock_port(port_dev);
 			usb_lock_device(udev);

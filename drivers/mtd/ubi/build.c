@@ -43,6 +43,9 @@
 #include <linux/slab.h>
 #include <linux/major.h>
 #include "ubi.h"
+#ifdef CONFIG_NVT_MTD_EC_STATISTIC
+#include <linux/mtd/mtd_nand_statistic.h>
+#endif
 
 /* Maximum length of the 'mtd=' parameter */
 #define MTD_PARAM_LEN_MAX 64
@@ -1051,6 +1054,11 @@ int ubi_attach_mtd_dev(struct mtd_info *mtd, int ubi_num,
 	spin_unlock(&ubi->wl_lock);
 
 	ubi_notify_all(ubi, UBI_VOLUME_ADDED, NULL);
+
+#ifdef CONFIG_NVT_MTD_EC_STATISTIC
+	mtd_nand_set_ubi_devices(ubi, ubi_num);
+#endif
+
 	return ubi_num;
 
 out_debugfs:
@@ -1112,6 +1120,10 @@ int ubi_detach_mtd_dev(int ubi_num, int anyway)
 	}
 	ubi_devices[ubi_num] = NULL;
 	spin_unlock(&ubi_devices_lock);
+
+#ifdef CONFIG_NVT_MTD_EC_STATISTIC
+	mtd_nand_remove_ubi_devices(ubi_num);
+#endif
 
 	ubi_assert(ubi_num == ubi->ubi_num);
 	ubi_notify_all(ubi, UBI_VOLUME_REMOVED, NULL);
@@ -1403,7 +1415,7 @@ static int __init bytes_str_to_int(const char *str)
  * This function returns zero in case of success and a negative error code in
  * case of error.
  */
-static int __init ubi_mtd_param_parse(const char *val, struct kernel_param *kp)
+static int __init ubi_mtd_param_parse(const char *val, const struct kernel_param *kp)
 {
 	int i, len;
 	struct mtd_dev_param *p;

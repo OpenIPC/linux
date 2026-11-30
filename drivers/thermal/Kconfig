@@ -53,6 +53,12 @@ config THERMAL_WRITABLE_TRIPS
 	  Say 'Y' here if you would like to allow userspace tools to
 	  change trip temperatures.
 
+config THERMAL_DEFAULT_DISABLED
+	bool "Disable thermal zone when register the zone"
+	help
+	  This option will disabled the thermal zone when register.
+	  Project should enable thermal zone by sysfs node.
+
 choice
 	prompt "Default Thermal governor"
 	default THERMAL_DEFAULT_GOV_STEP_WISE
@@ -66,6 +72,12 @@ config THERMAL_DEFAULT_GOV_STEP_WISE
 	help
 	  Use the step_wise governor as default. This throttles the
 	  devices one step at a time.
+
+config THERMAL_DEFAULT_GOV_BANG_BANG
+	bool "bang_bang"
+	select THERMAL_GOV_BANG_BANG
+	help
+	  Use the bang_bang governor as default.
 
 config THERMAL_DEFAULT_GOV_FAIR_SHARE
 	bool "fair_share"
@@ -380,6 +392,35 @@ config MTK_THERMAL
 	help
 	  Enable this option if you want to have support for thermal management
 	  controller present in Mediatek SoCs
+
+config NVTIVOT_THERMAL
+	tristate "Novatek thermal driver"
+	depends on NVT_IVOT_PLAT_NA51068
+	help
+	  Enable this option if you want to have support for thermal management
+	  controller present in Novatek Video SoC.
+
+
+config NVT_THERMAL
+	tristate "Temperature sensor driver for Novatek SoCs"
+	depends on ARCH_NVT_V7 || ARCH_NVT_V8 || COMPILE_TEST
+	depends on THERMAL_OF
+	select THERMAL_WRITABLE_TRIPS
+	select THERMAL_DEFAULT_DISABLED
+	default y
+	help
+	  Enable this option if you want to have support for thermal management
+	  controller present in Novatek SoCs
+
+config NVT_THERMAL_TRIM_DATA
+	bool "Trim data support for Novatek thermal sensor driver"
+	depends on NVT_THERMAL
+	default y
+
+config NVT_THERMAL_FAKE_TRIM_DATA
+	bool "Fake trim data for Novatek thermal sensor driver"
+	depends on NVT_THERMAL
+	default n
 
 menu "Texas Instruments thermal drivers"
 depends on ARCH_HAS_BANDGAP || COMPILE_TEST

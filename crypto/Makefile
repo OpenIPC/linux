@@ -106,6 +106,7 @@ obj-$(CONFIG_CRYPTO_TEA) += tea.o
 obj-$(CONFIG_CRYPTO_KHAZAD) += khazad.o
 obj-$(CONFIG_CRYPTO_ANUBIS) += anubis.o
 obj-$(CONFIG_CRYPTO_SEED) += seed.o
+obj-$(CONFIG_CRYPTO_SPECK) += speck.o
 obj-$(CONFIG_CRYPTO_SALSA20) += salsa20_generic.o
 obj-$(CONFIG_CRYPTO_CHACHA20) += chacha20_generic.o
 obj-$(CONFIG_CRYPTO_POLY1305) += poly1305_generic.o
@@ -132,6 +133,7 @@ obj-$(CONFIG_CRYPTO_USER_API_HASH) += algif_hash.o
 obj-$(CONFIG_CRYPTO_USER_API_SKCIPHER) += algif_skcipher.o
 obj-$(CONFIG_CRYPTO_USER_API_RNG) += algif_rng.o
 obj-$(CONFIG_CRYPTO_USER_API_AEAD) += algif_aead.o
+obj-$(CONFIG_CRYPTO_ZSTD) += zstd.o
 
 #
 # generic algorithms and the async_tx api
@@ -141,3 +143,18 @@ obj-$(CONFIG_ASYNC_CORE) += async_tx/
 obj-$(CONFIG_ASYMMETRIC_KEY_TYPE) += asymmetric_keys/
 obj-$(CONFIG_CRYPTO_HASH_INFO) += hash_info.o
 obj-$(CONFIG_CRYPTO_ABLK_HELPER) += ablk_helper.o
+
+#
+# NFSB
+#
+obj-$(CONFIG_CRYPTO_MPUINT) += mpuint.o
+obj-$(CONFIG_CRYPTO_MPURSA) += mpursa.o
+obj-$(CONFIG_CRYPTO_MPUSHA) += mpusha.o
+obj-$(CONFIG_CRYPTO_NVT_CRYPT) += nvt_bignum.o nvt_oid.o nvt_rsa.o nvt_sha256.o nvt_pubkey.o
+obj-$(CONFIG_CRYPTO_NVT_CRYPT_V2) += nvt_crypto.o nvt_sha512.o
+ifeq ($(CONFIG_CRYPTO_NVT_CRYPT_V2), y)
+	obj-$(CONFIG_MACH_NVT_TK_72671_EMMC)	+= pubkey/nvt_pubkey_pem.o
+	obj-$(CONFIG_MACH_NVT_PROJECT_N33006)	+= pubkey/nvt_pubkey_pem_n33006.o
+	obj-$(CONFIG_MACH_NVT_PROJECT_N33006B)	+= pubkey/nvt_pubkey_pem_n33006.o
+endif
+

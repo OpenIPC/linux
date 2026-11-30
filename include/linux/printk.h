@@ -9,6 +9,9 @@
 
 extern const char linux_banner[];
 extern const char linux_proc_banner[];
+#if defined(CONFIG_NVT_GIT_INFO)
+extern const char nvt_git_info[];
+#endif
 
 static inline int printk_get_level(const char *buffer)
 {

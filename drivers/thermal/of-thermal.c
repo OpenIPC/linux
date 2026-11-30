@@ -511,7 +511,13 @@ thermal_zone_of_sensor_register(struct device *dev, int sensor_id, void *data,
 			tzd = thermal_zone_of_add_sensor(child, sensor_np,
 							 data, ops);
 			if (!IS_ERR(tzd))
+/* Novatek -begin */
+#if defined(CONFIG_THERMAL_DEFAULT_DISABLED)
+				tzd->ops->set_mode(tzd, THERMAL_DEVICE_DISABLED);
+#else
 				tzd->ops->set_mode(tzd, THERMAL_DEVICE_ENABLED);
+#endif
+/* Novatek -end */
 
 			of_node_put(sensor_specs.np);
 			of_node_put(child);
@@ -1011,7 +1017,14 @@ int __init of_parse_thermal_zones(void)
 						    mask, tz,
 						    ops, tzp,
 						    tz->passive_delay,
+/* Novatek -begin */
+#if defined(CONFIG_THERMAL_DEFAULT_DISABLED)
+						    0);
+#else
 						    tz->polling_delay);
+#endif
+/* Novatek -end */
+
 		if (IS_ERR(zone)) {
 			pr_err("Failed to build %s zone %ld\n", child->name,
 			       PTR_ERR(zone));

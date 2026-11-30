@@ -59,6 +59,17 @@ config DEVTMPFS_MOUNT
 	  rescue mode with init=/bin/sh, even when the /dev directory
 	  on the rootfs is completely empty.
 
+config DEVTMPFS_NVT_MOUNT_BY_NAME
+	bool "Automount devtmpfs support Novatek mount by name mechanism"
+	depends on DEVTMPFS
+	help
+	  Support devtmpfs mount by name solution
+	  This is a patch for novatek platform only
+	  used for up layer idtv to mount partition by name
+	  the name to block or mtd device mapping done by kernel
+	  when use devtmpfs, you can use this to create the mapping
+
+
 config STANDALONE
 	bool "Select only drivers that don't need compile-time external firmware"
 	default y

@@ -1159,6 +1159,9 @@ void __init adjust_lowmem_bounds(void)
 	struct memblock_region *reg;
 	phys_addr_t lowmem_limit = 0;
 
+#ifdef CONFIG_SPARSEMEM
+	vmalloc_limit = (u64)__pa(vmalloc_min - 1) + 1;
+#else
 	/*
 	 * Let's use our own (unoptimized) equivalent of __pa() that is
 	 * not affected by wrap-arounds when sizeof(phys_addr_t) == 4.
@@ -1167,6 +1170,7 @@ void __init adjust_lowmem_bounds(void)
 	 * and therefore __pa() is defined.
 	 */
 	vmalloc_limit = (u64)(uintptr_t)vmalloc_min - PAGE_OFFSET + PHYS_OFFSET;
+#endif
 
 	for_each_memblock(memory, reg) {
 		phys_addr_t block_start = reg->base;
@@ -1244,8 +1248,13 @@ static inline void prepare_page_table(void)
 	/*
 	 * Clear out all the mappings below the kernel image.
 	 */
-	for (addr = 0; addr < MODULES_VADDR; addr += PMD_SIZE)
+	for (addr = 0; addr < TASK_SIZE; addr += PMD_SIZE)
 		pmd_clear(pmd_off_k(addr));
+
+#ifdef CONFIG_KASAN
+	/*TASK_SIZE ~ MODULES_VADDR is the KASAN's shadow area -- skip over it*/
+	addr = MODULES_VADDR;
+#endif
 
 #ifdef CONFIG_XIP_KERNEL
 	/* The XIP kernel is mapped in the module area -- skip over it */

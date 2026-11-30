@@ -1,0 +1,15 @@
+config NVT_CPE_DRV
+	bool "Novate CPE driver support"
+	default y
+	help
+          NVT_CPE_DRV is for Novatek CPE driver
+          That is convenient for us checking code patches.
+          For All projects, this should be defined.
+          If unsure, say Y.
+
+config NVT_CPE_DRV_NO_RETRY
+	bool "Novate CPE drive no retry for uloader boot"
+	depends on NVT_CPE_DRV
+	default n
+	help
+	  DO not retry and wait to cpe timeout when boot without stbc

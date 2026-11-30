@@ -1,0 +1,165 @@
+config ARCH_HAVE_NO_MAU1
+	bool "Machines don't have MAU1"
+	default n
+	depends on ARCH_NVT_V7
+
+choice
+	prompt "Novatek SoC Type"
+	depends on ARCH_NVT_V7
+	default ARCH_NVT72673
+
+config ARCH_NVT72668
+	bool "Novatek NVT72668"
+
+config ARCH_NVT72671
+	bool "Novatek NVT72671"
+	select HAVE_ARM_ARCH_TIMER
+	select ARCH_HAS_SG_CHAIN
+	select PINCTRL
+	select PINMUX
+	select PINCONF
+	select GENERIC_PINCONF
+
+config ARCH_NVT72673
+	bool "Novatek NVT72673"
+	select HAVE_ARM_ARCH_TIMER
+	select ARCH_HAS_SG_CHAIN
+	select PINCTRL
+	select PINMUX
+	select PINCONF
+	select GENERIC_PINCONF
+
+config ARCH_NVT72675
+	bool "Novatek NVT72675"
+	select HAVE_ARM_ARCH_TIMER
+	select ARCH_HAS_SG_CHAIN
+	select PINCTRL
+	select PINMUX
+	select PINCONF
+	select GENERIC_PINCONF
+endchoice
+
+choice
+	prompt "Novatek Turnkey project selection"
+	depends on ARCH_NVT_V7
+
+config MACH_NVT_72675_FPGA
+	bool "Novatek NT72675 FPGA platform"
+	select ARCH_NVT72675
+
+config MACH_NVT_TK_72666_EMMC
+	bool "Novatek NT72666 turnkey board emmc version"
+	select ARCH_NVT72668
+	help
+	  This option enable select for Novatek NT72666 Turnkey board emmc version reference
+	  kit selection
+
+config MACH_NVT_TK_72671_EMMC
+	bool "Novatek NT72671 turnkey board emmc version"
+	select ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72671 Turnkey board emmc version reference
+	  kit selection
+
+config MACH_NVT_TK_72671_NAND
+	bool "Novatek NT72671 turnkey board nand version"
+	select ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72671 Turnkey board nand version reference
+	  kit selection
+
+config MACH_NVT_TK_ANDROID_72671
+	bool "Novatek NT72671 android turnkey board"
+	select ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72671 Android Turnkey board reference
+	  kit selection
+
+config MACH_NVT_PROJECT_N33006
+	bool "Novatek N33006 turnkey board nand version"
+	select ARCH_NVT72673
+	help
+	  This option enable select for Novatek NT72671 Turnkey board nand version reference
+	  kit selection
+
+config MACH_NVT_PROJECT_N33006B
+	bool "Novatek N33006B turnkey board nand version"
+	select ARCH_NVT72671
+	help
+	  This option enable select for Novatek NT72671B Turnkey board nand version reference
+	  kit selection
+
+config MACH_NVT_PROJECT_N69006_TKB_ANDROID_O
+        bool "Novatek N69006 Android O turnkey board"
+        select ARCH_NVT72673
+        help
+          This option enable select for Novatek N69006 NT72671 Android Oreo Turnkey board 
+          version reference kit selection
+
+config MACH_NVT_N62004_ANDROID_O_A32_72673
+        bool "Novatek N62004 Android O turnkey board"
+        select ARCH_NVT72673
+        help
+          This option enable select for Novatek N62004 NT72673 Android Oreo board 
+          version reference kit selection
+
+config MACH_NVT_PROJECT_N62005_ANDROID_O_A32_72671
+        bool "Novatek N62005 Android O turnkey board"
+        select ARCH_NVT72671
+        help
+          This option enable select for Novatek N62005 NT72671 Android Oreo Turnkey board
+          version reference kit selection
+
+config MACH_NVT_PROJECT_N62009
+        bool "Novatek N62009 eMMC board"
+        select ARCH_NVT72671
+        help
+          This option enable select for Novatek N62009 NT72671 eMMC board
+          version reference kit selection
+
+
+config MACH_NVT_PROJECT_N22060_A32
+	bool "Novatek N22060 A32 eMMC board"
+	select ARCH_NVT72671
+	help
+          This option enable select for Novatek N22060 NT72671 IDTV board
+          version reference kit selection
+
+config MACH_NVT_N62007_ANDROID_P_A32_72671
+        bool "Novatek N62007 NT72671 A32 Android Pie board"
+        select ARCH_NVT72671
+        help
+          This option enable select for N62007 A32 NT72671 Android board reference
+
+config MACH_NVT_PROJECT_N78001_A32
+	bool "Novatek N78001 A32 eMMC board"
+	select ARCH_NVT72668
+	help
+	  This option enable select for Novatek N78001 NT72668 PID board
+	  version reference kit selection
+
+endchoice
+
+choice
+	prompt "Novatek Turnkey STR flow selection"
+	depends on SUSPEND && PLAT_NOVATEK
+
+config MACH_NVT_DDR_STR
+	bool "Novatek turnkey board for DDR3/4 normal STR flow"
+	depends on PM_SLEEP
+	help
+	  This option enable select DDR3/DDR4 normal STR flow setting for Novatek turnkey board
+
+config MACH_NVT_DDR4_STR_ERRATA
+	bool "Novatek NT72673 turnkey board for special DDR4 STR flow"
+	depends on ARCH_NVT72673
+	depends on PM_SLEEP
+	help
+	  This option enable select DDR4 STR flow setting only for NVT72673 turnkey board
+endchoice
+
+config FDT_OVERLAY_DTC
+        bool "Use FDT overlay DTC and DTC_FLAGS"
+        default n
+        help
+          This option enable select for FDT overlay supported DTC and DTC_FLAGS
