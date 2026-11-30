@@ -11,6 +11,7 @@
 #include <linux/slab.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/delay.h>
 #include <linux/sched.h>
 #include <asm/setup.h>
@@ -1268,23 +1269,39 @@ static int hisfc350_driver_probe(struct platform_device *plat_dev)
 
 	hisfc_probe_spi_size(host, mtd);
 
-	if (mtd_has_partitions()) {
+	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	ret = mtd_split_layout_register(host->mtd);
+	if (ret == -EBUSY) {
+		/*
+		 * Partitions of host->mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound to them and its host.
+		 */
+		dev_err(&plat_dev->dev, "split NOR layout left partitions behind\n");
+		ret = 0;
+	} else if (ret < 0)
+		dev_warn(&plat_dev->dev, "split NOR layout not registered (%d), "
+			 "taking the command line's partitions\n", ret);
+	if (!ret) {
+		host->add_partition = 1;
+	} else {
+		if (mtd_has_partitions()) {
 
-		static char const *part_probes[] = {
-			"cmdlinepart",
-			NULL,
-		};
+			static char const *part_probes[] = {
+				"cmdlinepart",
+				NULL,
+			};
 
-		nr_parts = parse_mtd_partitions(host->mtd,
-				part_probes, &parts, 0);
+			nr_parts = parse_mtd_partitions(host->mtd,
+					part_probes, &parts, 0);
 
-		if (nr_parts > 0)
-			host->add_partition = 1;
+			if (nr_parts > 0)
+				host->add_partition = 1;
+		}
+		ret = mtd_device_register(host->mtd, parts, nr_parts);
+
+		kfree(parts);
+		parts = NULL;
 	}
-	ret = mtd_device_register(host->mtd, parts, nr_parts);
-
-	kfree(parts);
-	parts = NULL;
 
 #ifdef CONFIG_HISFC350_ENABLE_INTR_DMA
 	host->wait_fg = 0;
