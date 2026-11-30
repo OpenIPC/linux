@@ -145,21 +145,29 @@ static struct amba_device *amba_devs[] __initdata = {
 };
 
 /*
- * These are fixed clocks.
+ * These are fixed clocks: the UART, SP804, PL330 and (divided by 256) the
+ * SP805 run from one reference clock, 12 MHz on the XM530 and XM550 and
+ * 24 MHz on the V200 series (XM530_V200).
  */
+#ifdef CONFIG_XM530_V200
+#define XM530_XCLK	24000000
+#else
+#define XM530_XCLK	12000000
+#endif
+
 static struct clk uart_clk = {
-	.rate   = 12000000,
+	.rate   = XM530_XCLK,
 };
-static struct clk sp804_clk = { 
-	.rate = 12000000,
+static struct clk sp804_clk = {
+	.rate = XM530_XCLK,
 };
-static struct clk dma_clk = { 
-	.rate = 12000000,
+static struct clk dma_clk = {
+	.rate = XM530_XCLK,
 };
-/* 12 MHz / 256: xm_wdt.ko loaded 46875 * t / 2 for a t-second timeout,
- * and a lab XM550's counter falls by ~47,000 a second. */
+/* XCLK / 256: on the XM530, xm_wdt.ko loaded 46875 * t / 2 for a t-second
+ * timeout, and a lab XM550's counter falls by ~47,000 a second. */
 static struct clk wdt_clk = {
-	.rate = 46875,
+	.rate = XM530_XCLK / 256,
 };
 
 //正式芯片为CPU时钟的1/4 或与CPU时钟相等
@@ -188,10 +196,12 @@ static struct clk_lookup lookups[] = {
 		.dev_id     = "sp805-wdt",
 		.clk        = &wdt_clk,
 	},
-	{ 
+#ifndef CONFIG_XM530_V200
+	{
 		.dev_id     = "smp_twd",
 		.clk        = &twd_clk,
 	},
+#endif
 };
 
 static void __init xm530_init_early(void)    
@@ -199,11 +209,24 @@ static void __init xm530_init_early(void)
 	unsigned int tmp;
 	unsigned int pllclk;
 	edb_trace();
+#ifndef CONFIG_XM530_V200
+	/* The XM530's PLL A from its 12 MHz reference, then the CPU divider */
 	tmp = readl(__io_address(PLL_PLLA_CTRL));
 	pllclk = 12000000 / (tmp & 0x3F) * ((tmp >> 6) & 0xFFF) / (((tmp >> 19) & 0x1) + 1);
 
 	tmp = readl(__io_address(PLL_CPUCLK_CTRL));
 	twd_clk.rate = pllclk / ((tmp  & 0xFF) + 1) / (((tmp >> 20) & 0x1) == 0 ? 1 : 4);
+#else
+	/*
+	 * The V200 series' PLLs are laid out differently, and not alike
+	 * (the XM530V200's and XM232's fractional at SYS +0x0c, the XM535's
+	 * integer at +0x08): with no "smp_twd" clock the TWD's rate is
+	 * measured against the SP804 tick instead ("Calibrating local
+	 * timer").
+	 */
+	(void)tmp;
+	(void)pllclk;
+#endif
 
 	clkdev_add_table(lookups, ARRAY_SIZE(lookups));
 

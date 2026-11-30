@@ -35,6 +35,20 @@ config XM530_SP804_LATCH
 	  kernel reads the clocksource that way, never TimerValue
 	  directly. XM530, XM533 and XM535 read TimerValue.
 
+config XM530_V200
+	bool "V200-series clocks (XM530V200, XM533, XM535, XM232)"
+	default n
+	help
+	  The V200 series' clocks are not the XM530's:
+	  - the UART, the SP804 timers, the PL330 and the SP805 watchdog
+	    (divided by 256) run from 24 MHz, not 12, as OpenIPC's U-Boot
+	    and the current vendor U-Boots and kernels set them up. With
+	    12 the console runs at twice its baud rate, the clock twice as
+	    fast and watchdog timeouts are halved;
+	  - the PLLs are laid out differently, so the TWD local timers'
+	    rate cannot be derived from them the XM530's way: it is
+	    calibrated against the SP804 tick at boot.
+
 config DEFAULT_BUSCLK
 	int "DEFAULT_BUSCLK"
 	default "50000000"
