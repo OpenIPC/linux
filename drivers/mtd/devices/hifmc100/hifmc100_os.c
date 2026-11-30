@@ -26,6 +26,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 
 #include "../../mtdcore.h"
 #include "../../hifmc_common.h"
@@ -144,6 +145,25 @@ static int hifmc100_driver_probe(struct platform_device *plat_dev)
 	mtd_switch_spi_type(mtd);
 	mtd->type = MTD_NORFLASH;
 #endif
+
+	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	result = mtd_split_layout_register(host->mtd);
+	if (!result) {
+		host->add_partition = 1;
+		return 0;
+	}
+	if (result == -EBUSY) {
+		/*
+		 * Partitions of host->mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound to them and its flash.
+		 */
+		dev_err(&plat_dev->dev, "split NOR layout left partitions behind\n");
+		host->add_partition = 1;
+		return 0;
+	}
+	if (result < 0)
+		dev_warn(&plat_dev->dev, "split NOR layout not registered (%d), "
+			 "taking the command line's partitions\n", result);
 
 	if (mtd_has_partitions()) {
 		static char const *part_probes[] = {
