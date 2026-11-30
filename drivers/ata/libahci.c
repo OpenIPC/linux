@@ -47,9 +47,22 @@
 #include "ahci.h"
 #include "libata.h"
 
+#ifdef CONFIG_ARCH_HI3536
+#include "hi_ahci_sys_hi3536_defconfig.h"
+#endif
+
+#ifdef CONFIG_ARCH_HI3521A
+#include "hi_ahci_sys_hi3521a_defconfig.h"
+#endif
+
+#ifdef CONFIG_ARCH_HI3531A
+#include "hi_ahci_sys_hi3531a_defconfig.h"
+#endif
+
 static int ahci_skip_host_reset;
 int ahci_ignore_sss;
 EXPORT_SYMBOL_GPL(ahci_ignore_sss);
+static int fbs_en = CONFIG_HI_SATA_FBS;
 
 module_param_named(skip_host_reset, ahci_skip_host_reset, int, 0444);
 MODULE_PARM_DESC(skip_host_reset, "skip global host reset (0=don't skip, 1=skip)");
@@ -57,6 +70,26 @@ MODULE_PARM_DESC(skip_host_reset, "skip global host reset (0=don't skip, 1=skip)
 module_param_named(ignore_sss, ahci_ignore_sss, int, 0444);
 MODULE_PARM_DESC(ignore_sss, "Ignore staggered spinup flag (0=don't ignore, 1=ignore)");
 
+module_param(fbs_en, uint, 0600);
+MODULE_PARM_DESC(fbs_en, "ahci fbs flags (default:1)");
+
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+#define AHCI_TIMEOUT_COUNT	10
+#define AHCI_POLL_TIMER		(20 * HZ)
+
+struct ata_fbs_ctrl {
+	unsigned int fbs_enable_ctrl; /* fbs enable or disable control switch */
+	unsigned int fbs_mode_ctrl;   /* 1.5G: fbs disable, 3G/6G: fbs enable */
+	unsigned int fbs_enable_flag;
+	unsigned int fbs_disable_flag;
+	unsigned int fbs_cmd_issue_flag;
+	struct timer_list poll_timer;
+};
+static struct ata_fbs_ctrl fbs_ctrl[4];
+#endif
 static int ahci_set_lpm(struct ata_link *link, enum ata_lpm_policy policy,
 			unsigned hints);
 static ssize_t ahci_led_show(struct ata_port *ap, char *buf);
@@ -1115,7 +1148,11 @@ static void ahci_port_init(struct device *dev, struct ata_port *ap,
 	if (tmp)
 		writel(tmp, port_mmio + PORT_IRQ_STAT);
 
+#ifdef CONFIG_ARCH_HI3531A
+	writel(1 << ap->port_no, mmio + HOST_IRQ_STAT);
+#else
 	writel(1 << port_no, mmio + HOST_IRQ_STAT);
+#endif
 }
 
 void ahci_init_controller(struct ata_host *host)
@@ -1176,7 +1213,12 @@ void ahci_fill_cmd_slot(struct ahci_port_priv *pp, unsigned int tag,
 {
 	dma_addr_t cmd_tbl_dma;
 
+#ifdef CONFIG_HI_SATA_RAM
+	/* l00181686 to debug sata RAM mode */
+	cmd_tbl_dma = pp->cmd_tbl_dma + tag * 0x800;
+#else
 	cmd_tbl_dma = pp->cmd_tbl_dma + tag * AHCI_CMD_TBL_SZ;
+#endif
 
 	pp->cmd_slot[tag].opts = cpu_to_le32(opts);
 	pp->cmd_slot[tag].status = 0;
@@ -1271,7 +1313,32 @@ int ahci_do_softreset(struct ata_link *link, unsigned int *class,
 	struct ata_taskfile tf;
 	int rc;
 
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	unsigned int port_num = ap->port_no;
+#endif
+
 	DPRINTK("ENTER\n");
+
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	if (fbs_ctrl[port_num].fbs_enable_ctrl &&
+			(link->pmp == SATA_PMP_CTRL_PORT)) {
+		struct ahci_port_priv *pp = ap->private_data;
+
+		if (pp->fbs_enabled == false)
+			ahci_enable_fbs(ap);
+
+		fbs_ctrl[port_num].fbs_enable_flag = 0;
+		fbs_ctrl[port_num].fbs_disable_flag = 0;
+		fbs_ctrl[port_num].fbs_cmd_issue_flag = 0;
+
+	}
+#endif
 
 	/* prepare for SRST (AHCI-1.1 10.4.1) */
 	rc = ahci_kick_engine(ap);
@@ -1432,8 +1499,79 @@ static void ahci_postreset(struct ata_link *link, unsigned int *class)
 	struct ata_port *ap = link->ap;
 	void __iomem *port_mmio = ahci_port_base(ap);
 	u32 new_tmp, tmp;
-
+#if (defined(CONFIG_ARCH_HI3536) || defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	u32 sstatus;
+#endif
 	ata_std_postreset(link, class);
+
+#if defined(CONFIG_ARCH_HI3536) && !defined(CONFIG_SATA_AHCI)
+	if ((sata_scr_read(link, SCR_STATUS, &sstatus) == 0) &&
+				((sstatus & 0xf) != 0x3)) {
+		switch (ap->port_no) {
+		case 0:
+			writel(0x419, (void *)IO_ADDRESS(0x12120090));
+			writel(0x439, (void *)IO_ADDRESS(0x12120090));
+			writel(0x419, (void *)IO_ADDRESS(0x12120090));
+			writel(0x0, (void *)IO_ADDRESS(0x12120090));
+			break;
+		case 1:
+			writel(0x419, (void *)IO_ADDRESS(0x12120094));
+			writel(0x439, (void *)IO_ADDRESS(0x12120094));
+			writel(0x419, (void *)IO_ADDRESS(0x12120094));
+			writel(0x0, (void *)IO_ADDRESS(0x12120094));
+			break;
+		case 2:
+			writel(0x439, (void *)IO_ADDRESS(0x12120098));
+			writel(0x479, (void *)IO_ADDRESS(0x12120098));
+			writel(0x439, (void *)IO_ADDRESS(0x12120098));
+			writel(0x0, (void *)IO_ADDRESS(0x12120098));
+			break;
+		case 3:
+			writel(0x419, (void *)IO_ADDRESS(0x12120098));
+			writel(0x459, (void *)IO_ADDRESS(0x12120098));
+			writel(0x419, (void *)IO_ADDRESS(0x12120098));
+			writel(0x0, (void *)IO_ADDRESS(0x12120098));
+			break;
+		default:
+			break;
+		}
+	}
+#endif
+
+#if defined(CONFIG_ARCH_HI3531A) && !defined(CONFIG_SATA_AHCI)
+	if ((sata_scr_read(link, SCR_STATUS, &sstatus) == 0) &&
+				((sstatus & 0xf) != 0x3)) {
+		switch (ap->port_no) {
+		case 0:
+			writel(0x439, (void *)IO_ADDRESS(0x12120138));
+			writel(0x479, (void *)IO_ADDRESS(0x12120138));
+			writel(0x439, (void *)IO_ADDRESS(0x12120138));
+			writel(0x0, (void *)IO_ADDRESS(0x12120138));
+			break;
+		case 1:
+			writel(0x419, (void *)IO_ADDRESS(0x12120138));
+			writel(0x459, (void *)IO_ADDRESS(0x12120138));
+			writel(0x419, (void *)IO_ADDRESS(0x12120138));
+			writel(0x0, (void *)IO_ADDRESS(0x12120138));
+			break;
+		case 2:
+			writel(0x439, (void *)IO_ADDRESS(0x12120134));
+			writel(0x479, (void *)IO_ADDRESS(0x12120134));
+			writel(0x439, (void *)IO_ADDRESS(0x12120134));
+			writel(0x0, (void *)IO_ADDRESS(0x12120134));
+			break;
+		case 3:
+			writel(0x419, (void *)IO_ADDRESS(0x12120134));
+			writel(0x459, (void *)IO_ADDRESS(0x12120134));
+			writel(0x419, (void *)IO_ADDRESS(0x12120134));
+			writel(0x0, (void *)IO_ADDRESS(0x12120134));
+			break;
+		default:
+			break;
+		}
+	}
+#endif
 
 	/* Make sure port's ATAPI bit is set appropriately */
 	new_tmp = tmp = readl(port_mmio + PORT_CMD);
@@ -1475,6 +1613,71 @@ static int ahci_pmp_qc_defer(struct ata_queued_cmd *qc)
 	struct ata_port *ap = qc->ap;
 	struct ahci_port_priv *pp = ap->private_data;
 
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	int is_atapi = ata_is_atapi(qc->tf.protocol);
+	void __iomem *port_mmio = ahci_port_base(ap);
+	unsigned int port_num = ap->port_no;
+	unsigned int cmd_timeout_count;
+
+	if (fbs_ctrl[port_num].fbs_enable_ctrl &&
+			(ap->link.pmp == SATA_PMP_CTRL_PORT)) {
+		if (is_atapi || fbs_ctrl[ap->port_no].fbs_cmd_issue_flag) {
+			mod_timer(&fbs_ctrl[port_num].poll_timer,
+					jiffies + AHCI_POLL_TIMER);
+
+			if (!fbs_ctrl[port_num].fbs_disable_flag) {
+				cmd_timeout_count = 0;
+				while (readl(port_mmio + PORT_SCR_ACT)
+						|| readl(port_mmio
+							+ PORT_CMD_ISSUE)
+						|| readl(port_mmio
+							+ PORT_IRQ_STAT)) {
+					cmd_timeout_count++;
+					if (cmd_timeout_count >=
+							AHCI_TIMEOUT_COUNT) {
+						fbs_ctrl[ap->port_no].
+							fbs_cmd_issue_flag = 1;
+						cmd_timeout_count = 0;
+						return ATA_DEFER_LINK;
+					}
+				}
+
+				if (pp->fbs_enabled == true)
+					ahci_disable_fbs(ap);
+
+				ap->excl_link = NULL;
+				ap->nr_active_links = 0;
+				fbs_ctrl[port_num].fbs_disable_flag = 1;
+				fbs_ctrl[port_num].fbs_enable_flag = 0;
+				fbs_ctrl[ap->port_no].fbs_cmd_issue_flag = 0;
+			}
+		} else {
+			if (fbs_ctrl[port_num].fbs_enable_flag) {
+				cmd_timeout_count = 0;
+				while (readl(port_mmio + PORT_SCR_ACT)
+						|| readl(port_mmio
+							+ PORT_CMD_ISSUE)
+						|| readl(port_mmio
+							+ PORT_IRQ_STAT)) {
+					cmd_timeout_count++;
+					if (cmd_timeout_count >=
+							AHCI_TIMEOUT_COUNT) {
+						cmd_timeout_count = 0;
+						return ATA_DEFER_LINK;
+					}
+				}
+
+				if (pp->fbs_enabled == false)
+					ahci_enable_fbs(ap);
+				fbs_ctrl[port_num].fbs_enable_flag = 0;
+				fbs_ctrl[port_num].fbs_disable_flag = 0;
+			}
+		}
+	}
+#endif
 	if (!sata_pmp_attached(ap) || pp->fbs_enabled)
 		return ata_std_qc_defer(qc);
 	else
@@ -1495,9 +1698,15 @@ static void ahci_qc_prep(struct ata_queued_cmd *qc)
 	 * Fill in command table information.  First, the header,
 	 * a SATA Register - Host to Device command FIS.
 	 */
+#ifdef CONFIG_HI_SATA_RAM
+	/*l00181686 debug stat ram 1port:0x1000, others: 0x800*/
+	cmd_tbl = pp->cmd_tbl + qc->tag * 0x800;
+#else
 	cmd_tbl = pp->cmd_tbl + qc->tag * AHCI_CMD_TBL_SZ;
+#endif
 
 	ata_tf_to_fis(&qc->tf, qc->dev->link->pmp, 1, cmd_tbl);
+
 	if (is_atapi) {
 		memset(cmd_tbl + AHCI_CMD_TBL_CDB, 0, 32);
 		memcpy(cmd_tbl + AHCI_CMD_TBL_CDB, qc->cdb, qc->dev->cdb_len);
@@ -1519,6 +1728,9 @@ static void ahci_qc_prep(struct ata_queued_cmd *qc)
 	ahci_fill_cmd_slot(pp, qc->tag, opts);
 }
 
+#if (!defined(CONFIG_ARCH_HI3536) \
+	&& !defined(CONFIG_ARCH_HI3531A) \
+	&& !defined(CONFIG_ARCH_HI3521A))
 static void ahci_fbs_dec_intr(struct ata_port *ap)
 {
 	struct ahci_port_priv *pp = ap->private_data;
@@ -1542,6 +1754,7 @@ static void ahci_fbs_dec_intr(struct ata_port *ap)
 	if (fbs & PORT_FBS_DEC)
 		dev_err(ap->host->dev, "failed to clear device error\n");
 }
+#endif
 
 static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 {
@@ -1560,8 +1773,8 @@ static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 		u32 fbs = readl(port_mmio + PORT_FBS);
 		int pmp = fbs >> PORT_FBS_DWE_OFFSET;
 
-		if ((fbs & PORT_FBS_SDE) && (pmp < ap->nr_pmp_links) &&
-		    ata_link_online(&ap->pmp_link[pmp])) {
+		if ((fbs & PORT_FBS_SDE) && (pmp < ap->nr_pmp_links) /*&&
+		    ata_link_online(&ap->pmp_link[pmp])*/) {
 			link = &ap->pmp_link[pmp];
 			fbs_need_dec = true;
 		}
@@ -1646,11 +1859,23 @@ static void ahci_error_intr(struct ata_port *ap, u32 irq_stat)
 
 	/* okay, let's hand over to EH */
 
-	if (irq_stat & PORT_IRQ_FREEZE)
-		ata_port_freeze(ap);
-	else if (fbs_need_dec) {
+	if (irq_stat & PORT_IRQ_FREEZE) {
+		if ((irq_stat & PORT_IRQ_IF_ERR) && fbs_need_dec) {
+			ata_link_abort(link);
+#if (!defined(CONFIG_ARCH_HI3536) \
+	&& !defined(CONFIG_ARCH_HI3531A) \
+	&& !defined(CONFIG_ARCH_HI3521A))
+			ahci_fbs_dec_intr(ap);
+#endif
+		} else
+			ata_port_freeze(ap);
+	} else if (fbs_need_dec) {
 		ata_link_abort(link);
+#if (!defined(CONFIG_ARCH_HI3536) \
+	&& !defined(CONFIG_ARCH_HI3531A) \
+	&& !defined(CONFIG_ARCH_HI3521A))
 		ahci_fbs_dec_intr(ap);
+#endif
 	} else
 		ata_port_abort(ap);
 }
@@ -1677,7 +1902,8 @@ static void ahci_handle_port_interrupt(struct ata_port *ap,
 
 	if (unlikely(status & PORT_IRQ_ERROR)) {
 		ahci_error_intr(ap, status);
-		return;
+		if (!(status & ~(PORT_IRQ_ERROR)))
+			return;
 	}
 
 	if (status & PORT_IRQ_SDB_FIS) {
@@ -1748,6 +1974,70 @@ void ahci_port_intr(struct ata_port *ap)
 	status = readl(port_mmio + PORT_IRQ_STAT);
 	writel(status, port_mmio + PORT_IRQ_STAT);
 
+#if defined(CONFIG_ARCH_HI3536) && !defined(CONFIG_SATA_AHCI)
+	if (status & PORT_IRQ_CONNECT) {
+		switch (ap->port_no) {
+		case 0:
+			writel(0x19, (void *)IO_ADDRESS(0x12120090));
+			writel(0x39, (void *)IO_ADDRESS(0x12120090));
+			writel(0x19, (void *)IO_ADDRESS(0x12120090));
+			writel(0x0, (void *)IO_ADDRESS(0x12120090));
+			break;
+		case 1:
+			writel(0x19, (void *)IO_ADDRESS(0x12120094));
+			writel(0x39, (void *)IO_ADDRESS(0x12120094));
+			writel(0x19, (void *)IO_ADDRESS(0x12120094));
+			writel(0x0, (void *)IO_ADDRESS(0x12120094));
+			break;
+		case 2:
+			writel(0x39, (void *)IO_ADDRESS(0x12120098));
+			writel(0x79, (void *)IO_ADDRESS(0x12120098));
+			writel(0x39, (void *)IO_ADDRESS(0x12120098));
+			writel(0x0, (void *)IO_ADDRESS(0x12120098));
+			break;
+		case 3:
+			writel(0x19, (void *)IO_ADDRESS(0x12120098));
+			writel(0x59, (void *)IO_ADDRESS(0x12120098));
+			writel(0x19, (void *)IO_ADDRESS(0x12120098));
+			writel(0x0, (void *)IO_ADDRESS(0x12120098));
+			break;
+		default:
+			break;
+		}
+	}
+#endif
+#if defined(CONFIG_ARCH_HI3531A) && !defined(CONFIG_SATA_AHCI)
+	if (status & PORT_IRQ_CONNECT) {
+		switch (ap->port_no) {
+		case 0:
+			writel(0x39, (void *)IO_ADDRESS(0x12120138));
+			writel(0x79, (void *)IO_ADDRESS(0x12120138));
+			writel(0x39, (void *)IO_ADDRESS(0x12120138));
+			writel(0x0, (void *)IO_ADDRESS(0x12120138));
+			break;
+		case 1:
+			writel(0x19, (void *)IO_ADDRESS(0x12120138));
+			writel(0x59, (void *)IO_ADDRESS(0x12120138));
+			writel(0x19, (void *)IO_ADDRESS(0x12120138));
+			writel(0x0, (void *)IO_ADDRESS(0x12120138));
+			break;
+		case 2:
+			writel(0x39, (void *)IO_ADDRESS(0x12120134));
+			writel(0x79, (void *)IO_ADDRESS(0x12120134));
+			writel(0x39, (void *)IO_ADDRESS(0x12120134));
+			writel(0x0, (void *)IO_ADDRESS(0x12120134));
+			break;
+		case 3:
+			writel(0x19, (void *)IO_ADDRESS(0x12120134));
+			writel(0x59, (void *)IO_ADDRESS(0x12120134));
+			writel(0x19, (void *)IO_ADDRESS(0x12120134));
+			writel(0x0, (void *)IO_ADDRESS(0x12120134));
+			break;
+		default:
+			break;
+		}
+	}
+#endif
 	ahci_handle_port_interrupt(ap, port_mmio, status);
 }
 
@@ -1815,11 +2105,16 @@ irqreturn_t ahci_hw_interrupt(int irq, void *dev_instance)
 
 	for (i = 0; i < host->n_ports; i++) {
 		struct ata_port *ap;
-
+#ifdef CONFIG_ARCH_HI3531A
+		ap = host->ports[i];
+		if (!(irq_masked & (1 << ap->port_no)))
+			continue;
+#else
 		if (!(irq_masked & (1 << i)))
 			continue;
 
 		ap = host->ports[i];
+#endif
 		if (ap) {
 			ahci_hw_port_interrupt(ap);
 			VPRINTK("port %u\n", i);
@@ -1865,11 +2160,16 @@ irqreturn_t ahci_interrupt(int irq, void *dev_instance)
 
 	for (i = 0; i < host->n_ports; i++) {
 		struct ata_port *ap;
-
+#ifdef CONFIG_ARCH_HI3531A
+		ap = host->ports[i];
+		if (!(irq_masked & (1 << ap->port_no)))
+			continue;
+#else
 		if (!(irq_masked & (1 << i)))
 			continue;
 
 		ap = host->ports[i];
+#endif
 		if (ap) {
 			ahci_port_intr(ap);
 			VPRINTK("port %u\n", i);
@@ -2103,7 +2403,11 @@ static void ahci_enable_fbs(struct ata_port *ap)
 	writel(fbs | PORT_FBS_EN, port_mmio + PORT_FBS);
 	fbs = readl(port_mmio + PORT_FBS);
 	if (fbs & PORT_FBS_EN) {
+#if !defined(CONFIG_ARCH_HI3536) \
+	&& !defined(CONFIG_ARCH_HI3521A) \
+	&& !defined(CONFIG_ARCH_HI3531A)
 		dev_info(ap->host->dev, "FBS is enabled\n");
+#endif
 		pp->fbs_enabled = true;
 		pp->fbs_last_dev = -1; /* initialization */
 	} else
@@ -2137,11 +2441,23 @@ static void ahci_disable_fbs(struct ata_port *ap)
 	if (fbs & PORT_FBS_EN)
 		dev_err(ap->host->dev, "Failed to disable FBS\n");
 	else {
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
 		dev_info(ap->host->dev, "FBS is disabled\n");
+#endif
 		pp->fbs_enabled = false;
 	}
 
 	ahci_start_engine(ap);
+
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	writel(HI_SATA_FIFOTH_VALUE, (port_mmio + HI_SATA_PORT_FIFOTH));
+#endif
 }
 
 static void ahci_pmp_attach(struct ata_port *ap)
@@ -2150,11 +2466,26 @@ static void ahci_pmp_attach(struct ata_port *ap)
 	struct ahci_port_priv *pp = ap->private_data;
 	u32 cmd;
 
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	unsigned int port_num = ap->port_no;
+#endif
+
 	cmd = readl(port_mmio + PORT_CMD);
 	cmd |= PORT_CMD_PMP;
 	writel(cmd, port_mmio + PORT_CMD);
 
-	ahci_enable_fbs(ap);
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	if (fbs_ctrl[port_num].fbs_enable_ctrl)
+		ahci_enable_fbs(ap);
+	else
+		ahci_disable_fbs(ap);
+#endif
 
 	pp->intr_mask |= PORT_IRQ_BAD_PMP;
 
@@ -2221,6 +2552,26 @@ static int ahci_port_suspend(struct ata_port *ap, pm_message_t mesg)
 }
 #endif
 
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+static void ahci_poll_func(unsigned long arg)
+{
+	struct ata_port *ap = (struct ata_port *)arg;
+	unsigned int port_num = ap->port_no;
+
+	if (ap->link.pmp == SATA_PMP_CTRL_PORT) {
+		fbs_ctrl[port_num].fbs_enable_flag = 1;
+		fbs_ctrl[port_num].fbs_disable_flag = 0;
+	}
+}
+#endif
+
+#ifdef CONFIG_HI_SATA_RAM
+extern unsigned int sg_num;
+#endif
+
 static int ahci_port_start(struct ata_port *ap)
 {
 	struct ahci_host_priv *hpriv = ap->host->private_data;
@@ -2229,6 +2580,9 @@ static int ahci_port_start(struct ata_port *ap)
 	void *mem;
 	dma_addr_t mem_dma;
 	size_t dma_sz, rx_fis_sz;
+#ifdef CONFIG_HI_SATA_RAM
+	unsigned int ram_addr_phy1, ram_addr_phy2, cmd_slot_ram, cmd_tbl_ram;
+#endif
 
 	pp = devm_kzalloc(dev, sizeof(*pp), GFP_KERNEL);
 	if (!pp)
@@ -2250,10 +2604,20 @@ static int ahci_port_start(struct ata_port *ap)
 	}
 
 	if (pp->fbs_supported) {
+#ifdef CONFIG_HI_SATA_RAM
+		dma_sz = AHCI_PORT_PRIV_FBS_DMA_SZ
+				+ sg_num * 16 * AHCI_MAX_CMDS;
+#else
 		dma_sz = AHCI_PORT_PRIV_FBS_DMA_SZ;
+#endif
 		rx_fis_sz = AHCI_RX_FIS_SZ * 16;
 	} else {
+#ifdef CONFIG_HI_SATA_RAM
+		dma_sz = AHCI_PORT_PRIV_DMA_SZ
+				+ sg_num * 16 * AHCI_MAX_CMDS;
+#else
 		dma_sz = AHCI_PORT_PRIV_DMA_SZ;
+#endif
 		rx_fis_sz = AHCI_RX_FIS_SZ;
 	}
 
@@ -2262,6 +2626,7 @@ static int ahci_port_start(struct ata_port *ap)
 		return -ENOMEM;
 	memset(mem, 0, dma_sz);
 
+#ifndef CONFIG_HI_SATA_RAM
 	/*
 	 * First item in chunk of DMA memory: 32-slot command table,
 	 * 32 bytes each in size
@@ -2287,6 +2652,30 @@ static int ahci_port_start(struct ata_port *ap)
 	 */
 	pp->cmd_tbl = mem;
 	pp->cmd_tbl_dma = mem_dma;
+#else
+	ram_addr_phy1 = CONFIG_HI_SATA_RAM_CMD_BASE
+			+ (ap->port_no * CONFIG_HI_SATA_RAM_CMD_IO_SIZE);
+	cmd_slot_ram = (unsigned int)ioremap(ram_addr_phy1,
+					CONFIG_HI_SATA_RAM_CMD_IO_SIZE);
+
+	memset((void *)cmd_slot_ram, 0, CONFIG_HI_SATA_RAM_CMD_IO_SIZE);
+
+	ram_addr_phy2 = CONFIG_HI_SATA_RAM_PRDT_BASE
+			+ (ap->port_no * CONFIG_HI_SATA_RAM_PRDT_IO_SIZE);
+	cmd_tbl_ram = (unsigned int)ioremap(ram_addr_phy2,
+					CONFIG_HI_SATA_RAM_PRDT_IO_SIZE);
+
+	memset((void *)cmd_tbl_ram, 0, CONFIG_HI_SATA_RAM_PRDT_IO_SIZE);
+
+	pp->cmd_slot = (struct ahci_cmd_hdr *)cmd_slot_ram;
+	pp->cmd_slot_dma = ram_addr_phy1;
+
+	pp->rx_fis = mem;
+	pp->rx_fis_dma = mem_dma;
+
+	pp->cmd_tbl = (void *)cmd_tbl_ram;
+	pp->cmd_tbl_dma = ram_addr_phy2;
+#endif
 
 	/*
 	 * Save off initial list of interrupts to be enabled.
@@ -2303,6 +2692,21 @@ static int ahci_port_start(struct ata_port *ap)
 	}
 
 	ap->private_data = pp;
+
+#if (defined(CONFIG_ARCH_HI3536) \
+	|| defined(CONFIG_ARCH_HI3521A) \
+	|| defined(CONFIG_ARCH_HI3531A)) \
+	&& !defined(CONFIG_SATA_AHCI)
+	fbs_ctrl[ap->port_no].fbs_enable_ctrl = fbs_en;
+	fbs_ctrl[ap->port_no].fbs_enable_flag = 0;
+	fbs_ctrl[ap->port_no].fbs_disable_flag = 0;
+	fbs_ctrl[ap->port_no].fbs_cmd_issue_flag = 0;
+
+	init_timer(&fbs_ctrl[ap->port_no].poll_timer);
+	fbs_ctrl[ap->port_no].poll_timer.function = ahci_poll_func;
+	fbs_ctrl[ap->port_no].poll_timer.data = (unsigned long)ap;
+	fbs_ctrl[ap->port_no].poll_timer.expires = jiffies + AHCI_POLL_TIMER;
+#endif
 
 	/* engage engines, captain */
 	return ahci_port_resume(ap);

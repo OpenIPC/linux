@@ -5755,6 +5755,10 @@ struct ata_host *ata_host_alloc(struct device *dev, int max_ports)
 			goto err_out;
 
 		ap->port_no = i;
+#ifdef CONFIG_ARCH_HI3531A
+		if (mplx_port0)
+			ap->port_no += 1;
+#endif
 		host->ports[i] = ap;
 	}
 

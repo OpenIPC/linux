@@ -53,6 +53,9 @@ enum {
 	ATA_DNXFER_QUIET	= (1 << 31),
 };
 
+#ifdef CONFIG_ARCH_HI3531A
+extern unsigned int mplx_port0;
+#endif
 extern atomic_t ata_print_id;
 extern int atapi_passthru16;
 extern int libata_fua;

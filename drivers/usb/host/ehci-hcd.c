@@ -105,6 +105,9 @@ MODULE_PARM_DESC (ignore_oc, "ignore bogus hardware overcurrent indications");
 
 #define	INTR_MASK (STS_IAA | STS_FATAL | STS_PCD | STS_ERR | STS_INT)
 
+#ifdef CONFIG_HIUSB_DEVICE2_0
+extern void set_usbhost_connect(int index, int online);
+#endif
 /*-------------------------------------------------------------------------*/
 
 #include "ehci.h"
@@ -778,7 +781,9 @@ static irqreturn_t ehci_irq (struct usb_hcd *hcd)
 				continue;
 			pstatus = ehci_readl(ehci,
 					 &ehci->regs->port_status[i]);
-
+#ifdef CONFIG_HIUSB_DEVICE2_0
+			set_usbhost_connect(i, pstatus & PORT_CONNECT);
+#endif
 			if (pstatus & PORT_OWNER)
 				continue;
 			if (!(test_bit(i, &ehci->suspended_ports) &&
@@ -1220,6 +1225,10 @@ EXPORT_SYMBOL_GPL(ehci_init_driver);
 MODULE_DESCRIPTION(DRIVER_DESC);
 MODULE_AUTHOR (DRIVER_AUTHOR);
 MODULE_LICENSE ("GPL");
+#ifdef CONFIG_HIUSB_EHCI
+#include "hiusb-ehci.c"
+#define	PLATFORM_DRIVER		hiusb_ehci_hcd_driver
+#endif
 
 #ifdef CONFIG_USB_EHCI_FSL
 #include "ehci-fsl.c"
@@ -1292,13 +1301,21 @@ static int __init ehci_hcd_init(void)
 
 	if (usb_disabled())
 		return -ENODEV;
+#ifdef CONFIG_HIUSB_EHCI
+	retval = platform_device_register(&hiusb_ehci_platdev);
+	if (retval < 0) {
+		pr_err("%s->%d, platform_device_register fail.\n",
+		       __func__, __LINE__);
+		return -ENODEV;
+	}
+#endif
 
-	printk(KERN_INFO "%s: " DRIVER_DESC "\n", hcd_name);
+	pr_info("%s: " DRIVER_DESC "\n", hcd_name);
 	set_bit(USB_EHCI_LOADED, &usb_hcds_loaded);
 	if (test_bit(USB_UHCI_LOADED, &usb_hcds_loaded) ||
 			test_bit(USB_OHCI_LOADED, &usb_hcds_loaded))
-		printk(KERN_WARNING "Warning! ehci_hcd should always be loaded"
-				" before uhci_hcd and ohci_hcd, not after\n");
+		pr_info("Warning! ehci_hcd should always be loaded");
+		pr_info(" before uhci_hcd and ohci_hcd, not after\n");
 
 	pr_debug("%s: block sizes: qh %Zd qtd %Zd itd %Zd sitd %Zd\n",
 		 hcd_name,
@@ -1360,6 +1377,9 @@ clean0:
 err_debug:
 #endif
 	clear_bit(USB_EHCI_LOADED, &usb_hcds_loaded);
+#ifdef CONFIG_HIUSB_EHCI
+	platform_device_unregister(&hiusb_ehci_platdev);
+#endif
 	return retval;
 }
 module_init(ehci_hcd_init);
@@ -1382,5 +1402,8 @@ static void __exit ehci_hcd_cleanup(void)
 	debugfs_remove(ehci_debug_root);
 #endif
 	clear_bit(USB_EHCI_LOADED, &usb_hcds_loaded);
+#ifdef CONFIG_HIUSB_EHCI
+	platform_device_unregister(&hiusb_ehci_platdev);
+#endif
 }
 module_exit(ehci_hcd_cleanup);

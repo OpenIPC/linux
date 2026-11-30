@@ -423,7 +423,7 @@ struct ohci_hcd {
 #endif
 };
 
-#ifdef CONFIG_PCI
+#if defined(CONFIG_PCI)
 static inline int quirk_nec(struct ohci_hcd *ohci)
 {
 	return ohci->flags & OHCI_QUIRK_NEC;

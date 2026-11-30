@@ -268,14 +268,22 @@
 #include <linux/crypto.h>
 #include <linux/time.h>
 #include <linux/slab.h>
+#include <linux/uid_stat.h>
 
 #include <net/icmp.h>
 #include <net/inet_common.h>
 #include <net/tcp.h>
 #include <net/xfrm.h>
 #include <net/ip.h>
+#include <net/ip6_route.h>
+#include <net/ipv6.h>
+#include <net/transp_v6.h>
 #include <net/netdma.h>
 #include <net/sock.h>
+
+#ifdef CONFIG_TNK
+#include <net/tnkdrv.h>
+#endif
 
 #include <asm/uaccess.h>
 #include <asm/ioctls.h>
@@ -326,6 +334,53 @@ void tcp_enter_memory_pressure(struct sock *sk)
 	}
 }
 EXPORT_SYMBOL(tcp_enter_memory_pressure);
+#ifdef CONFIG_TNK
+struct tnkfuncs *tnk;
+
+void tcp_register_tnk_funcs(struct tnkfuncs *f)
+{
+	tnk = f;
+}
+EXPORT_SYMBOL(tcp_register_tnk_funcs);
+
+int proc_tnk_cfg_tcp_retries2(struct ctl_table *table, int write,
+		void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	int ret;
+
+	ret = proc_dointvec(table, write, buffer, lenp, ppos);
+	if (write && ret == 0 && tnk)
+		tnk->config_tcp_retries2(sysctl_tcp_retries2);
+
+	return ret;
+}
+
+#if SWITCH_DUPACK_NUM
+int proc_tnk_cfg_tcp_dupack_cnt(struct ctl_table *table, int write,
+		void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	int ret;
+
+	ret = proc_dointvec(table, write, buffer, lenp, ppos);
+	if (write && ret == 0 && tnk)
+		tnk->config_tcp_dupack_cnt(sysctl_tcp_reordering);
+
+	return ret;
+}
+#endif
+
+int proc_tnk_thin_linear_timeouts(struct ctl_table *table, int write,
+		void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	int ret;
+
+	ret = proc_dointvec(table, write, buffer, lenp, ppos);
+	if (write && ret == 0 && tnk)
+		tnk->set_thin_linear_timeouts(sysctl_tcp_thin_linear_timeouts);
+
+	return ret;
+}
+#endif
 
 /* Convert seconds to retransmits based on initial and max timeout */
 static u8 secs_to_retrans(int seconds, int timeout, int rto_max)
@@ -721,6 +776,11 @@ ssize_t tcp_splice_read(struct socket *sock, loff_t *ppos,
 				ret = -EAGAIN;
 				break;
 			}
+#ifdef CONFIG_TNK
+			if (tnk && sk->sk_tnkinfo.entry != NULL)
+				tnk->tcp_wait_data(sk, &timeo);
+			else
+#endif
 			sk_wait_data(sk, &timeo);
 			if (signal_pending(current)) {
 				ret = sock_intr_errno(timeo);
@@ -846,6 +906,19 @@ static ssize_t do_tcp_sendpages(struct sock *sk, struct page *page, int offset,
 	clear_bit(SOCK_ASYNC_NOSPACE, &sk->sk_socket->flags);
 
 	mss_now = tcp_send_mss(sk, &size_goal, flags);
+#ifdef CONFIG_TNK
+	/*  tnk is active.  tnk_tcp_send will return
+	 *  the number of bytes successfully queued.  Zero
+	 *  indicates no space available, -1 indicates
+	 *  this connection is not accelerated.
+	 */
+	if (tnk) {
+		copied = tnk->tcp_sendpages(sk, page, offset, size, flags);
+		if (copied != -EINVAL)
+			return copied;
+	}
+#endif
+
 	copied = 0;
 
 	err = -EPIPE;
@@ -1026,6 +1099,9 @@ int tcp_sendmsg(struct kiocb *iocb, struct sock *sk, struct msghdr *msg,
 
 	lock_sock(sk);
 
+#ifdef CONFIG_TNK
+	sk->sk_tnkinfo.reetrant++;
+#endif
 	flags = msg->msg_flags;
 	if (flags & MSG_FASTOPEN) {
 		err = tcp_sendmsg_fastopen(sk, msg, &copied_syn);
@@ -1075,6 +1151,21 @@ int tcp_sendmsg(struct kiocb *iocb, struct sock *sk, struct msghdr *msg,
 	if (sk->sk_err || (sk->sk_shutdown & SEND_SHUTDOWN))
 		goto out_err;
 
+#ifdef CONFIG_TNK
+	/*  tnk is active.  tnk_tcp_sendmsg will return
+	 *  the number of bytes successfully queued.  Zero
+	 *  indicates no space available, -1 indicates
+	 *  this connection is not accelerated.
+	 */
+	if (tnk) {
+		copied = tnk->tcp_sendmsg(sk, msg->msg_iov,
+				msg->msg_iovlen, flags);
+		if (copied != -EINVAL)
+			goto out;
+	}
+
+	copied = 0;
+#endif
 	sg = !!(sk->sk_route_caps & NETIF_F_SG);
 
 	while (--iovlen >= 0) {
@@ -1217,7 +1308,13 @@ wait_for_memory:
 out:
 	if (copied)
 		tcp_push(sk, flags, mss_now, tp->nonagle);
+#ifdef CONFIG_TNK
+	sk->sk_tnkinfo.reetrant--;
+#endif
 	release_sock(sk);
+
+	if (copied + copied_syn)
+		uid_stat_tcp_snd(current_uid(), copied + copied_syn);
 	return copied + copied_syn;
 
 do_fault:
@@ -1235,6 +1332,9 @@ do_error:
 		goto out;
 out_err:
 	err = sk_stream_error(sk, flags, err);
+#ifdef CONFIG_TNK
+	sk->sk_tnkinfo.reetrant--;
+#endif
 	release_sock(sk);
 	return err;
 }
@@ -1466,6 +1566,30 @@ int tcp_read_sock(struct sock *sk, read_descriptor_t *desc,
 
 	if (sk->sk_state == TCP_LISTEN)
 		return -ENOTCONN;
+#ifdef CONFIG_TNK
+	/*  tnk is active.  tnk_tcp_read_sock will return
+	 *  the number of bytes successfully queued.  Zero
+	 *  indicates no space available, -1 indicates
+	 *  this connection is not accelerated.
+	 */
+	if (tnk) {
+		int err;
+		int value;
+		err = tnk->tcp_read_sock(sk, desc, recv_actor, &copied);
+		if (!err)
+			return copied;
+		else if (err != -EINVAL) {
+			value = copied ? copied : err;
+			return value;
+		}
+		/* when tnk->tcp_read_sock() returns, it may read some data
+		   and update tp->copied_seq. So if we continue read date
+		   from sk->sk_receive_queue, we must update "seq" first.
+		   Otherwise tp->copied_seq will be modified wrongly. */
+		seq = tp->copied_seq;
+	}
+#endif
+
 	while ((skb = tcp_recv_skb(sk, seq, &offset)) != NULL) {
 		if (offset < skb->len) {
 			int used;
@@ -1522,6 +1646,7 @@ int tcp_read_sock(struct sock *sk, read_descriptor_t *desc,
 	if (copied > 0) {
 		tcp_recv_skb(sk, seq, &offset);
 		tcp_cleanup_rbuf(sk, copied);
+		uid_stat_tcp_rcv(current_uid(), copied);
 	}
 	return copied;
 }
@@ -1550,6 +1675,9 @@ int tcp_recvmsg(struct kiocb *iocb, struct sock *sk, struct msghdr *msg,
 	bool copied_early = false;
 	struct sk_buff *skb;
 	u32 urg_hole = 0;
+#ifdef CONFIG_TNK
+	int tnk_fin_flag = 0;
+#endif
 
 	lock_sock(sk);
 
@@ -1585,6 +1713,33 @@ int tcp_recvmsg(struct kiocb *iocb, struct sock *sk, struct msghdr *msg,
 	}
 
 	target = sock_rcvlowat(sk, flags & MSG_WAITALL, len);
+
+#ifdef CONFIG_TNK
+tnk_tcp_recv:
+	/*  tnk is active.  tcp_receive will return
+	 *  the number of bytes successfully copied.  Zero
+	 *  indicates no data available, -1 indicates
+	 *  this connection is not accelerated.
+	 */
+	if (tnk) {
+		err = tnk->tcp_receive(sk, seq, &timeo,
+				target, msg->msg_iov, &copied,
+				&len, tnk_fin_flag, flags);
+		if (!err) {
+			err = (!timeo && copied == 0) ? -EAGAIN : copied;
+			if (sk->sk_state == TCP_CLOSE_WAIT) {
+				if (!copied)
+					err = copied;
+			}
+			goto out;
+		} else if (err != -EINVAL) {
+			err = copied ? copied : err;
+			goto out;
+		}
+		err = -ENOTCONN;
+	}
+#endif
+
 
 #ifdef CONFIG_NET_DMA
 	tp->ucopy.dma_chan = NULL;
@@ -1624,6 +1779,13 @@ int tcp_recvmsg(struct kiocb *iocb, struct sock *sk, struct msghdr *msg,
 		/* Next get a buffer. */
 
 		skb_queue_walk(&sk->sk_receive_queue, skb) {
+#ifdef CONFIG_TNK
+			if (tcp_hdr(skb)->fin && tnk) {
+				tnk_fin_flag = tnk->tcp_check_fin(sk);
+				if (tnk_fin_flag)
+					goto tnk_tcp_recv;
+			}
+#endif
 			/* Now that we have two receive queues this
 			 * shouldn't happen.
 			 */
@@ -1746,6 +1908,23 @@ int tcp_recvmsg(struct kiocb *iocb, struct sock *sk, struct msghdr *msg,
 				tcp_cleanup_rbuf(sk, copied);
 			} else
 				dma_async_issue_pending(tp->ucopy.dma_chan);
+		}
+#endif
+#ifdef CONFIG_TNK
+		if (tnk) {
+			/* When we come here, it means all skb
+			* in sk_receive_queue is processed.
+			* sk_receive_queue should be empty if MSG_PEEK not set.
+			* So we check socket state to judge whether it's
+			* TOE accelerated state. If true, we will go to process
+			* TOE receive queue to support SO_RCVLOWAT(MSG_WAITALL).
+			*
+			* This code branch can't be removed because
+			* we should not call sk_wait_data when connection is
+			* TOE accelerated state.
+			*/
+			if (tnk->tcp_check_connect_state(sk))
+				goto tnk_tcp_recv;
 		}
 #endif
 		if (copied >= target) {
@@ -1926,6 +2105,9 @@ skip_copy:
 	tcp_cleanup_rbuf(sk, copied);
 
 	release_sock(sk);
+
+	if (copied > 0)
+		uid_stat_tcp_rcv(current_uid(), copied);
 	return copied;
 
 out:
@@ -1934,6 +2116,8 @@ out:
 
 recv_urg:
 	err = tcp_recv_urg(sk, msg, len, flags);
+	if (err > 0)
+		uid_stat_tcp_rcv(current_uid(), err);
 	goto out;
 
 recv_sndq:
@@ -2029,8 +2213,30 @@ void tcp_shutdown(struct sock *sk, int how)
 	    (TCPF_ESTABLISHED | TCPF_SYN_SENT |
 	     TCPF_SYN_RECV | TCPF_CLOSE_WAIT)) {
 		/* Clear out any half completed packets.  FIN if needed. */
-		if (tcp_close_state(sk))
-			tcp_send_fin(sk);
+		if (tcp_close_state(sk)) {
+#ifdef CONFIG_TNK
+			int val = 0;
+			sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_SHUTDOWN;
+			if (tnk)
+#if SWITCH_SEND_FIN
+				val = tnk->tcp_send_fin(sk);
+#else
+				val = tnk->tcp_close(sk, 1);
+#endif
+
+			/*if the toe don't send fin, send it here*/
+			if (!val) {
+#endif
+				tcp_send_fin(sk);
+#ifdef CONFIG_TNK
+			} else {
+				sk->sk_err = ETIMEDOUT;
+				sk->sk_error_report(sk);
+
+				tcp_done(sk);
+			}
+#endif
+		}
 	}
 }
 EXPORT_SYMBOL(tcp_shutdown);
@@ -2078,11 +2284,34 @@ void tcp_close(struct sock *sk, long timeout)
 		__kfree_skb(skb);
 	}
 
+#ifdef CONFIG_TNK
+	sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_CLOSE;
+	if (tnk) {
+		tnk->tcp_disable_rcv(sk);
+		data_was_unread += tnk->tcp_recv_queue_data_size(sk);
+	}
+#endif
+
 	sk_mem_reclaim(sk);
 
 	/* If socket has been already reset (e.g. in tcp_reset()) - kill it. */
-	if (sk->sk_state == TCP_CLOSE)
+	if (sk->sk_state == TCP_CLOSE) {
+#ifdef CONFIG_TNK
+		/* Fix stream.c WARNING when TOE accelarate connection
+		 * after shutdown().
+		 *     Tcp communication sequence maybe like this:
+		 * shutdown(WR) ->  TOE accelarate -> tcp_close().
+		 *     So we may reach here when TOE receive a FIN packet,
+		 * we will destroy this tcp connection but TOE connection
+		 * still ACTIVE. This will cause TOE connection zombie
+		 * and memory leak(eg. stream.c WARNING). */
+		if (tnk) {
+			sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_CLOSE;
+			tnk->tcp_close(sk, 0);
+		}
+#endif
 		goto adjudge_to_death;
+	}
 
 	/* As outlined in RFC 2525, section 2.17, we send a RST here because
 	 * data was lost. To witness the awful effects of the old behavior of
@@ -2132,7 +2361,24 @@ void tcp_close(struct sock *sk, long timeout)
 		 * probably need API support or TCP_CORK SYN-ACK until
 		 * data is written and socket is closed.)
 		 */
-		tcp_send_fin(sk);
+#ifdef CONFIG_TNK
+		int val = 0;
+		sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_CLOSE;
+		/* tnk is active. Call tnk_tcp_close */
+		if (tnk)
+#if SWITCH_SEND_FIN
+			val = tnk->tcp_send_fin(sk);
+#else
+			val = tnk->tcp_close(sk, 1);
+#endif
+
+		/*if the toe don't send fin, send it here*/
+		if (!val) {
+#endif
+			tcp_send_fin(sk);
+#ifdef CONFIG_TNK
+		}
+#endif
 	}
 
 	sk_stream_wait_close(sk, timeout);
@@ -2187,6 +2433,13 @@ adjudge_to_death:
 				inet_csk_reset_keepalive_timer(sk,
 						tmo - TCP_TIMEWAIT_LEN);
 			} else {
+#ifdef CONFIG_TNK
+				if (tnk) {
+					sk->sk_tnkinfo.howto_destroy =
+						TNK_DESTROY_CLOSE;
+					tnk->tcp_close(sk, 0);
+				}
+#endif
 				tcp_time_wait(sk, TCP_FIN_WAIT2, tmo);
 				goto out;
 			}
@@ -2210,11 +2463,26 @@ adjudge_to_death:
 		 */
 		if (req != NULL)
 			reqsk_fastopen_remove(sk, req, false);
+#ifdef CONFIG_TNK
+		/* linger close, but sk_lingertime is zero */
+		if (tnk) {
+			sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_CLOSE;
+			tnk->tcp_close(sk, 0);
+		}
+#endif
 		inet_csk_destroy_sock(sk);
 	}
 	/* Otherwise, socket is reprieved until protocol close. */
 
 out:
+#ifdef CONFIG_TNK
+#if !SWITCH_SEND_FIN
+	if (tnk) {
+		sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_CLOSE;
+		tnk->tcp_close(sk, 0);
+	}
+#endif
+#endif
 	bh_unlock_sock(sk);
 	local_bh_enable();
 	sock_put(sk);
@@ -2428,13 +2696,25 @@ static int do_tcp_setsockopt(struct sock *sk, int level,
 		} else {
 			tp->nonagle &= ~TCP_NAGLE_OFF;
 		}
+#ifdef CONFIG_TNK
+		if (tnk)
+			tnk->tcp_set_nagle_cork(sk);
+#endif
 		break;
 
 	case TCP_THIN_LINEAR_TIMEOUTS:
 		if (val < 0 || val > 1)
 			err = -EINVAL;
 		else
+#ifdef CONFIG_TNK
+		{
+#endif
 			tp->thin_lto = val;
+#ifdef CONFIG_TNK
+			if (tnk)
+				tnk->tcp_set_thin_linear_timeouts(sk);
+		}
+#endif
 		break;
 
 	case TCP_THIN_DUPACK:
@@ -2513,6 +2793,10 @@ static int do_tcp_setsockopt(struct sock *sk, int level,
 				tp->nonagle |= TCP_NAGLE_PUSH;
 			tcp_push_pending_frames(sk);
 		}
+#ifdef CONFIG_TNK
+		if (tnk)
+			tnk->tcp_set_nagle_cork(sk);
+#endif
 		break;
 
 	case TCP_KEEPIDLE:
@@ -3331,6 +3615,13 @@ void tcp_done(struct sock *sk)
 
 	sk->sk_shutdown = SHUTDOWN_MASK;
 
+#ifdef CONFIG_TNK
+	if (tnk) {
+		sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_CLOSE;
+		tnk->tcp_close(sk, 0);
+	}
+#endif
+
 	if (!sock_flag(sk, SOCK_DEAD))
 		sk->sk_state_change(sk);
 	else
@@ -3447,4 +3738,108 @@ void __init tcp_init(void)
 	tcp_register_congestion_control(&tcp_reno);
 
 	tcp_tasklet_init();
+}
+
+static int tcp_is_local(struct net *net, __be32 addr) {
+	struct rtable *rt;
+	struct flowi4 fl4 = { .daddr = addr };
+	rt = ip_route_output_key(net, &fl4);
+	if (IS_ERR_OR_NULL(rt))
+		return 0;
+	return rt->dst.dev && (rt->dst.dev->flags & IFF_LOOPBACK);
+}
+
+#if defined(CONFIG_IPV6) || defined(CONFIG_IPV6_MODULE)
+static int tcp_is_local6(struct net *net, struct in6_addr *addr) {
+	struct rt6_info *rt6 = rt6_lookup(net, addr, addr, 0, 0);
+	return rt6 && rt6->dst.dev && (rt6->dst.dev->flags & IFF_LOOPBACK);
+}
+#endif
+
+/*
+ * tcp_nuke_addr - destroy all sockets on the given local address
+ * if local address is the unspecified address (0.0.0.0 or ::), destroy all
+ * sockets with local addresses that are not configured.
+ */
+int tcp_nuke_addr(struct net *net, struct sockaddr *addr)
+{
+	int family = addr->sa_family;
+	unsigned int bucket;
+
+	struct in_addr *in;
+#if defined(CONFIG_IPV6) || defined(CONFIG_IPV6_MODULE)
+	struct in6_addr *in6;
+#endif
+	if (family == AF_INET) {
+		in = &((struct sockaddr_in *)addr)->sin_addr;
+#if defined(CONFIG_IPV6) || defined(CONFIG_IPV6_MODULE)
+	} else if (family == AF_INET6) {
+		in6 = &((struct sockaddr_in6 *)addr)->sin6_addr;
+#endif
+	} else {
+		return -EAFNOSUPPORT;
+	}
+
+	for (bucket = 0; bucket < tcp_hashinfo.ehash_mask; bucket++) {
+		struct hlist_nulls_node *node;
+		struct sock *sk;
+		spinlock_t *lock = inet_ehash_lockp(&tcp_hashinfo, bucket);
+
+restart:
+		spin_lock_bh(lock);
+		sk_nulls_for_each(sk, node, &tcp_hashinfo.ehash[bucket].chain) {
+			struct inet_sock *inet = inet_sk(sk);
+
+			if (sysctl_ip_dynaddr && sk->sk_state == TCP_SYN_SENT)
+				continue;
+			if (sock_flag(sk, SOCK_DEAD))
+				continue;
+
+			if (family == AF_INET) {
+				__be32 s4 = inet->inet_rcv_saddr;
+				if (s4 == LOOPBACK4_IPV6)
+					continue;
+
+				if (in->s_addr != s4 &&
+				    !(in->s_addr == INADDR_ANY &&
+				      !tcp_is_local(net, s4)))
+					continue;
+			}
+
+#if defined(CONFIG_IPV6) || defined(CONFIG_IPV6_MODULE)
+			if (family == AF_INET6) {
+				struct in6_addr *s6;
+				if (!inet->pinet6)
+					continue;
+
+				s6 = &inet->pinet6->rcv_saddr;
+				if (ipv6_addr_type(s6) == IPV6_ADDR_MAPPED)
+					continue;
+
+				if (!ipv6_addr_equal(in6, s6) &&
+				    !(ipv6_addr_equal(in6, &in6addr_any) &&
+				      !tcp_is_local6(net, s6)))
+				continue;
+			}
+#endif
+
+			sock_hold(sk);
+			spin_unlock_bh(lock);
+
+			local_bh_disable();
+			bh_lock_sock(sk);
+			sk->sk_err = ETIMEDOUT;
+			sk->sk_error_report(sk);
+
+			tcp_done(sk);
+			bh_unlock_sock(sk);
+			local_bh_enable();
+			sock_put(sk);
+
+			goto restart;
+		}
+		spin_unlock_bh(lock);
+	}
+
+	return 0;
 }

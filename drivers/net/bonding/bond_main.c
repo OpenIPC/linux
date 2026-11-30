@@ -81,12 +81,23 @@
 #include "bond_3ad.h"
 #include "bond_alb.h"
 
+#include "../ethernet/stmmac/tnkhw.h"
+#include "../ethernet/stmmac/tnksysctl.h"
 /*---------------------------- Module parameters ----------------------------*/
 
 /* monitor all links that often (in milliseconds). <=0 disables monitoring */
 #define BOND_LINK_MON_INTERV	0
 #define BOND_LINK_ARP_INTERV	0
-
+#ifdef TNK_BONDING
+#define DELTA_LIMIT		100
+/* #define TNK_BONDING_DEBUG */
+#undef TNK_BONDING_DEBUG
+#ifdef TNK_BONDING_DEBUG
+#define TNKB_DBG(fmt, args...)  printk(fmt, ## args)
+#else
+#define TNKB_DBG(fmt, args...)  do { } while (0)
+#endif
+#endif
 static int max_bonds	= BOND_DEFAULT_MAX_BONDS;
 static int tx_queues	= BOND_DEFAULT_TX_QUEUES;
 static int num_peer_notif = 1;
@@ -179,6 +190,33 @@ MODULE_PARM_DESC(resend_igmp, "Number of IGMP membership reports to send on "
 			      "link failure");
 
 /*----------------------------- Global variables ----------------------------*/
+#ifdef TNK_BONDING
+static int select_slave_dev(struct net_device *dev)
+{
+	int i;
+	char name[2][5] = {"eth0", "eth1"};
+	for (i = 0; i < 2; i++) {
+		if (0 == strncmp(name[i], dev->name, strlen(dev->name))) {
+			TNKB_DBG("dev->name =%s, select %d dev\n",
+					dev->name, i);
+			return i;
+		}
+	}
+	pr_err("ERROR: %s the slave->dev is neither eth0 nor eth1\n",
+			__func__);
+	return -1;
+}
+
+static void tnk_bonding_set_slave_link_status(struct slave *slave, bool link_up)
+{
+	if (hitoe) {
+		/* set slave->dev active */
+		int slave_dev_id;
+		slave_dev_id = select_slave_dev(slave->dev);
+		tnkhw_bonding_setstatus_slave(slave_dev_id, link_up);
+	}
+}
+#endif
 
 #ifdef CONFIG_NET_POLL_CONTROLLER
 atomic_t netpoll_block_tx = ATOMIC_INIT(0);
@@ -1075,6 +1113,9 @@ void bond_change_active_slave(struct bonding *bond, struct slave *new_active)
 
 			new_active->delay = 0;
 			new_active->link = BOND_LINK_UP;
+#ifdef TNK_BONDING
+			tnk_bonding_set_slave_link_status(new_active, true);
+#endif
 
 			if (bond->params.mode == BOND_MODE_8023AD)
 				bond_3ad_handle_link_change(new_active, BOND_LINK_UP);
@@ -1166,6 +1207,18 @@ void bond_select_active_slave(struct bonding *bond)
 	best_slave = bond_find_best_slave(bond);
 	if (best_slave != bond->curr_active_slave) {
 		bond_change_active_slave(bond, best_slave);
+#ifdef TNK_BONDING
+		if (hitoe && bond->curr_active_slave) {
+			int slave_dev_id = 0;
+			/* set bond current active slave */
+			slave_dev_id =
+				select_slave_dev(bond->curr_active_slave->dev);
+			TNKB_DBG(" %s bond->curr_active_dev->name = %s\n",
+				__func__, bond->curr_active_slave->dev->name);
+			TNKB_DBG("slave_dev_id = %d\n", slave_dev_id);
+			tnkhw_bonding_setcurr_active_slave(slave_dev_id);
+		}
+#endif
 		rv = bond_set_carrier(bond);
 		if (!rv)
 			return;
@@ -1446,6 +1499,20 @@ static bool bond_should_deliver_exact_match(struct sk_buff *skb,
 					    struct bonding *bond)
 {
 	if (bond_is_slave_inactive(slave)) {
+#ifdef TNK_BONDING
+		if (hitoe) {
+			/* When TOE turn on, FIN or RST packet may
+			 * come here. But TOE has ACKed these packets,
+			 * we should not return true because it lead
+			 * packet loss.
+			 */
+			struct tcp_skb_cb *tcp_cb = TCP_SKB_CB(skb);
+			struct tnkcb *cb = &(tcp_cb->header.tcb);
+
+			if (cb->magic == TNK_MAGIC)
+				return false;
+		}
+#endif
 		if (bond->params.mode == BOND_MODE_ALB &&
 		    skb->pkt_type != PACKET_BROADCAST &&
 		    skb->pkt_type != PACKET_MULTICAST)
@@ -1908,6 +1975,17 @@ int bond_enslave(struct net_device *bond_dev, struct net_device *slave_dev)
 		new_slave->link != BOND_LINK_DOWN ? "n up" : " down");
 
 	/* enslave is successful */
+#ifdef TNK_BONDING
+	if (hitoe) {
+		/* assume slave_cnt == 2 */
+		/* enable bonding function to TOE */
+		TNKB_DBG("%s bond->slave_cnt = %d,slave->dev = %d\n",
+				__func__, bond->slave_cnt,
+				select_slave_dev(new_slave->dev));
+		if (bond->slave_cnt == 2)
+			tnkhw_bonding_enable(1);
+	}
+#endif
 	return 0;
 
 /* Undo stages on error */
@@ -2156,7 +2234,15 @@ static int __bond_release_one(struct net_device *bond_dev,
 	slave_dev->priv_flags &= ~IFF_BONDING;
 
 	kfree(slave);
-
+#ifdef TNK_BONDING
+	 /* add disable bonding function to TOE */
+	if (hitoe) {
+		TNKB_DBG(".............%s.............\n",
+				__func__);
+		if (bond->slave_cnt < 2)
+			tnkhw_bonding_enable(0);
+	}
+#endif
 	return 0;  /* deletion OK */
 }
 
@@ -2399,7 +2485,9 @@ static void bond_miimon_commit(struct bonding *bond)
 		case BOND_LINK_UP:
 			slave->link = BOND_LINK_UP;
 			slave->jiffies = jiffies;
-
+#ifdef TNK_BONDING
+			tnk_bonding_set_slave_link_status(slave, true);
+#endif
 			if (bond->params.mode == BOND_MODE_8023AD) {
 				/* prevent it from being the active one */
 				bond_set_backup_slave(slave);
@@ -2435,7 +2523,9 @@ static void bond_miimon_commit(struct bonding *bond)
 				slave->link_failure_count++;
 
 			slave->link = BOND_LINK_DOWN;
-
+#ifdef TNK_BONDING
+			tnk_bonding_set_slave_link_status(slave, false);
+#endif
 			if (bond->params.mode == BOND_MODE_ACTIVEBACKUP ||
 			    bond->params.mode == BOND_MODE_8023AD)
 				bond_set_slave_inactive_flags(slave);
@@ -2769,6 +2859,10 @@ void bond_loadbalance_arp_mon(struct work_struct *work)
 	read_lock(&bond->lock);
 
 	delta_in_ticks = msecs_to_jiffies(bond->params.arp_interval);
+#ifdef TNK_BONDING
+	if (hitoe && (delta_in_ticks < DELTA_LIMIT))
+		delta_in_ticks <<= 3;
+#endif
 	extra_ticks = delta_in_ticks / 2;
 
 	if (bond->slave_cnt == 0)
@@ -2799,6 +2893,9 @@ void bond_loadbalance_arp_mon(struct work_struct *work)
 
 				slave->link  = BOND_LINK_UP;
 				bond_set_active_slave(slave);
+#ifdef TNK_BONDING
+				tnk_bonding_set_slave_link_status(slave, true);
+#endif
 
 				/* primary_slave has no meaning in round-robin
 				 * mode. the window of a slave being up and
@@ -2832,6 +2929,9 @@ void bond_loadbalance_arp_mon(struct work_struct *work)
 
 				slave->link  = BOND_LINK_DOWN;
 				bond_set_backup_slave(slave);
+#ifdef TNK_BONDING
+				tnk_bonding_set_slave_link_status(slave, false);
+#endif
 
 				if (slave->link_failure_count < UINT_MAX)
 					slave->link_failure_count++;
@@ -2984,6 +3084,9 @@ static void bond_ab_arp_commit(struct bonding *bond, int delta_in_ticks)
 			continue;
 
 		case BOND_LINK_UP:
+#ifdef TNK_BONDING
+			tnk_bonding_set_slave_link_status(slave, true);
+#endif
 			trans_start = dev_trans_start(slave->dev);
 			if ((!bond->curr_active_slave &&
 			     time_in_range(jiffies,
@@ -3013,6 +3116,9 @@ static void bond_ab_arp_commit(struct bonding *bond, int delta_in_ticks)
 				slave->link_failure_count++;
 
 			slave->link = BOND_LINK_DOWN;
+#ifdef TNK_BONDING
+			tnk_bonding_set_slave_link_status(slave, false);
+#endif
 			bond_set_slave_inactive_flags(slave);
 
 			pr_info("%s: link status definitely down for interface %s, disabling it\n",
@@ -3123,6 +3229,10 @@ void bond_activebackup_arp_mon(struct work_struct *work)
 	read_lock(&bond->lock);
 
 	delta_in_ticks = msecs_to_jiffies(bond->params.arp_interval);
+#ifdef TNK_BONDING
+	if (hitoe && (delta_in_ticks < DELTA_LIMIT))
+		delta_in_ticks <<= 3;
+#endif
 
 	if (bond->slave_cnt == 0)
 		goto re_arm;
@@ -3485,6 +3595,15 @@ static int bond_open(struct net_device *bond_dev)
 		bond_3ad_initiate_agg_selection(bond, 1);
 	}
 
+#ifdef TNK_BONDING
+	/* add enable bonding function to TOE */
+	if (hitoe) {
+		TNKB_DBG(".............%s.............\n",
+				__func__);
+		if (bond->slave_cnt >= 2)
+			tnkhw_bonding_enable(1);
+	}
+#endif
 	return 0;
 }
 
@@ -3504,6 +3623,14 @@ static int bond_close(struct net_device *bond_dev)
 		bond_alb_deinitialize(bond);
 	}
 	bond->recv_probe = NULL;
+#ifdef TNK_BONDING
+	if (hitoe) {
+		TNKB_DBG(".............%s..............\n",
+				__func__);
+		/* disable bonding function */
+		tnkhw_bonding_enable(0);
+	}
+#endif
 
 	return 0;
 }
@@ -4252,6 +4379,18 @@ void bond_set_mode_ops(struct bonding *bond, int mode)
 {
 	struct net_device *bond_dev = bond->dev;
 
+#ifdef TNK_BONDING
+	if (hitoe) {
+		/* set bonding mode to logic */
+		if ((mode == BOND_MODE_ACTIVEBACKUP) ||
+				(mode == BOND_MODE_ROUNDROBIN)) {
+			tnkhw_bonding_setmode(mode);
+		} else {
+			pr_err("Error: Invalid bonding mode in TOE\n");
+			return;
+		}
+	}
+#endif
 	switch (mode) {
 	case BOND_MODE_ROUNDROBIN:
 		break;
@@ -4495,6 +4634,19 @@ static int bond_check_params(struct bond_params *params)
 			       mode == NULL ? "NULL" : mode);
 			return -EINVAL;
 		}
+#ifdef TNK_BONDING
+		if (hitoe) {
+			/* set bonding mode to logic */
+			if (bond_mode == BOND_MODE_ACTIVEBACKUP) {
+				tnkhw_bonding_setmode(BOND_MODE_ACTIVEBACKUP);
+			} else if (bond_mode == BOND_MODE_ROUNDROBIN) {
+				tnkhw_bonding_setmode(BOND_MODE_ROUNDROBIN);
+			} else {
+				pr_err("Error: Invalid bonding mode in TOE\n");
+				return -EINVAL;
+			}
+		}
+#endif
 	}
 
 	if (xmit_hash_policy) {
@@ -4549,6 +4701,16 @@ static int bond_check_params(struct bond_params *params)
 		max_bonds = BOND_DEFAULT_MAX_BONDS;
 	}
 
+#ifdef TNK_BONDING
+	if (hitoe) {
+		if (max_bonds > 1) {
+			pr_warn("Warning: TOE max_bonds should use default value,");
+			pr_warn(" so it was reset to BOND_DEFAULT_MAX_BONDS (%d)\n",
+					BOND_DEFAULT_MAX_BONDS);
+			max_bonds = BOND_DEFAULT_MAX_BONDS;
+		}
+	}
+#endif
 	if (miimon < 0) {
 		pr_warning("Warning: miimon module parameter (%d), not in range 0-%d, so it was reset to %d\n",
 			   miimon, INT_MAX, BOND_LINK_MON_INTERV);
@@ -4957,7 +5119,9 @@ static int __init bonding_init(void)
 	int res;
 
 	pr_info("%s", bond_version);
-
+#ifdef TNK_BONDING
+	TNKB_DBG("TOE bonding init hitoe = %d\n", hitoe);
+#endif
 	res = bond_check_params(&bonding_defaults);
 	if (res)
 		goto out;

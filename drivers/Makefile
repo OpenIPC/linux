@@ -5,6 +5,9 @@
 # Rewritten to use lists instead of if-statements.
 #
 
+#Hi3536 ipcm drivers
+obj-$(CONFIG_HI3536_IPCM) += hi-ipcm/
+
 obj-y				+= irqchip/
 obj-y				+= bus/
 
@@ -111,6 +114,7 @@ obj-$(CONFIG_CPU_IDLE)		+= cpuidle/
 obj-y				+= mmc/
 obj-$(CONFIG_MEMSTICK)		+= memstick/
 obj-y				+= leds/
+obj-$(CONFIG_SWITCH)		+= switch/
 obj-$(CONFIG_INFINIBAND)	+= infiniband/
 obj-$(CONFIG_SGI_SN)		+= sn/
 obj-y				+= firmware/
@@ -145,6 +149,8 @@ obj-$(CONFIG_RPMSG)		+= rpmsg/
 obj-$(CONFIG_VIRT_DRIVERS)	+= virt/
 obj-$(CONFIG_HYPERV)		+= hv/
 
+obj-$(CONFIG_XOR_ENGINE)	+= xor/
+
 obj-$(CONFIG_PM_DEVFREQ)	+= devfreq/
 obj-$(CONFIG_EXTCON)		+= extcon/
 obj-$(CONFIG_MEMORY)		+= memory/
@@ -152,3 +158,7 @@ obj-$(CONFIG_IIO)		+= iio/
 obj-$(CONFIG_VME_BUS)		+= vme/
 obj-$(CONFIG_IPACK_BUS)		+= ipack/
 obj-$(CONFIG_NTB)		+= ntb/
+
+obj-$(CONFIG_HIDMAC_V300) += hidmacv300/
+obj-$(CONFIG_HI_DMAC) += hidmac/
+

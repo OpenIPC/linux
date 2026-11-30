@@ -52,3 +52,12 @@ obj-$(CONFIG_USB_FSL_MPH_DR_OF)	+= fsl-mph-dr-of.o
 obj-$(CONFIG_USB_OCTEON2_COMMON) += octeon2-common.o
 obj-$(CONFIG_USB_HCD_BCMA)	+= bcma-hcd.o
 obj-$(CONFIG_USB_HCD_SSB)	+= ssb-hcd.o
+
+ifdef CONFIG_USB
+obj-$(CONFIG_ARCH_HI3536)	+= hiusb-xhci-hi3536.o hiusb-ehci-hi3536.o
+endif
+ifdef CONFIG_USB
+obj-$(CONFIG_ARCH_HI3531A)	+= hiusb-xhci-hi3531a.o hiusb-ehci-hi3531a.o
+endif
+obj-$(CONFIG_HIUSB_DEVICE2_0)	+= hiusb-otg.o
+obj-$(CONFIG_ARCH_HI3521A)	+= hiusb-hi3521a.o

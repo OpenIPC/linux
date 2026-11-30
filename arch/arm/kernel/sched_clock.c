@@ -27,6 +27,8 @@ struct clock_data {
 	bool needs_suspend;
 };
 
+static DEFINE_SPINLOCK(sched_clock_lock);
+
 static void sched_clock_poll(unsigned long wrap_ticks);
 static DEFINE_TIMER(sched_clock_timer, sched_clock_poll, 0, 0);
 static int irqtime = -1;
@@ -82,9 +84,11 @@ static unsigned long long notrace cyc_to_sched_clock(u32 cyc, u32 mask)
 static void notrace update_sched_clock(void)
 {
 	unsigned long flags;
+	unsigned long lock_flags;
 	u32 cyc;
 	u64 ns;
 
+	spin_lock_irqsave(&sched_clock_lock, lock_flags);
 	cyc = read_sched_clock();
 	ns = cd.epoch_ns +
 		cyc_to_ns((cyc - cd.epoch_cyc) & sched_clock_mask,
@@ -100,6 +104,7 @@ static void notrace update_sched_clock(void)
 	smp_wmb();
 	cd.epoch_cyc = cyc;
 	raw_local_irq_restore(flags);
+	spin_unlock_irqrestore(&sched_clock_lock, lock_flags);
 }
 
 static void sched_clock_poll(unsigned long wrap_ticks)
@@ -167,8 +172,23 @@ void __init setup_sched_clock(u32 (*read)(void), int bits, unsigned long rate)
 
 static unsigned long long notrace sched_clock_32(void)
 {
-	u32 cyc = read_sched_clock();
-	return cyc_to_sched_clock(cyc, sched_clock_mask);
+	unsigned long long t_clk;
+	u32 cyc;
+#ifndef CONFIG_LOCKDEP
+	unsigned long flags;
+#endif
+
+#ifndef CONFIG_LOCKDEP
+	spin_lock_irqsave(&sched_clock_lock, flags);
+#endif
+	cyc = read_sched_clock();
+	t_clk = cyc_to_sched_clock(cyc, sched_clock_mask);
+
+#ifndef CONFIG_LOCKDEP
+	spin_unlock_irqrestore(&sched_clock_lock, flags);
+#endif
+
+	return t_clk;
 }
 
 unsigned long long __read_mostly (*sched_clock_func)(void) = sched_clock_32;

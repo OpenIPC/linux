@@ -893,7 +893,14 @@ set_rcvbuf:
 	case SO_NOFCS:
 		sock_valbool_flag(sk, SOCK_NOFCS, valbool);
 		break;
-
+#ifdef CONFIG_TNK
+	case SO_TOE_ENABLE:
+		if (valbool)
+			sk->sk_tnkinfo.not_capable = TNK_SOCK_SET_TOE_ON;
+		else
+			sk->sk_tnkinfo.not_capable = TNK_SOCK_SET_TOE_OFF;
+		break;
+#endif
 	case SO_SELECT_ERR_QUEUE:
 		sock_valbool_flag(sk, SOCK_SELECT_ERR_QUEUE, valbool);
 		break;
@@ -1154,6 +1161,20 @@ int sock_getsockopt(struct socket *sock, int level, int optname,
 	case SO_SELECT_ERR_QUEUE:
 		v.val = sock_flag(sk, SOCK_SELECT_ERR_QUEUE);
 		break;
+#ifdef CONFIG_TNK
+	case SO_TOE_ENABLE:
+		if (sk->sk_tnkinfo.not_capable == TNK_SOCK_SET_TOE_ON)
+			v.val = 1;
+		else
+			v.val = 0;
+		break;
+	case SO_TOE_STATE:
+		if (sk->sk_tnkinfo.state >= TNKINFO_STATE_ACTIVATING)
+			v.val = 1;
+		else
+			v.val = 0;
+		break;
+#endif
 
 	default:
 		return -ENOPROTOOPT;

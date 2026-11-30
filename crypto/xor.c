@@ -27,10 +27,21 @@
 /* The xor routines to use.  */
 static struct xor_block_template *active_template;
 
+#ifdef CONFIG_XOR_ENGINE
+extern int xor_memxor(unsigned int src_count,
+		unsigned int bytes, void *dest, void **srcs);
+#endif
 void
 xor_blocks(unsigned int src_count, unsigned int bytes, void *dest, void **srcs)
 {
 	unsigned long *p1, *p2, *p3, *p4;
+
+#ifdef CONFIG_XOR_ENGINE
+		if (!xor_memxor(src_count, bytes, dest, srcs))
+			return;
+		else
+			pr_err("XOR offload failed, use Soft XOR.\n");
+#endif
 
 	p1 = (unsigned long *) srcs[0];
 	if (src_count == 1) {

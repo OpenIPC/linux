@@ -3,6 +3,18 @@
 #
 comment "USB Host Controller Drivers"
 
+if ARCH_HI3536
+source "drivers/usb/host/Kconfig.hi3536"
+endif
+
+if ARCH_HI3521A
+source "drivers/usb/host/Kconfig.hiusb2_0"
+endif
+
+if ARCH_HI3531A
+source "drivers/usb/host/Kconfig.hi3531A"
+endif
+
 config USB_C67X00_HCD
 	tristate "Cypress C67x00 HCD support"
 	help

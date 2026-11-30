@@ -16,7 +16,7 @@
  *	Cache Model
  *	===========
  */
-#undef _CACHE
+#define _CACHE
 #undef MULTI_CACHE
 
 #if defined(CONFIG_CPU_CACHE_V4)

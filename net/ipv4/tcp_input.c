@@ -75,7 +75,17 @@
 #include <asm/unaligned.h>
 #include <net/netdma.h>
 
+#ifdef CONFIG_TNK
+#include <net/tnkdrv.h>
+#endif
+
+#ifdef CONFIG_TNK
+/* The TOE doesn't generate timestamps,
+   so disable by default */
+int sysctl_tcp_timestamps __read_mostly;
+#else
 int sysctl_tcp_timestamps __read_mostly = 1;
+#endif
 int sysctl_tcp_window_scaling __read_mostly = 1;
 int sysctl_tcp_sack __read_mostly = 1;
 int sysctl_tcp_fack __read_mostly = 1;
@@ -98,6 +108,11 @@ int sysctl_tcp_thin_dupack __read_mostly;
 
 int sysctl_tcp_moderate_rcvbuf __read_mostly = 1;
 int sysctl_tcp_early_retrans __read_mostly = 3;
+int sysctl_tcp_default_init_rwnd __read_mostly = TCP_DEFAULT_INIT_RCVWND;
+#ifdef CONFIG_TNK
+extern struct tnkfuncs *tnk;
+EXPORT_SYMBOL(sysctl_tcp_early_retrans);
+#endif
 
 #define FLAG_DATA		0x01 /* Incoming frame contained data.		*/
 #define FLAG_WIN_UPDATE		0x02 /* Incoming ACK was a window update.	*/
@@ -351,14 +366,14 @@ static void tcp_grow_window(struct sock *sk, const struct sk_buff *skb)
 static void tcp_fixup_rcvbuf(struct sock *sk)
 {
 	u32 mss = tcp_sk(sk)->advmss;
-	u32 icwnd = TCP_DEFAULT_INIT_RCVWND;
+	u32 icwnd = sysctl_tcp_default_init_rwnd;
 	int rcvmem;
 
 	/* Limit to 10 segments if mss <= 1460,
 	 * or 14600/mss segments, with a minimum of two segments.
 	 */
 	if (mss > 1460)
-		icwnd = max_t(u32, (1460 * TCP_DEFAULT_INIT_RCVWND) / mss, 2);
+		icwnd = max_t(u32, (1460 * icwnd) / mss, 2);
 
 	rcvmem = SKB_TRUESIZE(mss + MAX_TCP_HEADER);
 	while (tcp_win_from_space(rcvmem) < mss)
@@ -586,6 +601,18 @@ static void tcp_event_data_recv(struct sock *sk, struct sk_buff *skb)
 	struct tcp_sock *tp = tcp_sk(sk);
 	struct inet_connection_sock *icsk = inet_csk(sk);
 	u32 now;
+#ifdef CONFIG_TNK
+    /*  If tnk is active then update the byte count on this
+     *  connection.
+     */
+	if (tnk && (skb->len > 0)
+		&& !tcp_hdr(skb)->fin
+		&& !tcp_hdr(skb)->rst
+		&& (!sk->sk_lock.owned)) {
+		(&sk->sk_tnkinfo)->update_path = UPDATE_PATH_RECV;
+		tnk->tcp_update(sk, skb->len);
+	}
+#endif
 
 	inet_csk_schedule_ack(sk);
 
@@ -3754,6 +3781,14 @@ void tcp_reset(struct sock *sk)
 	default:
 		sk->sk_err = ECONNRESET;
 	}
+#ifdef CONFIG_TNK
+	/*  tnk is active. Call tnk_Tcp_close*/
+	sk->sk_tnkinfo.howto_destroy = TNK_DESTROY_SHUTDOWN;
+	if (tnk)
+		tnk->tcp_reset(sk);
+#endif
+
+
 	/* This barrier is coupled with smp_rmb() in tcp_poll() */
 	smp_wmb();
 
@@ -4094,11 +4129,29 @@ static bool tcp_try_coalesce(struct sock *sk,
 			     bool *fragstolen)
 {
 	int delta;
+#ifdef CONFIG_TNK
+	struct tnkcb *cb;
+#endif
 
 	*fragstolen = false;
 
 	if (tcp_hdr(from)->fin)
 		return false;
+
+#ifdef CONFIG_TNK
+	/* when shutdown(WR), TOE connection will be removed and recv packet
+	 * will be moved to bypass recv queue. If then there are more packets
+	 * coming, tcp_try_coalesce will merge skb and change sk_rmem_alloc.
+	 * If this happen, sk_rmem_alloc and sk_forward_alloc will be none zero
+	 * and WARNING will be print in following code:
+	 * ---net/core/stream.c:201 inet_csk_destroy_sock+0x60/0x154()
+	 * ---net/ipv4/af_inet.c:166 inet_sock_destruct+0x194/0x1d4()
+	 * So if the packet is from TOE, return false to disable skb merge.
+	 */
+	cb = &(TCP_SKB_CB(to)->header.tcb);
+	if (cb->magic == TNK_MAGIC)
+		return false;
+#endif
 
 	/* Its possible this segment overlaps with prior segment in queue */
 	if (TCP_SKB_CB(from)->seq != TCP_SKB_CB(to)->end_seq)
@@ -4304,6 +4357,27 @@ static void tcp_data_queue(struct sock *sk, struct sk_buff *skb)
 	if (TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq)
 		goto drop;
 
+#ifdef CONFIG_TNK
+	if (tnk) {
+		/* Attention Here!!!
+		 * In some condition, packets come here even TOE
+		 * conneciton created. The possible path is:
+		 * inet_csk_accept --> release_sock --> tcp_v4_do_rcv -->
+		 *   tcp_child_process --> tcp_rcv_state_process -->
+		 *   tcp_data_queue.
+		 * If this is an active TOE-accelerated connection,
+		 * we can't allow any more packets to enter the
+		 * sk_receive_queue here
+		 */
+		if ((sk->sk_tnkinfo.state == TNKINFO_STATE_ACTIVATING)
+				|| (sk->sk_tnkinfo.state
+					== TNKINFO_STATE_ACTIVE)) {
+
+			if (!sk->sk_tnkinfo.finflag && !sk->sk_tnkinfo.rstflag)
+				goto drop;
+		}
+	}
+#endif
 	skb_dst_drop(skb);
 	__skb_pull(skb, th->doff * 4);
 
@@ -5428,6 +5502,13 @@ static int tcp_rcv_synsent_state_process(struct sock *sk, struct sk_buff *skb,
 		 *    (our SYN has been ACKed), change the connection
 		 *    state to ESTABLISHED..."
 		 */
+#ifdef CONFIG_TNK
+		/* tnk is active. Initialise a new connection */
+		if (tnk) {
+			tnk->tcp_prepare(sk, skb);
+			tnk->tcp_open(sk);
+		}
+#endif
 
 		TCP_ECN_rcv_synack(tp, th);
 
@@ -5868,3 +5949,67 @@ discard:
 	return 0;
 }
 EXPORT_SYMBOL(tcp_rcv_state_process);
+
+#ifdef CONFIG_TNK
+#if SWITCH_SEND_FIN
+int tnk_tcp_fin_acked_state_process(struct sock *sk)
+{
+	struct tcp_sock *tp = tcp_sk(sk);
+
+	lock_sock(sk);
+
+	switch (sk->sk_state) {
+	case TCP_FIN_WAIT1:
+		tcp_set_state(sk, TCP_FIN_WAIT2);
+		sk->sk_shutdown |= SEND_SHUTDOWN;
+
+		if (!sock_flag(sk, SOCK_DEAD))
+			/* Wake up lingering close() */
+			sk->sk_state_change(sk);
+		else {
+			/* int tmo; */
+
+			if (tp->linger2 < 0) {
+				tcp_done(sk);
+				NET_INC_STATS_BH(sock_net(sk),
+					LINUX_MIB_TCPABORTONDATA);
+				goto out;
+			}
+			/* Risk exist when we create TIME_WAIT socket,
+			 * because TIME_WAIT socket is not locked,
+			 * packet will go to TIME_WATI socket by other CPU
+			 */
+#if 0
+			tmo = tcp_fin_time(sk);
+			if (tmo > TCP_TIMEWAIT_LEN) {
+				inet_csk_reset_keepalive_timer(sk,
+					tmo - TCP_TIMEWAIT_LEN);
+			} else {
+				tcp_time_wait(sk, TCP_FIN_WAIT2, tmo);
+				goto out;
+			}
+#endif
+			tcp_done(sk);
+			goto out;
+		}
+		break;
+
+	case TCP_CLOSING:
+		/* tcp_time_wait(sk, TCP_TIME_WAIT, 0); */
+		tcp_done(sk);
+		goto out;
+		break;
+	case TCP_LAST_ACK:
+		tcp_update_metrics(sk);
+		tcp_done(sk);
+		goto out;
+		break;
+	}
+out:
+	release_sock(sk);
+
+	return 0;
+}
+EXPORT_SYMBOL(tnk_tcp_fin_acked_state_process);
+#endif
+#endif
