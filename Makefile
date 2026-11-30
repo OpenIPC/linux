@@ -1099,7 +1099,7 @@ define filechk_kernel.release
 endef
 
 define filechk_nvtversion.h
-        echo -e "#define NVT_UTS_RELEASE \t\""$(KERNELVERSION)_$$($(CONFIG_SHELL) $(srctree)/scripts/setlocalversion --show-nvtver)"\""
+        printf '#define NVT_UTS_RELEASE \t"%s"\n' "$(KERNELVERSION)_$$($(CONFIG_SHELL) $(srctree)/scripts/setlocalversion --show-nvtver)"
 endef
 
 # Store (new) KERNELRELEASE string in include/config/kernel.release
