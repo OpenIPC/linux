@@ -657,6 +657,16 @@ static void hisi_jpgd_device_run(void *priv)
 		goto err;
 	}
 
+	/*
+	 * The block keeps state from the previous picture that the register
+	 * programming below does not clear: without a reset the next decode
+	 * can give a wrong picture or never finish. The reset done when the
+	 * device suspends does not help (the clock is gated right after it is
+	 * asserted), so pulse it here, with the clock running, before every
+	 * picture.
+	 */
+	hisi_jpgd_hw_reset(jpgd);
+
 	schedule_delayed_work(&jpgd->watchdog,
 			      msecs_to_jiffies(HISI_JPGD_TIMEOUT_MS +
 					       (u64)sbuf->info.width * sbuf->info.height /
