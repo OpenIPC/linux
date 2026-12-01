@@ -220,6 +220,11 @@ static void nvtim_fuse_log(struct ehci_hcd *ehci)
 	//printk("ehci->fuseData = 0x%08X\n",ehci->fuseData);
 }
 
+static void nvtim_clk_disable_unprepare(void *clk)
+{
+	clk_disable_unprepare(clk);
+}
+
 /* configure so an HC device and id are always provided */
 /* always called with process context; sleeping is OK */
 
@@ -299,13 +304,16 @@ static int nvtim_usb_ehci_probe(const struct hc_driver *driver,
 	 * that read stalls the bus, so release the controller from reset and
 	 * turn its clock on first.
 	 */
-	usb_clk = clk_get(&dev->dev, "f0600000.usb20");
+	usb_clk = devm_clk_get(&dev->dev, "f0600000.usb20");
 	if (IS_ERR(usb_clk)) {
 		retval = PTR_ERR(usb_clk);
 		goto err_register;
 	}
 	retval = clk_prepare_enable(usb_clk);
-	clk_put(usb_clk);
+	if (retval)
+		goto err_register;
+	retval = devm_add_action_or_reset(&dev->dev, nvtim_clk_disable_unprepare,
+					  usb_clk);
 	if (retval)
 		goto err_register;
 
