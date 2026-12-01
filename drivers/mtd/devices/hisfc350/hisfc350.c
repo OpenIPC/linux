@@ -11,6 +11,7 @@
 #include <linux/slab.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/delay.h>
 #include <linux/sched.h>
 #include <asm/setup.h>
@@ -50,15 +51,11 @@ static inline int mtd_has_partitions(void) { return 1; }
 #define HISFC350_SUPPORT_READ (SPI_IF_READ_STD \
 	| SPI_IF_READ_FAST \
 	| SPI_IF_READ_DUAL \
-	| SPI_IF_READ_DUAL_ADDR \
-	| SPI_IF_READ_QUAD \
-	| SPI_IF_READ_QUAD_ADDR)
+	| SPI_IF_READ_DUAL_ADDR)
 
 #define HISFC350_SUPPORT_WRITE (SPI_IF_WRITE_STD \
 	| SPI_IF_WRITE_DUAL \
-	| SPI_IF_WRITE_DUAL_ADDR \
-	| SPI_IF_WRITE_QUAD \
-	| SPI_IF_WRITE_QUAD_ADDR)
+	| SPI_IF_WRITE_DUAL_ADDR)
 
 #define HISFC350_SUPPORT_MAX_DUMMY        (7)
 
@@ -1049,6 +1046,20 @@ static int hisfc350_driver_probe(struct platform_device *plat_dev)
 	}
 
 	hisfc_probe_spi_size(host, mtd);
+
+	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	ret = mtd_split_layout_register(host->mtd);
+	if (!ret) {
+		host->add_partition = 1;
+		return 0;
+	}
+	/* -EBUSY: partitions of host->mtd are still listed, so host stays */
+	if (ret == -EBUSY)
+		return ret;
+	if (ret < 0) {
+		result = ret;
+		goto fail;
+	}
 
 	if (mtd_has_partitions()) {
 
