@@ -122,6 +122,16 @@ extern int trace_level;
 #define SD_POWER_OFF  0
 #define DRIVER_NAME	"fh_mci"
 
+/*
+ * Data bus width per controller, overriding the board's caps: 0 keeps the
+ * board's setting, 1 forces 1-bit, 4 forces 4-bit. Some boards wire only
+ * DATA0 of the SD slot. Set fh_mci.buswidth=1 on the kernel command line, or
+ * write /sys/module/fh_mci/parameters/buswidth and rebind the device.
+ */
+static int buswidth[2];
+module_param_array(buswidth, int, NULL, 0644);
+MODULE_PARM_DESC(buswidth, "data bus width per controller: 0 = board default, 1 or 4");
+
 static unsigned int retry_count = MAX_RETRY_COUNT;
 static unsigned int request_timeout = FH_MCI_REQUEST_TIMEOUT;
 int trace_level = FHMCI_TRACE_LEVEL;
@@ -1827,6 +1837,16 @@ static int  fh_mci_probe(struct platform_device *pdev)
 			goto out;
 		}
 #endif
+
+	if (id < ARRAY_SIZE(buswidth)) {
+		if (buswidth[id] == 1)
+			mmc->caps &= ~(MMC_CAP_4_BIT_DATA | MMC_CAP_8_BIT_DATA);
+		else if (buswidth[id] == 4)
+			mmc->caps |= MMC_CAP_4_BIT_DATA;
+		else if (buswidth[id])
+			dev_warn(&pdev->dev, "buswidth=%d ignored, use 0, 1 or 4\n",
+				 buswidth[id]);
+	}
 
 	/* reload by this controller */
 	mmc->max_blk_count = 2048;
