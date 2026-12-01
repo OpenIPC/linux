@@ -239,6 +239,7 @@ static int nvtim_usb_ehci_probe(const struct hc_driver *driver,
 	struct usb_hcd *hcd;
 	struct ehci_hcd *ehci;
 	struct resource res_mem;
+	struct clk *usb_clk;
 	int retval;
 	int irq;
 
@@ -291,6 +292,22 @@ static int nvtim_usb_ehci_probe(const struct hc_driver *driver,
 	 *	goto err_register;
 	 * }
 	 */
+
+	/*
+	 * The capability registers are read below, before nvtim_init_usbhc()
+	 * pulses the reset. After a boot loader that powers the USB PHY down,
+	 * that read stalls the bus, so release the controller from reset and
+	 * turn its clock on first.
+	 */
+	usb_clk = clk_get(&dev->dev, "f0600000.usb20");
+	if (IS_ERR(usb_clk)) {
+		retval = PTR_ERR(usb_clk);
+		goto err_register;
+	}
+	retval = clk_prepare_enable(usb_clk);
+	clk_put(usb_clk);
+	if (retval)
+		goto err_register;
 
 	ehci = hcd_to_ehci(hcd);
 	ehci->caps = hcd->regs;
