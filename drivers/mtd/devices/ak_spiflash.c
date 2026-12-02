@@ -1373,6 +1373,13 @@ static struct flash_info  ak_spiflash_supportlist [] = {
 	{ "zb25vq128", 0x5e4018, 0, 64 * 1024, 256, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "sst25wf020a", 0x621612, 0, 64 * 1024, 4, SFLAG_SECT_4K, },
 	{ "sst25wf040b", 0x621613, 0, 64 * 1024, 8, SFLAG_SECT_4K, },
+	/*
+	 * BoyaMicro, as Anyka's own 3.4.35 driver lists them; the SR layout
+	 * is the default one below.  A Yoosee EV200 board ships the 64 Mbit
+	 * part (OpenIPC/firmware#3048).
+	 */
+	{ "by25q64as", 0x684017, 0, 64 * 1024, 128, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
+	{ "by25q128as", 0x684018, 0, 64 * 1024, 256, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "is25lp010e", 0x9d4011, 0, 64 * 1024, 2, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "is25lp020e", 0x9d4012, 0, 64 * 1024, 4, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "is25lq040b", 0x9d4013, 0, 64 * 1024, 8, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
