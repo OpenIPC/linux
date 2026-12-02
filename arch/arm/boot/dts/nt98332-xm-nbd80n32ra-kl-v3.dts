@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Xiongmai NBD80N32RA-KL-V3 (NT98332).
+ *
+ * From the device tree in the board's loader (stock firmware
+ * YK_HZXM_NBD80N32RA-KL-V3_V4.03.R11.7601.Nat.OnvifC.20230526):
+ * what differs from the other NA51103 board, na51103.dtsi has the rest.
+ */
+
+/dts-v1/;
+
+#include "na51103.dtsi"
+
+/ {
+	model = "Xiongmai NBD80N32RA-KL-V3 (NT98332)";
+	compatible = "novatek,na51103", "nvt,ca53";
+
+	/*
+	 * MAC0 and an external RGMII PHY, its clock from the SoC (top eth
+	 * pinmux 0x701, ref-clk-out)
+	 */
+	eth0@f0440000 {
+		compatible = "nvt,synopsys_eth";
+		reg = <0xf0440000 0x10000>;
+		clocks = <&clk_eth0>;
+		interrupts = <0x00 0x0c 0x04>;
+		sp-clk = <0x01>;
+		ref-clk-out = <0x01>;
+	};
+};
+
+/* 1.15 GHz */
+&cpu0 {
+	clock-frequency = <0x448b9b80>;
+};
+
+&cpu1 {
+	clock-frequency = <0x448b9b80>;
+};
+
+&top {
+
+	jgpio2 {
+		pad_config = <0x70 0x00 0x08 0x02>;
+	};
+
+	jgpio3 {
+		pad_config = <0x74 0x00 0x0a 0x02>;
+	};
+
+	jgpio4 {
+		pad_config = <0x78 0x00 0x0c 0x02>;
+	};
+
+	pgpio16 {
+		pad_config = <0xa0 0x00 0x28 0x02>;
+	};
+
+	pgpio17 {
+		pad_config = <0xa4 0x00 0x2a 0x02>;
+	};
+
+	pgpio19 {
+		pad_config = <0xac 0x00 0x2e 0x02>;
+	};
+
+	dgpio5 {
+		gpio_config = <0x85 0x01>;
+	};
+};
+
+&pinmux_i2c {
+	pinmux = <0x10010>;
+};
+
+&pinmux_extclk {
+	pinmux = <0x00>;
+};
+
+&pinmux_ssp {
+	pinmux = <0x0f>;
+};
+
+&pinmux_eth {
+	pinmux = <0x701>;
+};
+
+&pinmux_pwm {
+	pinmux = <0x10>;
+};
+
+&audio_i2s_part {
+	i2s = <0x00 0x01 0x02 0x00 0x10 0x1f40 0x3e800 0x01 0x01 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x02 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x03 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x06 0x01 0x01 0x00 0x10 0xbb80 0x2ee000 0x01>;
+};
+
+/*
+ * The loader tree's split: U-Boot rewrites /memory and /hdal-memory/media
+ * from ${osmem} at boot (mem=), the rest of the DDR being the media pool.
+ */
+&memory {
+	reg = <0x00 0x9600000>;
+};
+
+&media {
+	reg = <0x00 0x9600000 0x16a00000>;
+};
+
+&dram_map {
+	reg = <0x00 0x00 0x00 0x40000000>;
+};
+
+&pll9 {
+	pll_ratio = <0x00>;
+};
+
+&pll10 {
+	pll_ratio = <0x00>;
+};
+
+&clk_lcd2 {
+	parent_idx = <0x00>;
+};

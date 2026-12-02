@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Xiongmai AHB80N04R-MH-V3 (NT98331).
+ *
+ * From the device tree in the board's loader (stock firmware
+ * General_General_AHB80N04R-MH-V3_V4.03.R11.7601.Nat.OnvifC.20260805):
+ * what differs from the other NA51103 board, na51103.dtsi has the rest.
+ */
+
+/dts-v1/;
+
+#include "na51103.dtsi"
+
+/ {
+	model = "Xiongmai AHB80N04R-MH-V3 (NT98331)";
+	compatible = "novatek,na51103", "nvt,ca53";
+
+	/* MAC1 and the embedded PHY (top eth pinmux 0xA000000) */
+	eth1@f0450000 {
+		compatible = "nvt,synopsys_eth";
+		reg = <0xf0450000 0x10000>;
+		clocks = <&clk_eth1>;
+		interrupts = <0x00 0x0b 0x04>;
+		sp-clk = <0x01>;
+		ref-clk-out = <0x00>;
+	};
+};
+
+/* 1 GHz */
+&cpu0 {
+	clock-frequency = <0x3b9aca00>;
+};
+
+&cpu1 {
+	clock-frequency = <0x3b9aca00>;
+};
+
+&top {
+
+	dgpio6 {
+		pad_config = <0x98 0x00 0x24 0x02>;
+	};
+
+	egpio15 {
+		gpio_config = <0x6f 0x01>;
+	};
+};
+
+&pinmux_i2c {
+	pinmux = <0x10011>;
+};
+
+&pinmux_extclk {
+	pinmux = <0x03>;
+};
+
+&pinmux_ssp {
+	pinmux = <0xd0>;
+};
+
+&pinmux_eth {
+	pinmux = <0xa000000>;
+};
+
+&pinmux_pwm {
+	pinmux = <0x11>;
+};
+
+&audio_i2s_part {
+	i2s = <0x00 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x01 0x01 0x10 0x00 0x10 0x1f40 0x1f4000 0x00 0x02 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x03 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x06 0x01 0x01 0x00 0x10 0xbb80 0x2ee000 0x01>;
+};
+
+/*
+ * The loader tree's split: U-Boot rewrites /memory and /hdal-memory/media
+ * from ${osmem} at boot (mem=), the rest of the DDR being the media pool.
+ */
+&memory {
+	reg = <0x00 0x6e00000>;
+};
+
+&media {
+	reg = <0x00 0x6e00000 0x1200000>;
+};
+
+&dram_map {
+	reg = <0x00 0x00 0x00 0x10000000>;
+};
+
+&pll9 {
+	pll_ratio = <0x318000>;
+};
+
+&pll10 {
+	pll_ratio = <0x318000>;
+};
+
+&clk_lcd2 {
+	parent_idx = <0x02>;
+};
