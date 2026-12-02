@@ -26,6 +26,7 @@
 #include <linux/pm.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
@@ -605,7 +606,21 @@ static int nvt_flash_setup(struct platform_device *pdev,
 
 	flash->mtd.dev.of_node = pdev->dev.of_node;
 
-	ret = mtd_device_register(&flash->mtd, NULL, 0);
+	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	ret = mtd_split_layout_register(&flash->mtd);
+	if (ret == -EBUSY) {
+		/*
+		 * Partitions of flash->mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound and flash (devm) is not
+		 * freed under them.
+		 */
+		dev_err(&pdev->dev, "split NOR layout left partitions behind\n");
+		ret = 0;
+	} else if (ret < 0)
+		dev_warn(&pdev->dev, "split NOR layout not registered (%d), "
+			 "taking the command line's partitions\n", ret);
+	if (ret)
+		ret = mtd_device_register(&flash->mtd, NULL, 0);
 #endif
 	if (ret) {
 		dev_err(&pdev->dev, "Err MTD partition=%d\n", ret);
