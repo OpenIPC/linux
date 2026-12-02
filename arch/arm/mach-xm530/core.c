@@ -38,6 +38,8 @@
 
 #define GPIO0_MULT_USE_EN (GPIO_BASE)
 
+void __init xm530_sata_init(void);
+
 
 
 static struct map_desc xm530_io_desc[] __initdata = {
@@ -242,6 +244,9 @@ void __init xm530_init(void)
 	for (i = 0; i < ARRAY_SIZE(amba_devs); i++) {
 		amba_device_register(amba_devs[i], &iomem_resource);
 	}
+#ifndef CONFIG_XM530_SATA_NONE
+	xm530_sata_init();
+#endif
 }
 static void __init xm530_reserve(void)
 {
