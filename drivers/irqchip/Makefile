@@ -84,6 +84,14 @@ obj-$(CONFIG_MVEBU_ICU)			+= irq-mvebu-icu.o
 obj-$(CONFIG_MVEBU_ODMI)		+= irq-mvebu-odmi.o
 obj-$(CONFIG_MVEBU_PIC)			+= irq-mvebu-pic.o
 obj-$(CONFIG_MVEBU_SEI)			+= irq-mvebu-sei.o
+ifeq ($(CONFIG_NVT_IVOT_PLAT_NA51090),y)
+obj-$(CONFIG_NOVATEK_MSIX_INTC)		+= irq-novatek-msix-v1.o
+obj-$(CONFIG_NOVATEK_MSIX_INTC_EP)	+= irq-novatek-msix-ep-only.o
+else ifeq ($(CONFIG_NVT_IVOT_PLAT_NS02401),y)
+obj-$(CONFIG_NOVATEK_MSIX_INTC)		+= irq-novatek-msix-v3.o
+else
+obj-$(CONFIG_NOVATEK_MSIX_INTC)		+= irq-novatek-msix-v2.o
+endif
 obj-$(CONFIG_LS_EXTIRQ)			+= irq-ls-extirq.o
 obj-$(CONFIG_LS_SCFG_MSI)		+= irq-ls-scfg-msi.o
 obj-$(CONFIG_EZNPS_GIC)			+= irq-eznps.o
@@ -114,3 +122,4 @@ obj-$(CONFIG_LOONGSON_PCH_PIC)		+= irq-loongson-pch-pic.o
 obj-$(CONFIG_LOONGSON_PCH_MSI)		+= irq-loongson-pch-msi.o
 obj-$(CONFIG_MST_IRQ)			+= irq-mst-intc.o
 obj-$(CONFIG_SL28CPLD_INTC)		+= irq-sl28cpld.o
+obj-$(CONFIG_NOVATEK_DOORBELL_INTC)	+= irq-novatek-doorbell.o

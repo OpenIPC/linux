@@ -24,6 +24,10 @@
 
 #include "clk.h"
 
+#ifdef CONFIG_PLAT_NOVATEK
+#include "novatek/nvt-clk-provider.h"
+#endif
+
 static DEFINE_SPINLOCK(enable_lock);
 static DEFINE_MUTEX(prepare_lock);
 
@@ -104,6 +108,16 @@ struct clk {
 	unsigned int exclusive_count;
 	struct hlist_node clks_node;
 };
+
+#ifdef CONFIG_PLAT_NOVATEK
+bool nvt_check_child(struct clk *clk)
+{
+	if (hlist_empty(&clk->core->children)) {
+		return false;
+	}
+	return true;
+}
+#endif
 
 /***           runtime pm          ***/
 static int clk_pm_runtime_get(struct clk_core *core)

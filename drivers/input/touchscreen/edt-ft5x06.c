@@ -30,6 +30,7 @@
 #include <linux/uaccess.h>
 
 #include <asm/unaligned.h>
+#include <linux/input-polldev.h>
 
 #define WORK_REGISTER_THRESHOLD		0x00
 #define WORK_REGISTER_REPORT_RATE	0x08
@@ -97,6 +98,7 @@ struct edt_reg_addr {
 struct edt_ft5x06_ts_data {
 	struct i2c_client *client;
 	struct input_dev *input;
+	struct input_polled_dev *poll_dev;
 	struct touchscreen_properties prop;
 	u16 num_x;
 	u16 num_y;
@@ -183,9 +185,9 @@ static bool edt_ft5x06_ts_check_crc(struct edt_ft5x06_ts_data *tsdata,
 	return true;
 }
 
-static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
+
+static void edt_ft5x06_process(struct edt_ft5x06_ts_data *tsdata)
 {
-	struct edt_ft5x06_ts_data *tsdata = dev_id;
 	struct device *dev = &tsdata->client->dev;
 	u8 cmd;
 	u8 rdbuf[63];
@@ -212,7 +214,7 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
 		break;
 
 	default:
-		goto out;
+		return;
 	}
 
 	memset(rdbuf, 0, sizeof(rdbuf));
@@ -224,7 +226,7 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
 	if (error) {
 		dev_err_ratelimited(dev, "Unable to fetch data, error: %d\n",
 				    error);
-		goto out;
+		return;
 	}
 
 	/* M09/M12 does not send header or CRC */
@@ -234,11 +236,11 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
 			dev_err_ratelimited(dev,
 					"Unexpected header: %02x%02x%02x!\n",
 					rdbuf[0], rdbuf[1], rdbuf[2]);
-			goto out;
+			return;
 		}
 
 		if (!edt_ft5x06_ts_check_crc(tsdata, rdbuf, datalen))
-			goto out;
+			return;//goto out;
 	}
 
 	for (i = 0; i < tsdata->max_support_points; i++) {
@@ -270,9 +272,19 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
 
 	input_mt_report_pointer_emulation(tsdata->input, true);
 	input_sync(tsdata->input);
+}
 
-out:
+static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
+{
+	struct edt_ft5x06_ts_data *tsdata = dev_id;
+	edt_ft5x06_process(tsdata);
 	return IRQ_HANDLED;
+}
+
+static void edt_ft5x06_poll(struct input_polled_dev *dev)
+{
+	struct edt_ft5x06_ts_data *tsdata = dev->private;
+	edt_ft5x06_process(tsdata);
 }
 
 static int edt_ft5x06_register_write(struct edt_ft5x06_ts_data *tsdata,
@@ -1072,7 +1084,9 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client,
 					 const struct i2c_device_id *id)
 {
 	const struct edt_i2c_chip_data *chip_data;
+	struct input_polled_dev *poll_dev = NULL;
 	struct edt_ft5x06_ts_data *tsdata;
+	bool polled = !(client->irq);
 	u8 buf[2] = { 0xfc, 0x00 };
 	struct input_dev *input;
 	unsigned long irq_flags;
@@ -1119,7 +1133,7 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client,
 		return error;
 
 	tsdata->reset_gpio = devm_gpiod_get_optional(&client->dev,
-						     "reset", GPIOD_OUT_HIGH);
+							 "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(tsdata->reset_gpio)) {
 		error = PTR_ERR(tsdata->reset_gpio);
 		dev_err(&client->dev,
@@ -1128,7 +1142,7 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client,
 	}
 
 	tsdata->wake_gpio = devm_gpiod_get_optional(&client->dev,
-						    "wake", GPIOD_OUT_LOW);
+							"wake", GPIOD_OUT_LOW);
 	if (IS_ERR(tsdata->wake_gpio)) {
 		error = PTR_ERR(tsdata->wake_gpio);
 		dev_err(&client->dev,
@@ -1159,11 +1173,25 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client,
 		gpiod_set_value_cansleep(tsdata->reset_gpio, 0);
 		msleep(300);
 	}
-
-	input = devm_input_allocate_device(&client->dev);
-	if (!input) {
-		dev_err(&client->dev, "failed to allocate input device.\n");
-		return -ENOMEM;
+	if (polled) {
+		poll_dev = devm_input_allocate_polled_device(&client->dev);
+		if (!poll_dev) {
+			dev_err(&client->dev,
+				"failed to allocate polled input device.\n");
+			return -ENOMEM;
+		}
+		poll_dev->poll = edt_ft5x06_poll;
+		poll_dev->private = tsdata;
+		tsdata->poll_dev = poll_dev;
+		tsdata->input = poll_dev->input;
+		input = poll_dev->input;
+		device_property_read_u32(&client->dev, "poll-interval",  &poll_dev->poll_interval);
+	} else {
+		input = devm_input_allocate_device(&client->dev);
+		if (!input) {
+			dev_err(&client->dev, "failed to allocate input device.\n");
+			return -ENOMEM;
+		}
 	}
 
 	mutex_init(&tsdata->mutex);
@@ -1196,18 +1224,18 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client,
 	input->dev.parent = &client->dev;
 
 	if (tsdata->version == EDT_M06 ||
-	    tsdata->version == EDT_M09 ||
-	    tsdata->version == EDT_M12) {
+		tsdata->version == EDT_M09 ||
+		tsdata->version == EDT_M12) {
 		input_set_abs_params(input, ABS_MT_POSITION_X,
-				     0, tsdata->num_x * 64 - 1, 0, 0);
+					 0, tsdata->num_x * 64 - 1, 0, 0);
 		input_set_abs_params(input, ABS_MT_POSITION_Y,
-				     0, tsdata->num_y * 64 - 1, 0, 0);
+					 0, tsdata->num_y * 64 - 1, 0, 0);
 	} else {
 		/* Unknown maximum values. Specify via devicetree */
 		input_set_abs_params(input, ABS_MT_POSITION_X,
-				     0, 65535, 0, 0);
+					 0, 65535, 0, 0);
 		input_set_abs_params(input, ABS_MT_POSITION_Y,
-				     0, 65535, 0, 0);
+					 0, 65535, 0, 0);
 	}
 
 	touchscreen_parse_properties(input, true, &tsdata->prop);
@@ -1221,24 +1249,31 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client,
 
 	i2c_set_clientdata(client, tsdata);
 
-	irq_flags = irq_get_trigger_type(client->irq);
-	if (irq_flags == IRQF_TRIGGER_NONE)
-		irq_flags = IRQF_TRIGGER_FALLING;
-	irq_flags |= IRQF_ONESHOT;
+	if (polled) {
+		error = input_register_polled_device(poll_dev);
+		if (error)
+			return error;
+	} else {
+		irq_flags = irq_get_trigger_type(client->irq);
+		if (irq_flags == IRQF_TRIGGER_NONE)
+			irq_flags = IRQF_TRIGGER_FALLING;
 
-	error = devm_request_threaded_irq(&client->dev, client->irq,
+		irq_flags |= IRQF_ONESHOT;
+
+		error = devm_request_threaded_irq(&client->dev, client->irq,
 					NULL, edt_ft5x06_ts_isr, irq_flags,
 					client->name, tsdata);
-	if (error) {
-		dev_err(&client->dev, "Unable to request touchscreen IRQ.\n");
-		return error;
+		if (error) {
+			dev_err(&client->dev, "Unable to request touchscreen IRQ.\n");
+			return error;
+		}
+
+		error = input_register_device(input);
+		if (error)
+			return error;
 	}
 
 	error = devm_device_add_group(&client->dev, &edt_ft5x06_attr_group);
-	if (error)
-		return error;
-
-	error = input_register_device(input);
 	if (error)
 		return error;
 

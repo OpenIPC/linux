@@ -967,6 +967,19 @@ config SPI_AMD
 	help
 	  Enables SPI controller driver for AMD SoC.
 
+config SPI_NVT
+	tristate "Novatek SPI controller"
+	help
+	  SPI driver for Novatek ARM SoCs
+
+if SPI_NVT
+config NVT_SPI_DMA_BUSY_WAIT
+	bool "|---> SPI DMA use busy waiting"
+	depends on NVT_IVOT_PLAT_NA51102 || NVT_IVOT_PLAT_NS02201
+	help
+	   Say Y if you want use SPI dma busy waiting
+endif #SPI_NVT
+
 #
 # Add new SPI master controllers in alphabetical order above this line
 #

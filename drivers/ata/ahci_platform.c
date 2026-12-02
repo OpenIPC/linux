@@ -62,6 +62,14 @@ static int ahci_probe(struct platform_device *pdev)
 	if (of_device_is_compatible(dev->of_node, "hisilicon,hisi-ahci"))
 		hpriv->flags |= AHCI_HFLAG_NO_FBS | AHCI_HFLAG_NO_NCQ;
 
+	if (of_device_is_compatible(dev->of_node, "snps,dwc-ahci")) {
+		/* Enable sss, pi, fbscp, qphyinit before initializing the host */
+		writel(readl(hpriv->mmio + HOST_CAP) | HOST_CAP_SSS, hpriv->mmio + HOST_CAP);
+		writel(readl(hpriv->mmio + HOST_PORTS_IMPL) | 0x1, hpriv->mmio + HOST_PORTS_IMPL);
+		writel(readl(hpriv->mmio + 0x100 + PORT_CMD) | PORT_CMD_FBSCP, hpriv->mmio + 0x100 + PORT_CMD);
+		writel(readl(hpriv->mmio + 0xa4) | (1 << 14), hpriv->mmio + 0xa4);
+	}
+
 	port = acpi_device_get_match_data(dev);
 	if (!port)
 		port = &ahci_port_info;

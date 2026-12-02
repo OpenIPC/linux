@@ -1,0 +1,37 @@
+config CRYPTO_DEV_NVT_IVOT_CRYPTO
+	tristate "Novatek crypto hardware engine"
+	depends on TEE=n && OPTEE=n
+	select CRYPTO_AES
+	select CRYPTO_DES
+	select CRYPTO_CBC
+	select CRYPTO_ECB
+	select CRYPTO_CFB
+	select CRYPTO_OFB
+	select CRYPTO_CTR
+	select CRYPTO_CCM
+	select CRYPTO_GCM
+	select CRYPTO_ALGAPI
+	select CRYPTO_BLKCIPHER
+	help
+	  Novatek processors have crypto engine accelerator.
+	  Select this if you want to use the crypto engine for AES/DES/3DES
+	  algorithms.
+
+config CRYPTO_DEV_NVT_IVOT_HASH
+	tristate "Novatek hash hardware engine"
+	depends on TEE=n && OPTEE=n
+	select CRYPTO_HASH
+	select CRYPTO_SHA1
+	select CRYPTO_SHA256
+	select CRYPTO_HMAC
+	help
+	  Novatek processors have hash engine accelerator.
+	  Select this if you want to use the hash engine for SHA1/SHA256 algorithms.
+
+config CRYPTO_DEV_NVT_IVOT_RSA
+	tristate "Novatek rsa hardware engine"
+	depends on TEE=n && OPTEE=n
+	select CRYPTO_RSA
+	help
+	  Novatek processors have rsa engine accelerator.
+	  Select this if you want to use the rsa engine.

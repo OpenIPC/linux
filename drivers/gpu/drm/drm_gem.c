@@ -303,13 +303,13 @@ int drm_gem_dumb_map_offset(struct drm_file *file, struct drm_device *dev,
 	obj = drm_gem_object_lookup(file, handle);
 	if (!obj)
 		return -ENOENT;
-
 	/* Don't allow imported objects to be mapped */
+#ifndef CONFIG_PLAT_NOVATEK /*for DRM CAP*/
 	if (obj->import_attach) {
 		ret = -EINVAL;
 		goto out;
 	}
-
+#endif
 	ret = drm_gem_create_mmap_offset(obj);
 	if (ret)
 		goto out;

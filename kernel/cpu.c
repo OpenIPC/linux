@@ -1401,6 +1401,24 @@ void bringup_nonboot_cpus(unsigned int setup_max_cpus)
 	}
 }
 
+#ifdef CONFIG_NVT_FAST_SMP_FLOW
+int nvt_cpu_plug(unsigned int cpu)
+{
+	struct device *dev = get_cpu_device(cpu);
+	int ret = 0;
+
+	ret = cpu_up(cpu, CPUHP_ONLINE);
+	if (ret)
+		return ret;
+
+	dev->offline = false;
+	/* Tell user space about the state change */
+	kobject_uevent(&dev->kobj, KOBJ_ONLINE);
+
+	return ret;
+}
+#endif
+
 #ifdef CONFIG_PM_SLEEP_SMP
 static cpumask_var_t frozen_cpus;
 

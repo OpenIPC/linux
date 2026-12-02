@@ -21,6 +21,7 @@ obj-y					+= allwinner/	\
 					   mediatek/	\
 					   motorola/	\
 					   mscc/	\
+					   novatek/	\
 					   qualcomm/	\
 					   ralink/	\
 					   renesas/	\

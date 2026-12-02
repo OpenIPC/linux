@@ -399,6 +399,12 @@ static int xhci_pci_setup(struct usb_hcd *hcd)
 	/* imod_interval is the interrupt moderation value in nanoseconds. */
 	xhci->imod_interval = 40000;
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	xhci->ep_id = CHIP_RC; // Preven PCI entering NVT_EP flow
+	//xhci->cts_mode = 0;
+	xhci->standalone_pci = 1;
+#endif
+
 	retval = xhci_gen_setup(hcd, xhci_pci_quirks);
 	if (retval)
 		return retval;

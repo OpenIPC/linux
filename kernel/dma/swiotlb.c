@@ -80,6 +80,12 @@ static unsigned long io_tlb_nslabs;
 static unsigned long io_tlb_used;
 
 /*
+ * The number of max used IO TLB block in the period
+ */
+static unsigned long io_tlb_max_used;
+
+
+/*
  * This is a free list describing the number of free entries available from
  * each index
  */
@@ -213,6 +219,7 @@ int __init swiotlb_init_with_tbl(char *tlb, unsigned long nslabs, int verbose)
 	io_tlb_nslabs = nslabs;
 	io_tlb_start = __pa(tlb);
 	io_tlb_end = io_tlb_start + bytes;
+	io_tlb_max_used = 0;
 
 	/*
 	 * Allocate and initialize the free list array.  This array is used
@@ -557,6 +564,9 @@ found:
 		io_tlb_index = 0;
 	io_tlb_used += nslots;
 
+	if(io_tlb_used >= io_tlb_max_used)
+		io_tlb_max_used = io_tlb_used;
+
 	spin_unlock_irqrestore(&io_tlb_lock, flags);
 	return index;
 }
@@ -766,6 +776,7 @@ static int __init swiotlb_create_debugfs(void)
 	root = debugfs_create_dir("swiotlb", NULL);
 	debugfs_create_ulong("io_tlb_nslabs", 0400, root, &io_tlb_nslabs);
 	debugfs_create_ulong("io_tlb_used", 0400, root, &io_tlb_used);
+	debugfs_create_ulong("io_tlb_max_used", 0400, root, &io_tlb_max_used);
 	return 0;
 }
 

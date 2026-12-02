@@ -327,4 +327,10 @@ config ARCH_ZYNQMP
 	help
 	  This enables support for Xilinx ZynqMP Family
 
+config ARCH_NVT_IVOT_V8
+	bool "Novatek IVOT ARMv8 SOC Platforms"
+	select PLAT_NOVATEK
+	help
+	  Support for Novatek ivot's ARMv8 SoCs
+
 endmenu

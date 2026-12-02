@@ -180,7 +180,21 @@ config USB_EHCI_TT_NEWSCHED
 
 	  If unsure, say Y.
 
+if PLAT_NOVATEK || NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NA51102 || NVT_IVOT_PLAT_NA51055 || NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NA51090 || NVT_IVOT_PLAT_NS02401
+config USB_NVTIVOT_HCD
+       bool
+       depends on USB_EHCI_HCD_NVTIVOT || USB_XHCI_HCD
+       default y
+endif
 if USB_EHCI_HCD
+if PLAT_NOVATEK || NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NA51102 || NVT_IVOT_PLAT_NA51055
+config USB_EHCI_HCD_NVTIVOT
+       bool "NVTIM EHCI support"
+       depends on USB_EHCI_HCD
+       default y
+       help
+		Support for Novatek IM on-chip EHCI USB controller
+endif
 
 config USB_EHCI_PCI
 	tristate

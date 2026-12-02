@@ -313,10 +313,10 @@ int __ref __add_pages(int nid, unsigned long pfn, unsigned long nr_pages,
 	unsigned long cur_nr_pages;
 	int err;
 	struct vmem_altmap *altmap = params->altmap;
-
+#ifndef CONFIG_ARCH_NVT_IVOT_V7
 	if (WARN_ON_ONCE(!params->pgprot.pgprot))
 		return -EINVAL;
-
+#endif
 	err = check_hotplug_memory_addressable(pfn, nr_pages);
 	if (err)
 		return err;

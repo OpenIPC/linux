@@ -18,6 +18,24 @@
 #include "xhci-trace.h"
 #include "xhci-debugfs.h"
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+static void xhci_nvt_host_set_highaddr(struct xhci_hcd *xhci, dma_addr_t dma)
+{
+	unsigned long usbbase;
+	unsigned long tmpval = 0;
+	unsigned long high_addr = dma;
+
+	high_addr = (high_addr >> 32) & 0xF;
+
+	usbbase = xhci->phy_reg;
+
+	tmpval = readl((volatile unsigned long *)(usbbase + 0x10));
+	tmpval &= ~(0xF << 12);
+	tmpval |= (high_addr << 12);
+	writel(tmpval, (volatile unsigned long *)(usbbase + 0x10));
+}
+#endif
+
 /*
  * Allocates a generic ring segment from the ring pool, sets the dma address,
  * initializes the segment to zero, and sets the private next pointer to NULL.
@@ -45,6 +63,12 @@ static struct xhci_segment *xhci_segment_alloc(struct xhci_hcd *xhci,
 		return NULL;
 	}
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		dma = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, dma);
+	}
+#endif
+
 	if (max_packet) {
 		seg->bounce_buf = kzalloc_node(max_packet, flags,
 					dev_to_node(dev));
@@ -68,6 +92,12 @@ static struct xhci_segment *xhci_segment_alloc(struct xhci_hcd *xhci,
 static void xhci_segment_free(struct xhci_hcd *xhci, struct xhci_segment *seg)
 {
 	if (seg->trbs) {
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+		if (xhci->ep_id != CHIP_RC) {
+			nvtpcie_chipid_t ret_chip;
+			seg->dma = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, seg->dma, &ret_chip);
+		}
+#endif
 		dma_pool_free(xhci->segment_pool, seg->trbs, seg->dma);
 		seg->trbs = NULL;
 	}
@@ -489,6 +519,13 @@ struct xhci_container_ctx *xhci_alloc_container_ctx(struct xhci_hcd *xhci,
 		kfree(ctx);
 		return NULL;
 	}
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		ctx->dma = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, ctx->dma);
+	}
+#endif
+
 	return ctx;
 }
 
@@ -497,6 +534,14 @@ void xhci_free_container_ctx(struct xhci_hcd *xhci,
 {
 	if (!ctx)
 		return;
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		nvtpcie_chipid_t ret_chip;
+		ctx->dma = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, ctx->dma, &ret_chip);
+	}
+#endif
+
 	dma_pool_free(xhci->device_pool, ctx->bytes, ctx->dma);
 	kfree(ctx);
 }
@@ -543,6 +588,13 @@ static void xhci_free_stream_ctx(struct xhci_hcd *xhci,
 	struct device *dev = xhci_to_hcd(xhci)->self.sysdev;
 	size_t size = sizeof(struct xhci_stream_ctx) * num_stream_ctxs;
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		nvtpcie_chipid_t ret_chip;
+		dma = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, dma, &ret_chip);
+	}
+#endif
+
 	if (size > MEDIUM_STREAM_ARRAY_SIZE)
 		dma_free_coherent(dev, size,
 				stream_ctx, dma);
@@ -570,6 +622,25 @@ static struct xhci_stream_ctx *xhci_alloc_stream_ctx(struct xhci_hcd *xhci,
 {
 	struct device *dev = xhci_to_hcd(xhci)->self.sysdev;
 	size_t size = sizeof(struct xhci_stream_ctx) * num_stream_ctxs;
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	struct xhci_stream_ctx *result;
+
+	if (size > MEDIUM_STREAM_ARRAY_SIZE)
+		result = dma_alloc_coherent(dev, size,
+				dma, mem_flags);
+	else if (size <= SMALL_STREAM_ARRAY_SIZE)
+		result = dma_pool_alloc(xhci->small_streams_pool,
+				mem_flags, dma);
+	else
+		result = dma_pool_alloc(xhci->medium_streams_pool,
+				mem_flags, dma);
+
+	if (xhci->ep_id != CHIP_RC) {
+		*dma = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, *dma);
+	}
+
+	return result;
+#else
 
 	if (size > MEDIUM_STREAM_ARRAY_SIZE)
 		return dma_alloc_coherent(dev, size,
@@ -580,6 +651,7 @@ static struct xhci_stream_ctx *xhci_alloc_stream_ctx(struct xhci_hcd *xhci,
 	else
 		return dma_pool_alloc(xhci->medium_streams_pool,
 				mem_flags, dma);
+#endif
 }
 
 struct xhci_ring *xhci_dma_to_transfer_ring(
@@ -1692,6 +1764,12 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 	if (!xhci->scratchpad->sp_array)
 		goto fail_sp2;
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		xhci->scratchpad->sp_dma = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, xhci->scratchpad->sp_dma);
+	}
+#endif
+
 	xhci->scratchpad->sp_buffers = kcalloc_node(num_sp, sizeof(void *),
 					flags, dev_to_node(dev));
 	if (!xhci->scratchpad->sp_buffers)
@@ -1705,6 +1783,12 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 		if (!buf)
 			goto fail_sp4;
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+		if (xhci->ep_id != CHIP_RC) {
+			dma = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, dma);
+		}
+#endif
+
 		xhci->scratchpad->sp_array[i] = dma;
 		xhci->scratchpad->sp_buffers[i] = buf;
 	}
@@ -1713,6 +1797,12 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 
  fail_sp4:
 	for (i = i - 1; i >= 0; i--) {
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+		if (xhci->ep_id != CHIP_RC) {
+			nvtpcie_chipid_t ret_chip;
+			xhci->scratchpad->sp_array[i] = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, xhci->scratchpad->sp_array[i], &ret_chip);
+		}
+#endif
 		dma_free_coherent(dev, xhci->page_size,
 				    xhci->scratchpad->sp_buffers[i],
 				    xhci->scratchpad->sp_array[i]);
@@ -1745,11 +1835,24 @@ static void scratchpad_free(struct xhci_hcd *xhci)
 	num_sp = HCS_MAX_SCRATCHPAD(xhci->hcs_params2);
 
 	for (i = 0; i < num_sp; i++) {
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+		if (xhci->ep_id != CHIP_RC) {
+			nvtpcie_chipid_t ret_chip;
+			xhci->scratchpad->sp_array[i] = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, xhci->scratchpad->sp_array[i], &ret_chip);
+		}
+#endif
 		dma_free_coherent(dev, xhci->page_size,
 				    xhci->scratchpad->sp_buffers[i],
 				    xhci->scratchpad->sp_array[i]);
 	}
 	kfree(xhci->scratchpad->sp_buffers);
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		nvtpcie_chipid_t ret_chip;
+		xhci->scratchpad->sp_dma = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, xhci->scratchpad->sp_dma, &ret_chip);
+	}
+#endif
+
 	dma_free_coherent(dev, num_sp * sizeof(u64),
 			    xhci->scratchpad->sp_array,
 			    xhci->scratchpad->sp_dma);
@@ -1832,6 +1935,10 @@ int xhci_alloc_erst(struct xhci_hcd *xhci,
 	if (!erst->entries)
 		return -ENOMEM;
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	 if (xhci->ep_id != CHIP_RC)
+		 erst->erst_dma_addr = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, erst->erst_dma_addr);
+#endif
 	erst->num_entries = evt_ring->num_segs;
 
 	seg = evt_ring->first_seg;
@@ -1852,6 +1959,13 @@ void xhci_free_erst(struct xhci_hcd *xhci, struct xhci_erst *erst)
 	struct device *dev = xhci_to_hcd(xhci)->self.sysdev;
 
 	size = sizeof(struct xhci_erst_entry) * (erst->num_entries);
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		nvtpcie_chipid_t ret_chip;
+		erst->erst_dma_addr = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, erst->erst_dma_addr, &ret_chip);
+	}
+#endif
 	if (erst->entries)
 		dma_free_coherent(dev, size,
 				erst->entries,
@@ -1912,6 +2026,13 @@ void xhci_mem_cleanup(struct xhci_hcd *xhci)
 	xhci->medium_streams_pool = NULL;
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init,
 			"Freed medium stream array pool");
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		nvtpcie_chipid_t ret_chip;
+		xhci->dcbaa->dma = (dma_addr_t)nvtpcie_get_unmapped_pa(xhci->ep_id, xhci->dcbaa->dma, &ret_chip);
+	}
+#endif
 
 	if (xhci->dcbaa)
 		dma_free_coherent(dev, sizeof(*xhci->dcbaa),
@@ -2459,6 +2580,14 @@ int xhci_mem_init(struct xhci_hcd *xhci, gfp_t flags)
 			flags);
 	if (!xhci->dcbaa)
 		goto fail;
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (xhci->ep_id != CHIP_RC) {
+		dma = (dma_addr_t)nvtpcie_get_upstream_pa(xhci->ep_id, dma);
+		xhci_nvt_host_set_highaddr(xhci, dma);
+	}
+#endif
+
 	xhci->dcbaa->dma = dma;
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init,
 			"// Device context base array address = 0x%llx (DMA), %p (virt)",

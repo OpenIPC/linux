@@ -1744,8 +1744,15 @@ static int xhci_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 		ep->stop_cmd_timer.expires = jiffies +
 			XHCI_STOP_EP_CMD_TIMEOUT * HZ;
 		add_timer(&ep->stop_cmd_timer);
-		xhci_queue_stop_endpoint(xhci, command, urb->dev->slot_id,
-					 ep_index, 0);
+		if(xhci->nvt_stop_ep &&
+			((usb_endpoint_type(&urb->ep->desc) == USB_ENDPOINT_XFER_BULK) ||
+			(usb_endpoint_type(&urb->ep->desc) == USB_ENDPOINT_XFER_CONTROL))) {
+			xhci_queue_stop_endpoint_nvt(xhci, command, urb->dev->slot_id,
+				ep_index, 0);
+		} else {
+			xhci_queue_stop_endpoint(xhci, command, urb->dev->slot_id,
+				ep_index, 0);
+		}
 		xhci_ring_cmd_db(xhci);
 	}
 done:
@@ -3950,11 +3957,9 @@ static void xhci_free_dev(struct usb_hcd *hcd, struct usb_device *udev)
 	}
 	virt_dev->udev = NULL;
 	xhci_disable_slot(xhci, udev->slot_id);
-
 	spin_lock_irqsave(&xhci->lock, flags);
 	xhci_free_virt_device(xhci, udev->slot_id);
 	spin_unlock_irqrestore(&xhci->lock, flags);
-
 }
 
 int xhci_disable_slot(struct xhci_hcd *xhci, u32 slot_id)
@@ -4111,6 +4116,99 @@ disable_slot:
 
 	return 0;
 }
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NA51102)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+#include <linux/gpio.h>
+static void nvtim_patch_usbhc(struct usb_hcd *hcd)
+{
+	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
+	u32 usb2_port, usb3_port;
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if(xhci->standalone_pci)
+		return;
+#endif
+
+	if (xhci->power_gpio[0] > 0) {
+		gpio_direction_output(xhci->power_gpio[0], !xhci->power_gpio[1]);
+
+		mdelay(200);
+
+		usb2_port = readl(xhci->usb3_rhub.ports[0]->addr);
+		usb3_port = readl(xhci->usb2_rhub.ports[0]->addr);
+
+		/*if gpio setting is right, device should disconnect and u2/u3 port value should be the same */
+		if(usb2_port != usb3_port) {
+			printk("the power gpio is fake!\n");
+			set_bit(1, &hcd->nvt_flag);
+		}
+
+		gpio_direction_output(xhci->power_gpio[0], xhci->power_gpio[1]);
+	} else { /*No power gpio case*/
+		set_bit(1, &hcd->nvt_flag);
+	}
+}
+
+static void nvtim_patch_usbhc2(struct usb_hcd *hcd)
+{
+	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if(xhci->standalone_pci)
+		return;
+#endif
+	if (xhci->power_gpio[0] > 0) {
+		gpio_direction_output(xhci->power_gpio[0], !xhci->power_gpio[1]);
+
+		mdelay(200);
+
+		gpio_direction_output(xhci->power_gpio[0], xhci->power_gpio[1]);
+	}
+}
+
+static int nvtim_patch_usbhc3(struct usb_hcd *hcd)
+{
+	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if(xhci->standalone_pci)
+		return 0;
+#endif
+	if (xhci->power_gpio[0] > 0) {
+		gpio_direction_output(xhci->power_gpio[0], !xhci->power_gpio[1]);
+
+		mdelay(200);
+
+		gpio_direction_output(xhci->power_gpio[0], xhci->power_gpio[1]);
+	}
+
+	return 0;
+}
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+static void nvtim_patch_usbhc_se1(struct usb_hcd *hcd)
+{
+	u32 portsc;
+	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
+	struct xhci_hub *rhub;
+
+	rhub = xhci_get_rhub(hcd);
+	portsc = readl(rhub->ports[0]->addr);
+
+	portsc |= PORT_RESET;
+	writel(portsc, rhub->ports[0]->addr);
+
+	if (xhci->power_gpio[0] > 0) {
+		gpio_direction_output(xhci->power_gpio[0], !xhci->power_gpio[1]);
+
+		mdelay(200);
+
+		gpio_direction_output(xhci->power_gpio[0], xhci->power_gpio[1]);
+	} else { /*No power gpio case*/
+	}
+}
+#endif
+#endif
 
 /*
  * Issue an Address Device command and optionally send a corresponding
@@ -5442,6 +5540,14 @@ static const struct hc_driver xhci_hc_driver = {
 	.disable_usb3_lpm_timeout =	xhci_disable_usb3_lpm_timeout,
 	.find_raw_port_number =	xhci_find_raw_port_number,
 	.clear_tt_buffer_complete = xhci_clear_tt_buffer_complete,
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NA51102)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	.port_nc =        nvtim_patch_usbhc,
+	.port_nc2 =       nvtim_patch_usbhc2,
+	.port_nc3 =       nvtim_patch_usbhc3,
+	#if defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	.port_nc_se1 =    nvtim_patch_usbhc_se1,
+	#endif
+#endif
 };
 
 void xhci_init_driver(struct hc_driver *drv,

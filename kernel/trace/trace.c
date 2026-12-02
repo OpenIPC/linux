@@ -9730,3 +9730,16 @@ __init static int tracing_set_default_clock(void)
 }
 late_initcall_sync(tracing_set_default_clock);
 #endif
+
+#ifdef CONFIG_NVT_PROFILER
+int __init nprofile_irqsoff_enable(char *str)
+{
+	if (strcmp(str, "off") != 0) {
+		set_cmdline_ftrace("irqsoff");
+		set_trace_boot_options("nofunction-trace");
+		set_tracing_thresh(str);
+	}
+	return 1;
+}
+#endif
+

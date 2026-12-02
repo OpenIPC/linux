@@ -258,7 +258,11 @@ static void xhci_usb3_hub_descriptor(struct usb_hcd *hcd, struct xhci_hcd *xhci,
 	xhci_common_hub_descriptor(xhci, desc, ports);
 	desc->bDescriptorType = USB_DT_SS_HUB;
 	desc->bDescLength = USB_DT_SS_HUB_SIZE;
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+	desc->bPwrOn2PwrGood = 100;	/* usb 3.1 may fail if less than 100ms */
+#else
 	desc->bPwrOn2PwrGood = 50;	/* usb 3.1 may fail if less than 100ms */
+#endif
 
 	/* header decode latency should be zero for roothubs,
 	 * see section 4.23.5.2.

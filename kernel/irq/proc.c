@@ -12,6 +12,9 @@
 #include <linux/interrupt.h>
 #include <linux/kernel_stat.h>
 #include <linux/mutex.h>
+#ifdef CONFIG_NVT_PROFILER
+#include <linux/nvt_profiler.h>
+#endif
 
 #include "internals.h"
 
@@ -480,6 +483,9 @@ int show_interrupts(struct seq_file *p, void *v)
 		seq_printf(p, "%*s", prec + 8, "");
 		for_each_online_cpu(j)
 			seq_printf(p, "CPU%-8d", j);
+#ifdef CONFIG_NVT_PROFILER
+		nvt_profiler_proc_intr_head(p);
+#endif
 		seq_putc(p, '\n');
 	}
 
@@ -499,6 +505,9 @@ int show_interrupts(struct seq_file *p, void *v)
 	for_each_online_cpu(j)
 		seq_printf(p, "%10u ", desc->kstat_irqs ?
 					*per_cpu_ptr(desc->kstat_irqs, j) : 0);
+#ifdef CONFIG_NVT_PROFILER
+	nvt_profiler_proc_intr_val(p, desc);
+#endif
 
 	raw_spin_lock_irqsave(&desc->lock, flags);
 	if (desc->irq_data.chip) {

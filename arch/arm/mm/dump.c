@@ -18,6 +18,13 @@
 #include <asm/memory.h>
 #include <asm/ptdump.h>
 
+#if defined(CONFIG_PLAT_NOVATEK)
+#include <linux/sched/signal.h>
+#include <asm/uaccess.h>
+extern phys_addr_t fmem_ptdump_v2p(uintptr_t vaddr, struct mm_struct *mm);
+extern rwlock_t tasklist_lock;
+#endif
+
 static struct addr_marker address_markers[] = {
 	{ MODULES_VADDR,	"Modules" },
 	{ PAGE_OFFSET,		"Kernel Mapping" },
@@ -273,6 +280,23 @@ static void note_page(struct pg_state *st, unsigned long addr,
 			pt_dump_seq_printf(st->seq, "0x%08lx-0x%08lx   ",
 				   st->start_address, addr);
 
+#if defined(CONFIG_PLAT_NOVATEK)
+			{
+				unsigned long phyaddr_start;
+				unsigned long phyaddr_end;
+
+				phyaddr_start = fmem_ptdump_v2p(st->start_address, NULL);
+				if (-1UL == phyaddr_start) {
+					phyaddr_end = phyaddr_start = -1UL;
+				} else {
+					phyaddr_end = phyaddr_start + (addr - st->start_address);
+				}
+
+				pt_dump_seq_printf(st->seq, "pa:0x%010lx-0x%010lx ",
+					phyaddr_start, phyaddr_end);
+			}
+#endif
+
 			delta = (addr - st->start_address) >> 10;
 			while (!(delta & 1023) && unit[1]) {
 				delta >>= 10;
@@ -459,8 +483,99 @@ void ptdump_check_wx(void)
 		pr_info("Checked W+X mappings: passed, no W+X pages found\n");
 }
 
+#if defined(CONFIG_PLAT_NOVATEK)
+#include <linux/sched/task.h> //read_lock, read_unlock
+#include <linux/sched/signal.h> //for_each_process_thread
+#include <linux/notifier.h> //atomic_notifier_chain_register
+
+//printk(KERN_CONT "") seems to have a upper bound about 1024 bytes,
+//so we cut lines by ourselves before cut by Linux to preserve the format
+static void ptdump_pr_cont(char *mod_path, int strlen)
+{
+	char *p_head, *p_end, *p_linefeed;
+
+	p_head = &mod_path[0];
+	p_end = &mod_path[0] + strlen;
+
+	while (p_head < p_end) {
+		p_linefeed = strchr(p_head, '\n');
+		if (p_linefeed) {
+			*p_linefeed = '\0';
+			printk(KERN_CONT "%s\n", p_head);
+			p_head = p_linefeed + 1;
+		} else {
+			printk(KERN_CONT "%s", p_head);
+			break;
+		}
+	}
+}
+
+static void ptdump_cat_path(const char *path)
+{
+	struct file* p_file = NULL;
+	int read_bytes = -1;
+	char buf[256] = {0};
+
+	p_file = filp_open(path, O_RDONLY, 666);
+	if(IS_ERR(p_file)) {
+		printk("ptdump_cat_path [%s] failed\r\n", path);
+		return;
+	}
+
+	do {
+		mm_segment_t org_fs;
+
+		org_fs = get_fs();
+		set_fs(KERNEL_DS);
+		read_bytes = vfs_read(p_file, buf, (size_t)(sizeof(buf)-1), &p_file->f_pos);
+		set_fs(org_fs);
+		if (read_bytes > 0) {
+			buf[read_bytes] = '\0';
+			ptdump_pr_cont(buf, read_bytes);
+		}
+	} while (read_bytes > 0);
+
+	filp_close(p_file, NULL);
+}
+
+static int ptdump_panic_handler(struct notifier_block *self, unsigned long val, void *data)
+{
+	char path_maps[64] = {0};
+	struct task_struct *p, *t;
+
+	read_lock(&tasklist_lock);
+
+	printk("===[ Kernel Space ]===\n");
+	ptdump_cat_path("/sys/kernel/debug/kernel_page_tables");
+
+	printk("===[ User Space ]===\n");
+	for_each_process_thread(p, t) {
+		if (p->flags & PF_KTHREAD || is_global_init(p))
+			continue;
+
+		snprintf(path_maps, sizeof(path_maps)-1, "/proc/%d/maps", t->pid);
+		printk("%s %s\n", path_maps, p->comm);
+		ptdump_cat_path(path_maps);
+	}
+
+	read_unlock(&tasklist_lock);
+
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block ptdump_panic_notifier_block = {
+    .notifier_call = ptdump_panic_handler,
+};
+
+#endif //#if defined(CONFIG_PLAT_NOVATEK)
+
 static int ptdump_init(void)
 {
+#if defined(CONFIG_PLAT_NOVATEK)
+	if (0 != atomic_notifier_chain_register(&panic_notifier_list, &ptdump_panic_notifier_block)) {
+		pr_warn("ptdump_init reg panic FAILED\n");
+	}
+#endif
 	ptdump_initialize();
 	ptdump_debugfs_register(&kernel_ptdump_info, "kernel_page_tables");
 	return 0;

@@ -215,11 +215,66 @@ static ssize_t capture_show(struct device *child,
 	return sprintf(buf, "%u %u\n", result.period, result.duty_cycle);
 }
 
+#if IS_ENABLED(CONFIG_PWM_NVT)
+static ssize_t cycle_show(struct device *child,
+				   struct device_attribute *attr,
+				   char *buf)
+{
+	const struct pwm_device *pwm = child_to_pwm_device(child);
+
+	return sprintf(buf, "%u\n", pwm->cycle);
+}
+
+static ssize_t cycle_store(struct device *child,
+				    struct device_attribute *attr,
+				    const char *buf, size_t size)
+{
+	struct pwm_device *pwm = child_to_pwm_device(child);
+	unsigned int val;
+	int ret;
+
+	ret = kstrtouint(buf, 0, &val);
+	if (ret)
+		return ret;
+
+	ret = pwm_cycle(pwm, val);
+
+	return ret ? : size;
+}
+
+static ssize_t reload_store(struct device *child,
+				struct device_attribute *attr,
+				const char *buf, size_t size)
+{
+	struct pwm_device *pwm = child_to_pwm_device(child);
+	int val, ret;
+
+	ret = kstrtoint(buf, 0, &val);
+	if (ret)
+		return ret;
+
+	switch (val) {
+	case 1:
+		pwm_reload(pwm);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+
+	return ret ? : size;
+}
+#endif
+
 static DEVICE_ATTR_RW(period);
 static DEVICE_ATTR_RW(duty_cycle);
 static DEVICE_ATTR_RW(enable);
 static DEVICE_ATTR_RW(polarity);
 static DEVICE_ATTR_RO(capture);
+#if IS_ENABLED(CONFIG_PWM_NVT)
+static DEVICE_ATTR_RW(cycle);
+static DEVICE_ATTR_WO(reload);
+#endif
 
 static struct attribute *pwm_attrs[] = {
 	&dev_attr_period.attr,
@@ -227,6 +282,10 @@ static struct attribute *pwm_attrs[] = {
 	&dev_attr_enable.attr,
 	&dev_attr_polarity.attr,
 	&dev_attr_capture.attr,
+#if IS_ENABLED(CONFIG_PWM_NVT)
+	&dev_attr_cycle.attr,
+	&dev_attr_reload.attr,
+#endif
 	NULL
 };
 ATTRIBUTE_GROUPS(pwm);
@@ -415,10 +474,24 @@ static int pwm_class_resume_npwm(struct device *parent, unsigned int npwm)
 	unsigned int i;
 	int ret = 0;
 
+#if IS_ENABLED(CONFIG_PWM_NVT) && IS_ENABLED(CONFIG_PWM_AO_SUPPORT)
+	u32 pwm_bypass = 0;
+	/* PWM bypass PM*/
+	if (chip->ops && chip->ops->check_bypass_pm) {
+		pwm_bypass = chip->ops->check_bypass_pm(chip);
+	}
+#endif
+
 	for (i = 0; i < npwm; i++) {
 		struct pwm_device *pwm = &chip->pwms[i];
 		struct pwm_state state;
 		struct pwm_export *export;
+
+#if IS_ENABLED(CONFIG_PWM_NVT) && IS_ENABLED(CONFIG_PWM_AO_SUPPORT)
+		if (pwm_bypass & (0x1 << i)) {
+			continue;
+		}
+#endif
 
 		export = pwm_class_get_state(parent, pwm, &state);
 		if (!export)
@@ -439,10 +512,24 @@ static int __maybe_unused pwm_class_suspend(struct device *parent)
 	unsigned int i;
 	int ret = 0;
 
+#if IS_ENABLED(CONFIG_PWM_NVT) && IS_ENABLED(CONFIG_PWM_AO_SUPPORT)
+	u32 pwm_bypass = 0;
+	/* PWM bypass PM*/
+	if (chip->ops && chip->ops->check_bypass_pm) {
+		pwm_bypass = chip->ops->check_bypass_pm(chip);
+	}
+#endif
+
 	for (i = 0; i < chip->npwm; i++) {
 		struct pwm_device *pwm = &chip->pwms[i];
 		struct pwm_state state;
 		struct pwm_export *export;
+
+#if IS_ENABLED(CONFIG_PWM_NVT) && IS_ENABLED(CONFIG_PWM_AO_SUPPORT)
+		if (pwm_bypass & (0x1 << i)) {
+			continue;
+		}
+#endif
 
 		export = pwm_class_get_state(parent, pwm, &state);
 		if (!export)
@@ -488,13 +575,23 @@ static int pwmchip_sysfs_match(struct device *parent, const void *data)
 void pwmchip_sysfs_export(struct pwm_chip *chip)
 {
 	struct device *parent;
-
+#if IS_ENABLED(CONFIG_PWM_NVT)
+	struct device_node *np = chip->dev->of_node;
+	u32 is_ep = 0;
+#endif
 	/*
 	 * If device_create() fails the pwm_chip is still usable by
 	 * the kernel it's just not exported.
 	 */
+#if IS_ENABLED(CONFIG_PWM_NVT)
+	of_property_read_u32(np, "is_ep", &is_ep);
+	parent = device_create(&pwm_class, chip->dev, MKDEV(0, 0), chip,
+			       is_ep ? "pwmchip%d_ep" : "pwmchip%d", chip->base);
+#else
 	parent = device_create(&pwm_class, chip->dev, MKDEV(0, 0), chip,
 			       "pwmchip%d", chip->base);
+#endif
+
 	if (IS_ERR(parent)) {
 		dev_warn(chip->dev,
 			 "device_create failed for pwm_chip sysfs export\n");

@@ -38,8 +38,17 @@ qtd_fill(struct ehci_hcd *ehci, struct ehci_qtd *qtd, dma_addr_t buf,
 		  size_t len, int token, int maxpacket)
 {
 	int	i, count;
-	u64	addr = buf;
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	u64	addr;
 
+	if (CHIP_RC != ehci->ep_id) {
+		buf = (dma_addr_t)nvtpcie_get_upstream_pa(ehci->ep_id, buf);
+	}
+
+	addr = buf;
+#else
+	u64	addr = buf;
+#endif
 	/* one buffer entry per 4K ... first might be short or unaligned */
 	qtd->hw_buf[0] = cpu_to_hc32(ehci, (u32)addr);
 	qtd->hw_buf_hi[0] = cpu_to_hc32(ehci, (u32)(addr >> 32));
@@ -103,6 +112,11 @@ qh_update (struct ehci_hcd *ehci, struct ehci_qh *qh, struct ehci_qtd *qtd)
 	}
 
 	hw->hw_token &= cpu_to_hc32(ehci, QTD_TOGGLE | QTD_STS_PING);
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	READ_ONCE(hw->hw_token);
+	/* make sure qh is updated */
+	wmb();
+#endif
 }
 
 /* if it weren't for a common silicon quirk (writing the dummy into the qh
@@ -293,6 +307,9 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 	int			last_status;
 	int			stopped;
 	u8			state;
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	const __le32        halt = HALT_BIT(ehci);
+#endif
 	struct ehci_qh_hw	*hw = qh->hw;
 
 	/* completions (or tasks on other cpus) must never clobber HALT
@@ -309,6 +326,10 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 	qh->qh_state = QH_STATE_COMPLETING;
 	stopped = (state == QH_STATE_IDLE);
 
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	if (test_bit(1, &(ehci_to_hcd(ehci)->porcd2)))
+		stopped = 1;
+#endif
  rescan:
 	last = NULL;
 	last_status = -EINPROGRESS;
@@ -344,6 +365,21 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 		/* hardware copies qtd out of qh overlay */
 		rmb ();
 		token = hc32_to_cpu(ehci, qtd->hw_token);
+
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+		#define USB_VENDOR_ID_FUHLEN            0x1A81
+		#define USB_DEVICE_ID_FUHLEN_MK650      0x1004
+
+		// Fix USB 2.0 port + High Speed Hub (UNITEK Y-3098B) + Low Speed Mouse/Keyboard (Fuhlen MK650) issue
+		// QTD_STS_STS bit in Token must be cleared
+		if (((token & QTD_STS_ACTIVE) == 0) &&
+				(usb_pipetype(urb->pipe) == PIPE_INTERRUPT) &&
+				(le16_to_cpu(urb->dev->descriptor.idVendor)  == USB_VENDOR_ID_FUHLEN) &&
+				(le16_to_cpu(urb->dev->descriptor.idProduct) == USB_DEVICE_ID_FUHLEN_MK650)) {
+			// Clear the QTD_STS_STS bit in Token
+			hw->hw_token = cpu_to_hc32(ehci, token & ~QTD_STS_STS);
+		}
+#endif
 
 		/* always clean up qtds the hc de-activated */
  retry_xacterr:
@@ -389,6 +425,9 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 					wmb();
 					hw->hw_token = cpu_to_hc32(ehci,
 							token);
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+					READ_ONCE(hw->hw_token);
+#endif
 					goto retry_xacterr;
 				}
 				stopped = 1;
@@ -408,6 +447,9 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 						& EHCI_LIST_END(ehci))) {
 				stopped = 1;
 				qh->unlink_reason |= QH_UNLINK_SHORT_READ;
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+				goto halt;
+#endif
 			}
 
 		/* stop scanning when we reach qtds the hc is using */
@@ -419,6 +461,10 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 		} else {
 			stopped = 1;
 
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+			if (test_bit(1, &(ehci_to_hcd(ehci)->porcd2)))
+				last_status = -ENOTCONN;
+#endif
 			/* cancel everything if we halt, suspend, etc */
 			if (ehci->rh_state < EHCI_RH_RUNNING) {
 				last_status = -ESHUTDOWN;
@@ -452,6 +498,20 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 				 */
 				ehci_clear_tt_buffer(ehci, qh, urb, token);
 			}
+
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+			/* force halt for unlinked or blocked qh, so we'll
+			 * patch the qh later and so that completions can't
+			 * activate it while we "know" it's stopped.
+			 */
+			if ((halt & hw->hw_token) == 0) {
+halt:
+				hw->hw_token |= halt;
+				/* make sure qh is updated */
+				wmb();
+				READ_ONCE(hw->hw_token);
+			}
+#endif
 		}
 
 		/* unless we already know the urb's status, collect qtd status
@@ -496,6 +556,12 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 			last = list_entry (qtd->qtd_list.prev,
 					struct ehci_qtd, qtd_list);
 			last->hw_next = qtd->hw_next;
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+			/*
+			 * Using wmb() which though a barrier will do a write-buffer flush
+			 */
+			wmb();
+#endif
 		}
 
 		/* remove qtd; it's recycled after possible urb completion */
@@ -504,6 +570,17 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 
 		/* reinit the xacterr counter for the next qtd */
 		qh->xacterrs = 0;
+
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+		/*CX transfer: PING bit set shall be with OUT PID code*/
+		if ((usb_pipetype(urb->pipe) == PIPE_CONTROL) &&
+				(QTD_PID(token) != 0) && (token & QTD_STS_PING)) {
+			token &= ~QTD_STS_PING;
+			qtd->hw_token = cpu_to_hc32(ehci, token);
+			wmb();
+			hw->hw_token = cpu_to_hc32(ehci, token);
+		}
+#endif
 	}
 
 	/* last urb's completion might still need calling */
@@ -656,6 +733,10 @@ qh_urb_transaction (
 
 		this_qtd_len = qtd_fill(ehci, qtd, buf, this_sg_len, token,
 				maxpacket);
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT) && defined(CONFIG_NVT_MTK_WIFI_DONGLE_WK)
+		if (usb_pipein (urb->pipe))
+			qtd->hw_token |= cpu_to_hc32(ehci, QTD_IOC);
+#endif
 		this_sg_len -= this_qtd_len;
 		len -= this_qtd_len;
 		buf += this_qtd_len;
@@ -726,6 +807,10 @@ qh_urb_transaction (
 
 			/* never any data in such packets */
 			qtd_fill(ehci, qtd, 0, 0, token, 0);
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT) && defined(CONFIG_NVT_MTK_WIFI_DONGLE_WK)
+			if (usb_pipein (urb->pipe))
+				qtd->hw_token |= cpu_to_hc32(ehci, QTD_IOC);
+#endif
 		}
 	}
 
@@ -943,6 +1028,10 @@ done:
 	hw = qh->hw;
 	hw->hw_info1 = cpu_to_hc32(ehci, info1);
 	hw->hw_info2 = cpu_to_hc32(ehci, info2);
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	/* make sure qh is updated */
+	wmb();
+#endif
 	qh->is_out = !is_input;
 	usb_settoggle (urb->dev, usb_pipeendpoint (urb->pipe), !is_input, 1);
 	return qh;
@@ -989,6 +1078,13 @@ static void qh_link_async (struct ehci_hcd *ehci, struct ehci_qh *qh)
 
 	WARN_ON(qh->qh_state != QH_STATE_IDLE);
 
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	if ((qh->ps.udev->parent->devpath[0] == '0')
+			&& unlikely(le16_to_cpu(qh->ps.udev->descriptor.idVendor) == 0x04e8)
+			&& unlikely(le16_to_cpu(qh->ps.udev->descriptor.idProduct) == 0x5014)) {
+		udelay(1);
+	}
+#endif
 	/* clear halt and/or toggle; and maybe recover from silicon quirk */
 	qh_refresh(ehci, qh);
 
@@ -998,6 +1094,12 @@ static void qh_link_async (struct ehci_hcd *ehci, struct ehci_qh *qh)
 	qh->hw->hw_next = head->hw->hw_next;
 	wmb ();
 
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	READ_ONCE(qh->hw->hw_next);
+	/* make sure qh is updated */
+	wmb();
+#endif
+
 	head->qh_next.qh = qh;
 	head->hw->hw_next = dma;
 
@@ -1005,7 +1107,18 @@ static void qh_link_async (struct ehci_hcd *ehci, struct ehci_qh *qh)
 	qh->xacterrs = 0;
 	qh->unlink_reason = 0;
 	/* qtd completions reported later by interrupt */
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	if (test_bit(1, &(ehci_to_hcd(ehci)->adjust_async_ladr)) && (qh->ps.udev->parent->devpath[0] == '0')) {
+		//printk("reg is 0x%x, 0x%x, 0x%x", ehci_readl(ehci, &ehci->regs->async_next), ehci_readl(ehci, &ehci->regs->command), ehci_readl(ehci, &ehci->regs->port_status[0]));
+		if ((ehci_readl(ehci, &ehci->regs->async_next) & 0xFFF) != 0) {
+			printk("re-assign QH after connect\n");
 
+			ehci_writel(ehci, (ehci_readl(ehci, &ehci->regs->async_next) & ~(0xFFF)), &ehci->regs->async_next);
+			//printk("reg is 0x%x, 0x%x, 0x%x", ehci_readl(ehci, &ehci->regs->async_next), ehci_readl(ehci, &ehci->regs->command), ehci_readl(ehci, &ehci->regs->port_status[0]));
+		}
+		clear_bit(1, &(ehci_to_hcd(ehci)->adjust_async_ladr));
+	}
+#endif
 	enable_async(ehci);
 }
 
@@ -1066,6 +1179,11 @@ static struct ehci_qh *qh_append_tds (
 			 */
 			token = qtd->hw_token;
 			qtd->hw_token = HALT_BIT(ehci);
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+			READ_ONCE(qtd->hw_token);
+			/* make sure qh is updated */
+			wmb();
+#endif
 
 			dummy = qh->dummy;
 
@@ -1088,6 +1206,9 @@ static struct ehci_qh *qh_append_tds (
 
 			/* let the hc process these next qtds */
 			wmb ();
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+			READ_ONCE(qtd->hw_next);
+#endif
 			dummy->hw_token = token;
 
 			urb->hcpriv = qh;
@@ -1130,6 +1251,13 @@ submit_async (
 		rc = -ESHUTDOWN;
 		goto done;
 	}
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+	if (unlikely(test_bit(HCD_FLAG_NRY,
+					&ehci_to_hcd(ehci)->flags))) {
+		rc = -ENODEV;
+		goto done;
+	}
+#endif
 	rc = usb_hcd_link_urb_to_ep(ehci_to_hcd(ehci), urb);
 	if (unlikely(rc))
 		goto done;

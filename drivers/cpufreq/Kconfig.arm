@@ -123,6 +123,13 @@ config ARM_MEDIATEK_CPUFREQ
 	help
 	  This adds the CPUFreq driver support for MediaTek SoCs.
 
+config ARM_NOVATEK_CPUFREQ
+	tristate "CPU Frequency scaling support for NovaTek SoCs"
+	depends on PLAT_NOVATEK
+	select PM_OPP
+	help
+	  This adds the CPUFreq driver support for NovaTek SoCs.
+
 config ARM_OMAP2PLUS_CPUFREQ
 	bool "TI OMAP2+"
 	depends on ARCH_OMAP2PLUS

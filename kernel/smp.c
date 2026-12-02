@@ -808,11 +808,11 @@ void __init smp_init(void)
 
 	idle_threads_init();
 	cpuhp_threads_init();
-
+#ifndef CONFIG_NVT_FAST_SMP_FLOW
 	pr_info("Bringing up secondary CPUs ...\n");
 
 	bringup_nonboot_cpus(setup_max_cpus);
-
+#endif
 	num_nodes = num_online_nodes();
 	num_cpus  = num_online_cpus();
 	pr_info("Brought up %d node%s, %d CPU%s\n",

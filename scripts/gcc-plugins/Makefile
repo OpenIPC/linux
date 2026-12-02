@@ -24,7 +24,7 @@ GCC_PLUGINS_DIR = $(shell $(CC) -print-file-name=plugin)
 plugin_cxxflags	= -Wp,-MMD,$(depfile) $(KBUILD_HOSTCXXFLAGS) -fPIC \
 		   -I $(GCC_PLUGINS_DIR)/include -I $(obj) -std=gnu++11 \
 		   -fno-rtti -fno-exceptions -fasynchronous-unwind-tables \
-		   -ggdb -Wno-narrowing -Wno-unused-variable \
+		   -ggdb -Wno-narrowing -Wno-unused-variable -I $(CROSS_TOOLCHAIN_PATH)/include \
 		   -Wno-format-diag
 
 plugin_ldflags	= -shared

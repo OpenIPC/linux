@@ -2206,6 +2206,19 @@ config FB_SIMPLE
 	  Configuration re: surface address, size, and format must be provided
 	  through device tree, or plain old platform data.
 
+config NVT_SIM_FB
+	tristate "Frame-buffer driver for Novatek simulation"
+	depends on (FB = y)
+	select FB_CFB_FILLRECT
+	select FB_CFB_COPYAREA
+	select FB_CFB_IMAGEBLIT
+	help
+	  Say Y if you want support for a frame-buffer driver for Novatek simulation.
+	  This driver is used to simulats frame-buffer without hardware.
+
+	  Configuration re: surface address, size, and format must be provided
+	  through device tree, or plain old platform data.
+
 config FB_SSD1307
 	tristate "Solomon SSD1307 framebuffer support"
 	depends on FB && I2C
@@ -2234,6 +2247,16 @@ config FB_SM712
 	  This driver is also available as a module. The module will be
 	  called sm712fb. If you want to compile it as a module, say M
 	  here and read <file:Documentation/kbuild/modules.rst>.
+
+config NVT_FB_FR
+	tristate "Novatek Frontend series framebuffer support"
+	depends on FB && (ARCH_NVT_IVOT_V7 || ARCH_NVT_IVOT_V8)
+	select FB_CFB_FILLRECT
+	select FB_CFB_COPYAREA
+	select FB_CFB_IMAGEBLIT
+	help
+	Choose this option if you want to use Novatek frondend integrate engine as
+	a framebuffer device
 
 source "drivers/video/fbdev/omap/Kconfig"
 source "drivers/video/fbdev/omap2/Kconfig"

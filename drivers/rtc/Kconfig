@@ -1955,4 +1955,83 @@ config RTC_DRV_WILCO_EC
 	  This can also be built as a module. If so, the module will
 	  be named "rtc_wilco_ec".
 
+config RTC_DRV_NA51102
+    tristate "Novatek NA51102 RTC driver"
+    depends on NVT_IVOT_PLAT_NA51102
+    help
+    	If you say yes here you get support for the RTC on the Novatek NA51102.
+
+config RTC_DRV_NS02201
+    tristate "Novatek NS02201 RTC driver"
+    depends on NVT_IVOT_PLAT_NS02201 && NVT_RTC_MENU
+    help
+    	If you say yes here you get support for the RTC on the Novatek NS02201.
+
+config RTC_DRV_NA51055
+        tristate "Novatek NA51055 RTC driver"
+        depends on (NVT_IVOT_PLAT_NA51055 || NVT_IVOT_PLAT_NA51089)
+        help
+         If you say yes here you get support for the RTC on the Novatek NA51055.
+
+config RTC_DRV_NS02301
+    tristate "Novatek NS02301 RTC driver"
+    depends on NVT_IVOT_PLAT_NS02301
+    help
+    	If you say yes here you get support for the RTC on the Novatek NS02301.
+
+config RTC_DRV_NS02501
+    tristate "Novatek NS02501 RTC driver"
+    depends on NVT_IVOT_PLAT_NS02501
+    help
+    	If you say yes here you get support for the RTC on the Novatek NS02501.
+		
+config RTC_DRV_NS02302
+    tristate "Novatek NS02302 RTC driver"
+    depends on NVT_IVOT_PLAT_NS02302
+    help
+    	If you say yes here you get support for the RTC on the Novatek NS02302.
+		
+config RTC_DRV_NA51090
+	tristate "Novatek NA51090 RTC driver"
+	depends on NVT_IVOT_PLAT_NA51090
+	help
+    	  If you say yes here you get support for the RTC on the Novatek NA51090.
+
+config RTC_DRV_NA51103
+	tristate "Novatek NA51103 RTC driver"
+	depends on NVT_IVOT_PLAT_NA51103
+	help
+    	  If you say yes here you get support for the RTC on the Novatek NA51103.
+
+config RTC_NVT_PWBC_SDT_USER
+        bool
+        prompt "PWBC shutdown timer controlled by user"
+        default n
+        depends on (NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NA51055)
+        help
+          If you want clear shutdown timer by yourself, select y.
+          Else RTC driver will clear it in ISR.
+
+
+config DRTC_DRV_IVOT
+	tristate "Novatek ivot DRTC driver"
+	default y
+	depends on (NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NS02301 || NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NA51055) && NVT_DRTC_MENU
+	help
+	  If you say yes here you get support for the DRTC on the Novatek SOC.
+
+choice
+	prompt "Novatek RTC/DRTC driver selection"
+	depends on NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NS02301 || NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NA51055
+	help
+	  Select RTC/DRTC usage
+
+config NVT_NORTC_MENU
+	bool "Disable Novatek RTC/DRTC driver"
+config NVT_RTC_MENU
+	bool "Enable Novatek RTC driver"
+config NVT_DRTC_MENU
+	bool "Enable Novatek DRTC driver"
+endchoice
+
 endif # RTC_CLASS

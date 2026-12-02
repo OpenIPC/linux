@@ -1583,6 +1583,49 @@ config SERIAL_MILBEAUT_USIO_CONSOLE
 	  receives all kernel messages and warnings and which allows logins in
 	  single user mode).
 
+config SERIAL_NVT
+	tristate "NVT serial port support"
+	select SERIAL_CORE
+	help
+	  Generic UART driver for Novatek.
+
+config SERIAL_NVT_CONSOLE
+	bool "Console on NVT serial port"
+	depends on SERIAL_NVT
+	select SERIAL_CORE_CONSOLE
+	select SERIAL_EARLYCON
+	help
+	  Use NVT serial port as console.
+
+config SERIAL_NVT_DMA
+	bool "DMA support for NVT serial port"
+	depends on SERIAL_NVT
+	help
+	  DMA support for NVT serial port (excluding console).
+	  It can be used with NVT_FR platforms such as NA51055/NA51084.
+
+config SERIAL_NVT_DMA_RX_SIZE
+	int "Set RX DMA size"
+	depends on SERIAL_NVT_DMA
+	default "4096"
+	help
+	  Set NVT RX DMA size.
+
+config SERIAL_NVT_RX_DMA_TIMER_INTERVAL
+	int "Set RX DMA timer interval(ms)"
+	depends on SERIAL_NVT_DMA
+	default "10"
+	help
+	  Config RX DMA timer interval for receiving data in RX DMA buffer.
+
+config SERIAL_NVT_NR_UARTS
+	int "Maximum number of nvt serial ports"
+	depends on SERIAL_NVT
+	default "5"
+	help
+	  The maximum number of serial ports depends on Novatek specifications.
+	  Please refer to Novatek datasheet.
+
 endmenu
 
 config SERIAL_MCTRL_GPIO

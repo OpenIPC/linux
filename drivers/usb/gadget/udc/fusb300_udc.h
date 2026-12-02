@@ -182,6 +182,11 @@
 #define FUSB300_HSCR_IDLECNT_5MS	5
 #define FUSB300_HSCR_IDLECNT_6MS	6
 #define FUSB300_HSCR_IDLECNT_7MS	7
+#define FUSB300_HSCR_HS_LPM_BESL_PERMIT_MAX 17
+#define FUSB300_HSCR_HS_LPM_BESL_PERMIT_MIN 13
+#define FUSB300_HSCR_HS_LPM_BESL        9
+#define BESL_MASK                       0xF
+#define BESL_MIN_DEFAULT		9
 
 /*
  * * SS Controller Register 0 (offset = 308H)

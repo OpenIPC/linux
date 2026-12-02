@@ -38,6 +38,7 @@
 #include <linux/irqchip.h>
 #include <linux/irqchip/chained_irq.h>
 #include <linux/irqchip/arm-gic.h>
+#include <linux/seq_file.h>
 
 #include <asm/cputype.h>
 #include <asm/irq.h>
@@ -468,11 +469,56 @@ static void gic_cpu_if_up(struct gic_chip_data *gic)
 	writel_relaxed(bypass | mode | GICC_ENABLE, cpu_base + GIC_CPU_CTRL);
 }
 
+#ifdef CONFIG_NVT_AMP
+int calc_pow(u32 value)
+{
+	int count = 0;
+
+	while(value > 0) {
+		if (value & 1)
+			break;
+		count ++;
+		value >>= 1;
+	}
+	return count;
+}
+
+void nvt_gic_target_parsing(struct seq_file *m)
+{
+	unsigned int gic_irqs;
+	void __iomem *dist_base;
+	int i, j = 0;
+	struct gic_chip_data *gic = &gic_data[0];
+	u32 target_value;
+
+	if (WARN_ON(!gic))
+		return;
+
+	gic_irqs = gic->gic_irqs;
+	dist_base = gic_data_dist_base(gic);
+
+	if (!dist_base)
+		return;
+
+	for (i = 8; i < DIV_ROUND_UP(gic_irqs, 4); i++, j+=4) {
+		target_value = readl_relaxed(dist_base + GIC_DIST_TARGET + i * 4);
+		seq_printf(m, "GIC_SPI %03d to core%d\t", j, calc_pow(target_value & 0xFF));
+		seq_printf(m, "GIC_SPI %03d to core%d\t", j + 1, calc_pow((target_value >> 8) & 0xFF));
+		seq_printf(m, "GIC_SPI %03d to core%d\t", j + 2, calc_pow((target_value >> 16) & 0xFF));
+		seq_printf(m, "GIC_SPI %03d to core%d\t", j + 3, calc_pow((target_value >> 24) & 0xFF));
+		seq_printf(m, "\n");
+	}
+}
+EXPORT_SYMBOL(nvt_gic_target_parsing);
+
+#endif /* CONFIG_NVT_AMP */
 
 static void gic_dist_init(struct gic_chip_data *gic)
 {
+#ifndef CONFIG_NVT_AMP
 	unsigned int i;
 	u32 cpumask;
+#endif
 	unsigned int gic_irqs = gic->gic_irqs;
 	void __iomem *base = gic_data_dist_base(gic);
 
@@ -481,12 +527,13 @@ static void gic_dist_init(struct gic_chip_data *gic)
 	/*
 	 * Set all global interrupts to this CPU only.
 	 */
+#ifndef CONFIG_NVT_AMP
 	cpumask = gic_get_cpumask(gic);
 	cpumask |= cpumask << 8;
 	cpumask |= cpumask << 16;
 	for (i = 32; i < gic_irqs; i += 4)
 		writel_relaxed(cpumask, base + GIC_DIST_TARGET + i * 4 / 4);
-
+#endif
 	gic_dist_config(base, gic_irqs, NULL);
 
 	writel_relaxed(GICD_ENABLE, base + GIC_DIST_CTRL);

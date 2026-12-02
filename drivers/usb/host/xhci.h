@@ -21,6 +21,13 @@
 /* Code sharing between pci-quirks and xhci hcd */
 #include	"xhci-ext-caps.h"
 #include "pci-quirks.h"
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+#include <linux/soc/nvt/nvt-pcie-lib.h>
+#endif
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NS02302)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+#define DRV_VERSION "1.00.42"
+#endif
 
 /* max buffer size for trace and debug messages */
 #define XHCI_MSG_MAX		500
@@ -1427,7 +1434,15 @@ union xhci_trb {
 #define	TRB_NEC_CMD_COMP	48
 /* Get NEC firmware revision. */
 #define	TRB_NEC_GET_FW		49
+/* NVT vendor-specific STOP EP. */
+#define TRB_NVT_STOP 	50
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+/* SE1 handle */
+#define NVT_SE1_EN (0x1 << 4)
+#define NVT_SE1_OFS (0xC)
+#define NVT_SE1_STS (0x1 << 5)
+#endif
 static inline const char *xhci_trb_type_string(u8 type)
 {
 	switch (type) {
@@ -1497,6 +1512,8 @@ static inline const char *xhci_trb_type_string(u8 type)
 		return "NEC Command Completion Event";
 	case TRB_NEC_GET_FW:
 		return "NET Get Firmware Revision Command";
+	case TRB_NVT_STOP:
+		return "NVT Stop ep Command";
 	default:
 		return "UNKNOWN";
 	}
@@ -1753,7 +1770,28 @@ struct xhci_hcd {
 	struct xhci_doorbell_array __iomem *dba;
 	/* Our HCD's current interrupter register set */
 	struct	xhci_intr_reg __iomem *ir_set;
-
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	int                 ep_id;
+	unsigned long       phy_reg;
+	int                 power_gpio[2];
+	int                 ssc_ofs[3];
+	int                 ssc_value[3];
+	struct clk          *phyclk;
+	struct clk          *phyclk_ss;
+	void __iomem        *ctrl_reg;
+	struct task_struct  *polling_thread_task;
+	int                 cts_mode;
+	int                 standalone_pci;
+	int 				nvt_stop_ep;
+	int 				tx_swing;
+	int 				u2_tx_swing;
+	u8 				u3_trim_rint_sel;
+	u8 				tx_term_trim_val;
+	u8 				rx_term_trim_val;
+	u8 				force_hs;
+	u8				USB_SATA_Internal_12K_resistor;
+	u8				u3_channel;
+#endif
 	/* Cached register copies of read-only HC data */
 	__u32		hcs_params1;
 	__u32		hcs_params2;
@@ -2123,6 +2161,8 @@ int xhci_queue_vendor_command(struct xhci_hcd *xhci, struct xhci_command *cmd,
 		u32 field1, u32 field2, u32 field3, u32 field4);
 int xhci_queue_stop_endpoint(struct xhci_hcd *xhci, struct xhci_command *cmd,
 		int slot_id, unsigned int ep_index, int suspend);
+int xhci_queue_stop_endpoint_nvt(struct xhci_hcd *xhci, struct xhci_command *cmd,
+		int slot_id, unsigned int ep_index, int suspend);
 int xhci_queue_ctrl_tx(struct xhci_hcd *xhci, gfp_t mem_flags, struct urb *urb,
 		int slot_id, unsigned int ep_index);
 int xhci_queue_bulk_tx(struct xhci_hcd *xhci, gfp_t mem_flags, struct urb *urb,
@@ -2392,6 +2432,7 @@ static inline const char *xhci_decode_trb(char *str, size_t size,
 			field3 & TRB_CYCLE ? 'C' : 'c');
 		break;
 	case TRB_STOP_RING:
+	case TRB_NVT_STOP:
 		snprintf(str, size,
 			"%s: slot %d sp %d ep %d flags %c",
 			xhci_trb_type_string(type),

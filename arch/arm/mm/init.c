@@ -428,6 +428,38 @@ void __init mem_init(void)
 #endif
 }
 
+#ifdef CONFIG_MEMORY_HOTPLUG
+
+int arch_add_memory(int nid, u64 start, u64 size,
+		    struct mhp_params *params)
+{
+	int ret;
+
+	memblock_mark_nomap(start, size);
+
+	if (size) {
+		ret = __add_pages(nid, start >> PAGE_SHIFT, size >> PAGE_SHIFT, params);
+	}
+
+	memblock_clear_nomap(start, size);
+
+	if (ret)
+		printk("%s: Problem encountered in __add_pages() as ret=%d\n",
+		__func__,  ret);
+
+	return ret;
+}
+
+void arch_remove_memory(int nid, u64 start, u64 size,
+			       struct vmem_altmap *altmap)
+{
+	unsigned long start_pfn = start >> PAGE_SHIFT;
+	unsigned long nr_pages = size >> PAGE_SHIFT;
+
+	__remove_pages(start_pfn, nr_pages, altmap);
+}
+#endif
+
 #ifdef CONFIG_STRICT_KERNEL_RWX
 struct section_perm {
 	const char *name;

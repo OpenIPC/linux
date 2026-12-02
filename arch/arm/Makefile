@@ -227,6 +227,7 @@ machine-$(CONFIG_ARCH_VT8500)		+= vt8500
 machine-$(CONFIG_ARCH_ZX)		+= zx
 machine-$(CONFIG_ARCH_ZYNQ)		+= zynq
 machine-$(CONFIG_PLAT_SPEAR)		+= spear
+machine-$(CONFIG_ARCH_NVT_IVOT_V7)	+= nvt-ivot
 
 # Platform directory name.  This list is sorted alphanumerically
 # by CONFIG_* macro name.
@@ -284,6 +285,13 @@ ifeq ($(CONFIG_XIP_KERNEL),y)
 KBUILD_IMAGE := $(boot)/xipImage
 else
 KBUILD_IMAGE := $(boot)/zImage
+endif
+
+ifeq ($(CONFIG_ARCH_NVT_IVOT_V7),y)
+# To prepare NVT plat folder in drivers/soc/nvt/
+-include drivers/soc/nvt/Makefile.prepare
+KBUILD_CFLAGS += -I$(srctree)/drivers/soc/nvt/plat-novatek/include
+KBUILD_AFLAGS += -I$(srctree)/drivers/soc/nvt/plat-novatek/include
 endif
 
 ifeq ($(CONFIG_STACKPROTECTOR_PER_TASK),y)

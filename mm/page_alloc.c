@@ -7551,14 +7551,21 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 			continue;
 		pr_info("  %-8s ", zone_names[i]);
 		if (arch_zone_lowest_possible_pfn[i] ==
-				arch_zone_highest_possible_pfn[i])
+				arch_zone_highest_possible_pfn[i]) {
 			pr_cont("empty\n");
-		else
+		} else {
 			pr_cont("[mem %#018Lx-%#018Lx]\n",
 				(u64)arch_zone_lowest_possible_pfn[i]
 					<< PAGE_SHIFT,
 				((u64)arch_zone_highest_possible_pfn[i]
 					<< PAGE_SHIFT) - 1);
+#ifdef CONFIG_PLAT_NOVATEK
+#ifndef CONFIG_ZONE_DMA32
+			if (((u64)arch_zone_highest_possible_pfn[i] << PAGE_SHIFT) > ((u64)1 << 32))
+				pr_warn("\033[0;31m" "Linux mapping > 4GB, system may be at risk, please contact Novatek to check the status\n" "\033[0m");
+#endif
+#endif
+		}
 	}
 
 	/* Print out the PFNs ZONE_MOVABLE begins at in each node */

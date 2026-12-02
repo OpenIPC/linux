@@ -377,6 +377,24 @@ config MVEBU_PIC
 config MVEBU_SEI
         bool
 
+config NOVATEK_MSIX_INTC
+	tristate "Novatek PCIe MSIX driver"
+	depends on OF && (NVT_IVOT_PLAT_NA51090 || NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NS02401) && PCI
+        depends on ARCH_NVT_IVOT_V8 || COMPILE_TEST
+	depends on PCIE_NVT
+	default m
+	help
+	  Support Novatek RC/EP MSIX irq.
+
+config NOVATEK_MSIX_INTC_EP
+	tristate "Novatek PCIe MSIX driver for EP only"
+	depends on OF && NVT_IVOT_PLAT_NA51090
+	depends on ARCH_NVT_IVOT_V8 || COMPILE_TEST
+	depends on NVT_NT98336_PCI_EP_EVB
+	default n
+	help
+	  Support Novatek RC/EP MSIX irq.
+
 config LS_EXTIRQ
 	def_bool y if SOC_LS1021A || ARCH_LAYERSCAPE
 	select MFD_SYSCON
@@ -598,5 +616,13 @@ config MST_IRQ
 	select IRQ_DOMAIN_HIERARCHY
 	help
 	  Support MStar Interrupt Controller.
+
+config NOVATEK_DOORBELL_INTC
+	tristate "Novatek Doorbell Interrupt Controller"
+	depends on OF && (NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NS02401)
+	depends on ARCH_NVT_IVOT_V8 || COMPILE_TEST
+	default n
+	help
+	  Support Novatek Doorbell Interrupt.
 
 endmenu

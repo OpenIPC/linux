@@ -920,7 +920,7 @@ static int sata_pmp_handle_link_fail(struct ata_link *link, int *link_tries)
  *	RETURNS:
  *	0 on success, -errno on failure.
  */
-static int sata_pmp_eh_recover(struct ata_port *ap)
+int sata_pmp_eh_recover(struct ata_port *ap)
 {
 	struct ata_port_operations *ops = ap->ops;
 	int pmp_tries, link_tries[SATA_PMP_MAX_PORTS];
@@ -1089,6 +1089,7 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
 
 	return rc;
 }
+EXPORT_SYMBOL(sata_pmp_eh_recover);
 
 /**
  *	sata_pmp_error_handler - do standard error handling for PMP-enabled host

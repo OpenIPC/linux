@@ -284,5 +284,26 @@ config NVMEM_REBOOT_MODE
 	  then the bootloader can read it and take different
 	  action according to the mode.
 
+config RTC_NVT_PWBC_SDT_USER
+        bool
+        prompt "PWBC shutdown timer controlled by user"
+        default n
+        depends on (NVT_IVOT_PLAT_NA51102 || NVT_IVOT_PLAT_NS02201)
+        help
+          If you want clear shutdown timer by yourself, select y.
+          Else RTC driver will clear it in ISR.
+		  
+config POWER_RESET_NA51102
+	tristate "Novatek NA51102 PWBC driver"
+	depends on NVT_IVOT_PLAT_NA51102
+	help
+	 If you say yes here you get support for the PWBC on the Novatek NA51102.
+	 
+config POWER_RESET_NS02201
+	tristate "Novatek NS02201 PWBC driver"
+	depends on NVT_IVOT_PLAT_NS02201
+	help
+	 If you say yes here you get support for the PWBC on the Novatek NS02201.
+	 
 endif
 

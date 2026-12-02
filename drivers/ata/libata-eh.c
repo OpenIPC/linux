@@ -1918,7 +1918,7 @@ static inline bool ata_eh_quiet(struct ata_queued_cmd *qc)
  *	LOCKING:
  *	Kernel thread context (may sleep).
  */
-static void ata_eh_link_autopsy(struct ata_link *link)
+void ata_eh_link_autopsy(struct ata_link *link)
 {
 	struct ata_port *ap = link->ap;
 	struct ata_eh_context *ehc = &link->eh_context;
@@ -2000,9 +2000,9 @@ static void ata_eh_link_autopsy(struct ata_link *link)
 		nr_failed++;
 	}
 
-	/* If all failed commands requested silence, then be quiet */
-	if (nr_quiet == nr_failed)
-		ehc->i.flags |= ATA_EHI_QUIET;
+	// /* If all failed commands requested silence, then be quiet */
+	// if (nr_quiet == nr_failed)
+	// 	ehc->i.flags |= ATA_EHI_QUIET;
 
 	/* enforce default EH actions */
 	if (ap->pflags & ATA_PFLAG_FROZEN ||
@@ -2039,6 +2039,7 @@ static void ata_eh_link_autopsy(struct ata_link *link)
 	}
 	DPRINTK("EXIT\n");
 }
+EXPORT_SYMBOL(ata_eh_link_autopsy);
 
 /**
  *	ata_eh_autopsy - analyze error and determine recovery action

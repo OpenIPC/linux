@@ -1744,6 +1744,9 @@ void timekeeping_inject_sleeptime64(const struct timespec64 *delta)
 	/* signal hrtimers about time change */
 	clock_was_set();
 }
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK)
+EXPORT_SYMBOL_GPL(timekeeping_inject_sleeptime64);
+#endif
 #endif
 
 /**

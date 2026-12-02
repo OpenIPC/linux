@@ -223,7 +223,11 @@ drm_connector_mode_valid(struct drm_connector *connector,
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_DRM_NOVATEK)
+#define DRM_OUTPUT_POLL_PERIOD (2*HZ)
+#else
 #define DRM_OUTPUT_POLL_PERIOD (10*HZ)
+#endif
 /**
  * drm_kms_helper_poll_enable - re-enable output polling.
  * @dev: drm_device

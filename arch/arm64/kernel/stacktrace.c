@@ -15,7 +15,6 @@
 
 #include <asm/irq.h>
 #include <asm/pointer_auth.h>
-#include <asm/stack_pointer.h>
 #include <asm/stacktrace.h>
 
 /*

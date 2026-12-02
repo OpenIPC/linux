@@ -1337,6 +1337,13 @@ config I2C_MLXCPLD
 	  This driver can also be built as a module. If so, the module will be
 	  called as i2c-mlxcpld.
 
+config I2C_NVT
+	tristate "Novatek I2C Driver"
+	depends on NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NA51102 || NVT_IVOT_PLAT_NA51055 || NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NS02301 || NVT_IVOT_PLAT_NA51089 || NVT_IVOT_PLAT_NA51090 || NVT_IVOT_PLAT_NA51103 || NVT_IVOT_PLAT_NS02501
+	help
+	  Say Y here to include support for I2C controller in the
+	  Novatek based System-on-Chip devices.
+
 config I2C_PCA_ISA
 	tristate "PCA9564/PCA9665 on an ISA bus"
 	depends on ISA

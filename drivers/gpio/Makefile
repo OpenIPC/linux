@@ -106,6 +106,18 @@ obj-$(CONFIG_GPIO_MT7621)		+= gpio-mt7621.o
 obj-$(CONFIG_GPIO_MVEBU)		+= gpio-mvebu.o
 obj-$(CONFIG_GPIO_MXC)			+= gpio-mxc.o
 obj-$(CONFIG_GPIO_MXS)			+= gpio-mxs.o
+ifeq ($(CONFIG_NVT_IVOT_PLAT_NA51055),y)
+	obj-$(CONFIG_GPIO_NVT)		+= gpio-nvt-na51055.o gpioioctl.o
+else ifeq ($(CONFIG_NVT_IVOT_PLAT_NA51089),y)
+	obj-$(CONFIG_GPIO_NVT)		+= gpio-nvt-na51089.o gpioioctl.o
+else ifeq ($(CONFIG_NVT_IVOT_PLAT_NA51090),y)
+	obj-$(CONFIG_GPIO_NVT)		+= gpio-nvt-na51090.o gpioioctl.o
+	obj-$(CONFIG_GPIO_NVT_NA51090_EP)       += gpio-nvt-na51090-ep.o gpioioctl.o
+else ifeq ($(CONFIG_NVT_IVOT_PLAT_NS02301),y)
+	obj-$(CONFIG_GPIO_NVT)		+= gpio-nvt.o gpio-nvt-pre.o 
+else
+	obj-$(CONFIG_GPIO_NVT)		+= gpio-nvt.o
+endif
 obj-$(CONFIG_GPIO_OCTEON)		+= gpio-octeon.o
 obj-$(CONFIG_GPIO_OMAP)			+= gpio-omap.o
 obj-$(CONFIG_GPIO_PALMAS)		+= gpio-palmas.o

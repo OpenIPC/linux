@@ -740,4 +740,15 @@ config MICROCHIP_PIT64B
 	  modes and high resolution. It is used as a clocksource
 	  and a clockevent.
 
+config NOVATEK_TIMER
+	bool "Novatek clocksource support"
+	depends on HAS_IOMEM
+	depends on PLAT_NOVATEK
+	select TIMER_OF
+	select CLKSRC_MMIO
+	default n
+	help
+	  This enables the NVT hardware timer as a clocksource
+          and a clockevent.
+
 endmenu

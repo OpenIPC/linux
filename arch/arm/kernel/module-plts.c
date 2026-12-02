@@ -13,12 +13,16 @@
 #include <asm/cache.h>
 #include <asm/opcodes.h>
 
-#ifdef CONFIG_THUMB2_KERNEL
-#define PLT_ENT_LDR		__opcode_to_mem_thumb32(0xf8dff000 | \
-							(PLT_ENT_STRIDE - 4))
-#else
-#define PLT_ENT_LDR		__opcode_to_mem_arm(0xe59ff000 | \
+
+#define PLT_ENT_LDR_ARM		__opcode_to_mem_arm(0xe59ff000 | \
 						    (PLT_ENT_STRIDE - 8))
+
+#define PLT_ENT_LDR_THUMB	__opcode_to_mem_thumb32(0xf8dff000 | \
+						(PLT_ENT_STRIDE - 4))
+#ifdef CONFIG_THUMB2_KERNEL
+#define PLT_ENT_LDR		PLT_ENT_LDR_THUMB
+#else
+#define PLT_ENT_LDR		PLT_ENT_LDR_ARM
 #endif
 
 static const u32 fixed_plts[] = {
@@ -48,7 +52,7 @@ static void prealloc_fixed(struct mod_plt_sec *pltsec, struct plt_entries *plt)
 	memcpy(plt->lit, fixed_plts, sizeof(fixed_plts));
 }
 
-u32 get_module_plt(struct module *mod, unsigned long loc, Elf32_Addr val)
+u32 get_module_plt(struct module *mod, unsigned long loc, Elf32_Addr val, bool from_thumb)
 {
 	struct mod_plt_sec *pltsec = !in_init(mod, loc) ? &mod->arch.core :
 							  &mod->arch.init;
@@ -76,7 +80,10 @@ u32 get_module_plt(struct module *mod, unsigned long loc, Elf32_Addr val)
 		plt += (pltsec->plt_count - 1) / PLT_ENT_COUNT;
 		idx = (pltsec->plt_count - 1) % PLT_ENT_COUNT;
 
-		if (plt->lit[idx] == val)
+		if (plt->lit[idx] == val &&
+		    (!IS_ENABLED(CONFIG_THUMB2_KERNEL) ||
+		     plt->ldr[idx] == (from_thumb ? PLT_ENT_LDR_THUMB :
+						   PLT_ENT_LDR_ARM)))
 			return (u32)&plt->ldr[idx];
 
 		idx = (idx + 1) % PLT_ENT_COUNT;
@@ -96,6 +103,8 @@ u32 get_module_plt(struct module *mod, unsigned long loc, Elf32_Addr val)
 	else
 		plt->lit[idx] = val;
 
+	if (IS_ENABLED(CONFIG_THUMB2_KERNEL) && !from_thumb)
+		plt->ldr[idx] = PLT_ENT_LDR_ARM;
 	return (u32)&plt->ldr[idx];
 }
 
@@ -284,3 +293,4 @@ int module_frob_arch_sections(Elf_Ehdr *ehdr, Elf_Shdr *sechdrs,
 		 mod->arch.core.plt->sh_size, mod->arch.init.plt->sh_size);
 	return 0;
 }
+

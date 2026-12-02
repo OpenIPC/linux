@@ -18,6 +18,10 @@ OBJCOPYFLAGS_Image :=-O binary -R .note -R .note.gnu.build-id -R .comment -S
 
 targets := Image Image.bz2 Image.gz Image.lz4 Image.lzma Image.lzo
 
+# Latest kernel version does not have load and entry address offset.
+UIMAGE_LOADADDR=0
+UIMAGE_ENTRYADDR=0
+
 $(obj)/Image: vmlinux FORCE
 	$(call if_changed,objcopy)
 
@@ -43,3 +47,28 @@ install:
 zinstall:
 	$(CONFIG_SHELL) $(srctree)/$(src)/install.sh $(KERNELRELEASE) \
 	$(obj)/Image.gz System.map "$(INSTALL_PATH)"
+
+$(obj)/uImage.bz2:  $(obj)/Image.bz2 FORCE
+	@$(check_for_multiple_loadaddr)
+	$(call if_changed,uimage)
+	@echo $@ is ready
+
+$(obj)/uImage.gz:  $(obj)/Image.gz FORCE
+	@$(check_for_multiple_loadaddr)
+	$(call if_changed,uimage)
+	@echo $@ is ready
+
+$(obj)/uImage.lz4:  $(obj)/Image.lz4 FORCE
+	@$(check_for_multiple_loadaddr)
+	$(call if_changed,uimage)
+	@echo $@ is ready
+
+$(obj)/uImage.lzma:  $(obj)/Image.lzma FORCE
+	@$(check_for_multiple_loadaddr)
+	$(call if_changed,uimage)
+	@echo $@ is ready
+
+$(obj)/uImage.lzo:  $(obj)/Image.lzo FORCE
+	@$(check_for_multiple_loadaddr)
+	$(call if_changed,uimage)
+	@echo $@ is ready

@@ -143,6 +143,35 @@ config SATA_AHCI_PLATFORM
 
 	  If unsure, say N.
 
+config AHCI_NVT_IVOT
+	tristate "Novatek IVOT AHCI SATA support"
+	depends on PLAT_NOVATEK
+	select SATA_HOST
+	select PHY_NS02201_SATA if NVT_IVOT_PLAT_NS02201
+	help
+	  This option enables support for the AHCI SATA3 controller found on
+	  Novatek IVOT SoC's.
+
+	  If unsure, say N.
+
+config AHCI_NVT_IVOT_CMB
+	bool "Novateck ivot AHCI SATA command base feature support"
+	depends on AHCI_NVT_IVOT && NVT_IVOT_PLAT_NS02201
+	help
+	  This option enables support for the AHCI SATA3 controller found on
+	  Novatek IVOT SoC's.
+
+	  If unsure, say N.
+
+config AHCI_NVT_IVOT_FBS
+	bool "Novateck ivot AHCI SATA FBS FEATURE support"
+	depends on AHCI_NVT_IVOT && (NVT_IVOT_PLAT_NA51090 || NVT_IVOT_PLAT_NA51103)
+	help
+	  This option enables FBS support for the AHCI SATA3 controller found on
+	  Novateck ivot SoC's.
+
+	  If unsure, say N.
+
 config AHCI_BRCM
 	tristate "Broadcom AHCI SATA support"
 	depends on ARCH_BRCMSTB || BMIPS_GENERIC || ARCH_BCM_NSP || \

@@ -46,6 +46,11 @@
 #include <linux/mmc/sd.h>
 
 #include <linux/uaccess.h>
+#ifdef CONFIG_MMC_NVT_EMMC_INFO
+#include <linux/proc_fs.h>
+#include <linux/of.h>
+#include <linux/soc/nvt/nvt_ivot_emmc.h>
+#endif
 
 #include "queue.h"
 #include "block.h"
@@ -2285,6 +2290,8 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 {
 	struct mmc_blk_data *md;
 	int devidx, ret;
+	bool cache_enabled = false;
+	bool fua_enabled = false;
 
 	devidx = ida_simple_get(&mmc_blk_ida, 0, max_devices, GFP_KERNEL);
 	if (devidx < 0) {
@@ -2381,13 +2388,18 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 			md->flags |= MMC_BLK_CMD23;
 	}
 
-	if (mmc_card_mmc(card) &&
-	    md->flags & MMC_BLK_CMD23 &&
+	if (md->flags & MMC_BLK_CMD23 &&
 	    ((card->ext_csd.rel_param & EXT_CSD_WR_REL_PARAM_EN) ||
 	     card->ext_csd.rel_sectors)) {
 		md->flags |= MMC_BLK_REL_WR;
-		blk_queue_write_cache(md->queue.queue, true, true);
+		fua_enabled = true;
+		cache_enabled = true;
 	}
+
+	if (mmc_cache_enabled(card->host))
+		cache_enabled  = true;
+
+	blk_queue_write_cache(md->queue.queue, cache_enabled, fua_enabled);
 
 	return md;
 
@@ -2897,10 +2909,140 @@ static void mmc_blk_remove_debugfs(struct mmc_card *card,
 
 #endif /* CONFIG_DEBUG_FS */
 
+#ifdef CONFIG_MMC_NVT_EMMC_INFO
+extern struct proc_dir_entry   *nvt_info_dir_root;
+struct nvt_ivot_emmc_total_partitions* nvt_ivot_emmc_parts;
+EXPORT_SYMBOL(nvt_ivot_emmc_parts);
+
+static int nvt_emmc_show(struct seq_file *m, void *v)
+{
+	int i = 0;
+
+	seq_printf(m, "EMMC partition info: \n");
+	seq_printf(m, "part_type\t\t\tpart_name\t\t\tcard id\t\t\tstart_sector\t\tnum_sector\t\tpart_num\t\t\n");
+	seq_printf(m, "===================================================================================================================================================\n");
+
+	for (i = 0; i < nvt_ivot_emmc_parts->nr_parts; i++)
+	{
+		seq_printf(m, "%-20s\t\t%-20s\t\t%-20s\t%-5lld\t\t\t%-10lld\t\t%-10s\t\t\n", nvt_ivot_emmc_parts->part_info[i].part_type,					nvt_ivot_emmc_parts->part_info[i].name,
+				nvt_ivot_emmc_parts->part_info[i].card_id,
+				nvt_ivot_emmc_parts->part_info[i].start,
+				nvt_ivot_emmc_parts->part_info[i].num,
+				nvt_ivot_emmc_parts->part_info[i].disk_name);
+	}
+	return 0;
+}
+
+static int nvt_emmc_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, nvt_emmc_show, NULL);
+}
+
+static const struct proc_ops nvt_emmc_fops = {
+	.proc_open = nvt_emmc_open,
+	.proc_read = seq_read,
+};
+
+static struct nvt_ivot_emmc_total_partitions* nvt_ivot_emmc_part_parsing(struct mmc_host *host)
+{
+	struct device_node *np;
+	struct device_node *ofpart_node;
+	unsigned int nr_parts = 0;
+	const char *partname;
+	struct device_node *pp;
+	struct nvt_ivot_emmc_total_partitions* parts = NULL;
+	int i = 0;
+
+	for_each_of_allnodes_from(host->parent->of_node, np) {
+		if (strncmp("partition_", of_node_full_name(np), 10) == 0) {
+			nr_parts++;
+		} else {
+			break;
+		}
+	}
+
+	parts = kzalloc(sizeof(struct nvt_ivot_emmc_total_partitions), GFP_KERNEL);
+	if (!parts) {
+		pr_err("%s: Without enough memory %d\n", __func__, __LINE__);
+		return NULL;
+	}
+
+	parts->part_info = kcalloc(nr_parts, sizeof(struct nvt_ivot_emmc_partition), GFP_KERNEL);
+	if (!parts->part_info) {
+		pr_err("%s: Without enough memory %d\n", __func__, __LINE__);
+		kfree(parts);
+		return NULL;
+	}
+
+	parts->nr_parts = nr_parts;
+	parts->rootfs_num = 0;
+	for_each_of_allnodes_from(host->parent->of_node, pp) {
+		const __be32 *reg;
+		int len;
+		int a_cells, s_cells;
+
+		if ((strncmp("partition_rootfs", of_node_full_name(pp), 16)) == 0) {
+			parts->rootfs_num++;
+		}
+
+		if (strncmp("partition_", of_node_full_name(pp), 10) == 0) {
+			parts->part_info[i].part_type = of_node_full_name(pp);
+			reg = of_get_property(pp, "reg", &len);
+			if (!reg) {
+				pr_err("%s: ofpart partition %pOF (%pOF) missing reg property.\n",
+						mmc_hostname(host), pp,
+						ofpart_node);
+				goto ofpart_fail;
+			}
+
+			a_cells = of_n_addr_cells(pp);
+			s_cells = of_n_size_cells(pp);
+			if (len / 4 != a_cells + s_cells) {
+				pr_err("%s: ofpart partition %pOF (%pOF) error parsing reg property.\n",
+						mmc_hostname(host), pp,
+						ofpart_node);
+				goto ofpart_fail;
+			}
+
+			parts->part_info[i].start = of_read_number(reg, a_cells)/512;
+			parts->part_info[i].num = of_read_number(reg + a_cells, s_cells)/512;
+			parts->part_info[i].of_node = pp;
+
+			if (of_get_property(pp, "active", &len))
+				parts->part_info[i].active = true;
+			else
+				parts->part_info[i].active = false;
+
+			partname = of_get_property(pp, "label", &len);
+			if (!partname)
+				partname = of_get_property(pp, "name", &len);
+			parts->part_info[i].name = partname;
+			i++;
+		} else {
+			break;
+		}
+	}
+
+	return parts;
+
+ofpart_fail:
+	of_node_put(pp);
+	kfree(parts->part_info);
+	kfree(parts);
+	return NULL;
+}
+#endif /* CONFIG_MMC_NVT_EMMC_INFO */
+
 static int mmc_blk_probe(struct mmc_card *card)
 {
 	struct mmc_blk_data *md, *part_md;
 	char cap_str[10];
+
+#ifdef CONFIG_MMC_NVT_EMMC_INFO
+	struct hd_struct *hd;
+	int i, partno = 0, raw_partno = 0;
+	struct proc_dir_entry *entry = NULL;
+#endif /* CONFIG_MMC_NVT_EMMC_INFO */
 
 	/*
 	 * Check that the card supports the command class(es) we need.
@@ -2939,6 +3081,63 @@ static int mmc_blk_probe(struct mmc_card *card)
 		if (mmc_add_disk(part_md))
 			goto out;
 	}
+
+#ifdef CONFIG_MMC_NVT_EMMC_INFO
+	if (!mmc_card_mmc(card)) {
+		goto add_part_done;
+	}
+
+	nvt_ivot_emmc_parts = nvt_ivot_emmc_part_parsing(card->host);
+	if (nvt_ivot_emmc_parts == NULL) {
+		pr_err("%s: the emmc device can't find any partition table inside\n", __func__);
+		goto add_part_done;
+	}
+
+	if (nvt_ivot_emmc_parts->nr_parts < 0) {
+		pr_err("EMMC native partitions can't be added\n");
+		goto add_part_done;
+	}
+	/*
+	   if (xa_load(&md->disk->part_tbl, 1)) {
+	   isMBR = true;
+	   }
+	   */
+	raw_partno = nvt_ivot_emmc_parts->rootfs_num;
+	for (i = 0; i < nvt_ivot_emmc_parts->nr_parts; i++)
+	{
+		if (strncmp(nvt_ivot_emmc_parts->part_info[i].part_type, "partition_rootfs", 16) == 0) {
+			partno++;
+			/* Add native partition (Only raw partitions are needed to create block device nodes) */
+			hd = nvt_add_partition(md->disk, partno, nvt_ivot_emmc_parts->part_info[i].start, nvt_ivot_emmc_parts->part_info[i].num, 0);
+		} else {
+			raw_partno++;
+			hd = nvt_add_partition(md->disk, raw_partno, nvt_ivot_emmc_parts->part_info[i].start, nvt_ivot_emmc_parts->part_info[i].num, 0);
+		}
+
+		if (!hd) {
+			pr_err("EMMC add partition fail\n");
+			goto add_part_done;
+		}
+
+		/* Recording partition number */
+		nvt_ivot_emmc_parts->part_info[i].partno = hd->partno;
+		strcpy(nvt_ivot_emmc_parts->part_info[i].card_id, mmc_card_id(card));
+		sprintf(nvt_ivot_emmc_parts->part_info[i].disk_name, "%sp%d", md->disk->disk_name, nvt_ivot_emmc_parts->part_info[i].partno);
+		pr_debug("%s: Add emmc raw partition type:%-20s name:%-15s sector:%lld@%-10lld /dev/%s\n", __func__, 
+				nvt_ivot_emmc_parts->part_info[i].part_type,
+				nvt_ivot_emmc_parts->part_info[i].name,
+				nvt_ivot_emmc_parts->part_info[i].num,
+				nvt_ivot_emmc_parts->part_info[i].start,
+				nvt_ivot_emmc_parts->part_info[i].disk_name);
+	}
+
+	entry = proc_create("emmc", 0664, nvt_info_dir_root, &nvt_emmc_fops);
+	if (!entry) {
+		pr_err("%s: Without enough memory %d\n", __func__, __LINE__);
+		return 0;
+	}
+add_part_done:
+#endif /* CONFIG_MMC_NVT_EMMC_INFO */
 
 	/* Add two debugfs entries */
 	mmc_blk_add_debugfs(card, md);
@@ -3094,4 +3293,3 @@ module_exit(mmc_blk_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Multimedia Card (MMC) block device driver");
-

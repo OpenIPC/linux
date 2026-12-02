@@ -130,6 +130,21 @@
 #define PCIE_ATU_UNR_UPPER_TARGET	0x18
 #define PCIE_ATU_UNR_UPPER_LIMIT	0x20
 
+#ifdef CONFIG_PLAT_NOVATEK
+#define PCIE_ATU_UNR_UPPER_LIMIT	0x20
+#define IATU_OUTBOUND_TOTAL_SEG_SIZE	16
+#define IATU_INBOUND_TOTAL_SEG_SIZE	8
+/* inbound group Offset is 100 */
+#define PCIE_ATU_UNR_REGION_CTRL_1_OFF_INBOUND_0		(0x00)
+#define PCIE_ATU_UNR_REGION_CTRL_2_OFF_INBOUND_0		(0x04)
+#define PCIE_ATU_UNR_LWR_BASE_ADDR_OFF_INBOUND_0		(0x08)
+#define PCIE_ATU_UNR_UPPER_BASE_ADDR_OFF_INBOUND_0		(0x0c)
+#define PCIE_ATU_UNR_LIMIT_ADDR_OFF_INBOUND_0			(0x10)
+#define PCIE_ATU_UNR_LWR_TARGET_ADDR_OFF_INBOUND_0		(0x14)
+#define PCIE_ATU_UNR_UPPER_TARGET_ADDR_OFF_INBOUND_0		(0x18)
+#define PCIE_ATU_UNR_UPPER_LIMIT_ADDR_OFF_INBOUND_0		(0x20)
+#endif
+
 /*
  * The default address offset between dbi_base and atu_base. Root controller
  * drivers are not required to initialize atu_base if the offset matches this
@@ -351,6 +366,9 @@ static inline void dw_pcie_dbi_ro_wr_en(struct dw_pcie *pci)
 	val |= PCIE_DBI_RO_WR_EN;
 	dw_pcie_writel_dbi(pci, reg, val);
 }
+
+void dw_pcie_writel_ib_unroll(struct dw_pcie *pci, u32 index, u32 reg,
+					u32 val);
 
 static inline void dw_pcie_dbi_ro_wr_dis(struct dw_pcie *pci)
 {

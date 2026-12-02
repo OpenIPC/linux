@@ -540,6 +540,7 @@ config IR_TOY
 
 	   To compile this driver as a module, choose M here: the module will be
 	   called ir_toy.
+source "drivers/media/rc/novatek_ir/Kconfig"
 
 endif #RC_DEVICES
 

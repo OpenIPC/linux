@@ -180,7 +180,11 @@ static const struct {
 	unsigned char ctrl, timer_l, timer_h, size, ifg;
 } AX88179_BULKIN_SIZE[] =	{
 	{7, 0x4f, 0,	0x12, 0xff},
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	{7, 0x20, 3,	0x11, 0xff}, /*QTD only 20K, don't set urb size > 20K which will cause speed slow*/
+#else
 	{7, 0x20, 3,	0x16, 0xff},
+#endif
 	{7, 0xae, 7,	0x18, 0xff},
 	{7, 0xcc, 0x4c, 0x18, 8},
 };

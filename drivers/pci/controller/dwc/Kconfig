@@ -312,4 +312,29 @@ config PCIE_AL
 	  required only for DT-based platforms. ACPI platforms with the
 	  Annapurna Labs PCIe controller don't need to enable this.
 
+config PCIE_NVT
+	bool "Novatek SoCs 64Bits PCIe controllers"
+	depends on OF && ARM64
+	depends on ARCH_NVT_IVOT_V8 || COMPILE_TEST
+	depends on PCI_MSI_IRQ_DOMAIN
+	select PCIE_DW_HOST
+	select PCIE_DW_PLAT_HOST
+	help
+          Say Y here if you want PCIe 64bits controller support on Novatek SoCs
+
+config PCIE_TLP_ORDER_WEAK
+	bool "Novatek SoCs PCIe TLP weak order"
+	depends on PCIE_NVT
+	default n
+	help
+	  Say Y if you want PCIe NOT follow strict ordering rule.
+	  Say N if you are not sure.
+
+config PCIE_PIPE_LOOPBACK
+	bool "Novatek SoCs PCIe pipe loopback mode"
+	depends on PCIE_NVT
+	default n
+	help
+	  Say Y if you want PCIe loopback to itself.
+	  Say N if you are not sure.
 endmenu

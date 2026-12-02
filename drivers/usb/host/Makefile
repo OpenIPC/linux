@@ -31,6 +31,26 @@ ifneq ($(CONFIG_USB_XHCI_RCAR), )
 	xhci-plat-hcd-y		+= xhci-rcar.o
 endif
 
+ifneq ($(CONFIG_NVT_IVOT_PLAT_NS02401), )
+	xhci-plat-hcd-y         += xhci-ns02401.o
+endif
+
+ifneq ($(CONFIG_NVT_IVOT_PLAT_NS02302), )
+	xhci-plat-hcd-y         += xhci-ns02302.o
+endif
+
+ifneq ($(CONFIG_NVT_IVOT_PLAT_NS02201), )
+	xhci-plat-hcd-y         += xhci-ns02201.o
+endif
+
+ifneq ($(CONFIG_NVT_IVOT_PLAT_NA51102), )
+	xhci-plat-hcd-y         += xhci-na51102.o
+endif
+
+ifneq ($(CONFIG_NVT_IVOT_PLAT_NA51090), )
+	xhci-plat-hcd-y         += xhci-na51090.o
+endif
+
 ifneq ($(CONFIG_DEBUG_FS),)
 	xhci-hcd-y		+= xhci-debugfs.o
 endif

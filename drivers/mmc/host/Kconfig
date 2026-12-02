@@ -1031,6 +1031,46 @@ config MMC_MTK
 	  This is needed if support for any SD/SDIO/MMC devices is required.
 	  If unsure, say N.
 
+config MMC_NVT
+	tristate "Novatek Multimedia Card Interface support"
+	depends on (PLAT_NOVATEK && !(NVT_IVOT_PLAT_NA51055 || NVT_IVOT_PLAT_NA51089))
+	help
+	  This selects the Novatek Multimedia card Interface.
+	  If you have an Novatek board with a Multimedia Card slot,
+	  say Y or M here.If unsure, say N.
+	  (M:module, Y:build in, N: unsure)
+
+config MMC_NA51055
+	tristate "Novatek NA51055 Multimedia Card Interface support"
+	depends on (NVT_IVOT_PLAT_NA51055 || NVT_IVOT_PLAT_NA51089)
+	help
+	  This selects the Novatek NA51055 Multimedia card Interface.
+	  If you have an NA51055 board with a Multimedia Card slot,
+	  say Y or M here.If unsure, say N.
+	  (M:module, Y:build in, N: unsure)
+
+config MMC_NVT_QUICK_SUSPEND
+	bool "Novatek MMC quick suspend/resume flow"
+	default n
+	depends on (MMC_NVT || MMC_NA51055)
+	help
+	  Original linux sd/mmc core will re-init SD/MMC in suspend/resume flow.
+	  This will take hundreds milliseconds depend on cards.
+	  If you need fast system suspend/resume latency and CARD WILL NOT BE REMOVED in suspend state,
+	  your can select this config to accelerate resume.
+	  say Y here.If unsure, say N.
+	  (Y:build in, N: unsure)
+
+config MMC_NVT_FB
+	bool "Novatek NA51102 Multimedia Card Interface Fast Boot support"
+	depends on (NVT_IVOT_PLAT_NS02201 || NVT_IVOT_PLAT_NA51102 || NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NS02301 || NVT_IVOT_PLAT_NS02501) && (MMC_NVT=m)
+	help
+	  This selects the Novatek Multimedia card with fast boot feature.
+	  This feature must to set MMC_NVT to M.
+	  If you have an Novatek board with a Multimedia Card slot,
+	  say Y here. If unsure, say N.
+	  (Y:build in, N: unsure)
+
 config MMC_SDHCI_MICROCHIP_PIC32
 	tristate "Microchip PIC32MZDA SDHCI support"
 	depends on MMC_SDHCI && PIC32MZDA && MMC_SDHCI_PLTFM

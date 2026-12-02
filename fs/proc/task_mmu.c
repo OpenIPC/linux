@@ -25,6 +25,19 @@
 #include <asm/tlbflush.h>
 #include "internal.h"
 
+#if defined(CONFIG_PLAT_NOVATEK)
+#if defined(CONFIG_ARM64_PTDUMP_CORE) || defined(CONFIG_ARM_PTDUMP_CORE) || defined(CONFIG_PTDUMP_DEBUGFS)
+//CONFIG_ARM64_PTDUMP_CORE (kernel 4.19 arm64)
+//CONFIG_ARM_PTDUMP_CORE (kernel 4.19 arm32)
+//CONFIG_PTDUMP_DEBUGFS (kernel 5.15)
+#define ENABLE_NVT_PTDUMP_V2P
+#endif
+#endif //defined(CONFIG_PLAT_NOVATEK)
+
+#ifdef ENABLE_NVT_PTDUMP_V2P
+extern phys_addr_t fmem_ptdump_v2p(uintptr_t vaddr, struct mm_struct *mm);
+#endif
+
 #define SEQ_PUT_DEC(str, val) \
 		seq_put_decimal_ull_width(m, str, (val) << (PAGE_SHIFT-10), 8)
 void task_mem(struct seq_file *m, struct mm_struct *mm)
@@ -328,6 +341,31 @@ done:
 		seq_pad(m, ' ');
 		seq_puts(m, name);
 	}
+
+#ifdef ENABLE_NVT_PTDUMP_V2P
+	{
+		phys_addr_t start_pa = 0, end_pa = 0;
+
+		if (!name && !file) {
+			//if no name is printed, print [anon] to be parsed by busybox:pmap
+			seq_pad(m, ' ');
+			seq_puts(m, "[anon]");
+		}
+
+		start_pa = fmem_ptdump_v2p(start, mm);
+		if (-1UL != start_pa) {
+			end_pa = start_pa + (end - start);
+		} else {
+			//can not convert to physical address
+			start_pa = end_pa = (phys_addr_t)-1;
+		}
+
+		//Add pa info after the name is printed
+		seq_printf(m, "  (pa:%010lx~%010lx)",
+			(unsigned long)start_pa, (unsigned long)end_pa);
+	}
+#endif
+
 	seq_putc(m, '\n');
 }
 

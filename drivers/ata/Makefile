@@ -26,6 +26,7 @@ obj-$(CONFIG_AHCI_ST)		+= ahci_st.o libahci.o libahci_platform.o
 obj-$(CONFIG_AHCI_TEGRA)	+= ahci_tegra.o libahci.o libahci_platform.o
 obj-$(CONFIG_AHCI_XGENE)	+= ahci_xgene.o libahci.o libahci_platform.o
 obj-$(CONFIG_AHCI_QORIQ)	+= ahci_qoriq.o libahci.o libahci_platform.o
+obj-$(CONFIG_AHCI_NVT_IVOT)	+= ahci_nvt_ivot.o libahci.o libahci_platform.o
 
 # SFF w/ custom DMA
 obj-$(CONFIG_PDC_ADMA)		+= pdc_adma.o
@@ -129,3 +130,15 @@ libata-$(CONFIG_SATA_PMP)	+= libata-pmp.o
 libata-$(CONFIG_ATA_ACPI)	+= libata-acpi.o
 libata-$(CONFIG_SATA_ZPODD)	+= libata-zpodd.o
 libata-$(CONFIG_PATA_TIMINGS)	+= libata-pata-timings.o
+
+ifdef CONFIG_NVT_IVOT_PLAT_NA51090
+ahci_nvt_ivot-y	:= ahci_nvt_ivot_comm_fara.o ahci_nvt_ivot_util_fara.o ahci_nvt_ivot_na51090.o
+endif
+
+ifdef CONFIG_NVT_IVOT_PLAT_NA51103
+ahci_nvt_ivot-y	+= ahci_nvt_ivot_comm_fara.o ahci_nvt_ivot_util_fara.o ahci_nvt_ivot_na51103.o
+endif
+
+ifdef CONFIG_NVT_IVOT_PLAT_NS02201
+ahci_nvt_ivot-$(CONFIG_PHY_NS02201_SATA)	+= ahci_nvt_ivot_comm.o ahci_nvt_ivot_util.o ahci_nvt_ivot_ns02201.o
+endif

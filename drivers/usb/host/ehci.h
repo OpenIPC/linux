@@ -6,6 +6,9 @@
 #ifndef __LINUX_EHCI_HCD_H
 #define __LINUX_EHCI_HCD_H
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+#include <linux/soc/nvt/nvt-pcie-lib.h>
+#endif
 /* definitions used for the EHCI driver */
 
 /*
@@ -201,6 +204,40 @@ struct ehci_hcd {			/* one per controller */
 	unsigned long		next_statechange;
 	ktime_t			last_periodic_enable;
 	u32			command;
+
+
+#if defined(CONFIG_PLAT_NOVATEK) || defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NA51055)
+	unsigned long         fuseData;
+	void __iomem *        top_reg;
+	void __iomem *        phy_reg;
+	void __iomem *        u3phy_reg;
+	void __iomem *        u3_utmi_phy_reg;
+	void __iomem *        u3ctrl_reg;
+	int                   channel;
+	int                   tx_swing;
+	int                   squelch;
+	int                   patch_thread;
+	int                   se_patch_thread;
+	int                   se_patch_thread_ms;
+	u32                   se_intr_counter;
+	u32                   se_intr_threshold;
+	u32                   patch_jstate;
+	struct clk            *reset_clk;
+	struct clk            *phy_reset_clk;
+	u8                    efuse_data[4];
+	u8                    store_efuse_data[4];
+	spinlock_t            host_lock;
+	struct task_struct    *task_nvt_daemon;
+	struct task_struct    *task_se_daemon;
+	struct task_struct    *task_j_daemon;
+	int                   ep_id;
+	int                   power_gpio[2];
+	unsigned long         usbbase;
+	unsigned long         phyrstbase;
+	unsigned long         vbusbase;
+	int                   remove_thread;
+	int                   u2_only;
+#endif
 
 	/* SILICON QUIRKS */
 	unsigned		no_selective_suspend:1;
@@ -423,7 +460,11 @@ struct ehci_qh {
 #define	QH_STATE_COMPLETING	5		/* don't touch token.HALT */
 
 	u8			xacterrs;	/* XactErr retry counter */
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+#define QH_XACTERR_MAX          2               /* XactErr retry limit */
+#else
 #define	QH_XACTERR_MAX		32		/* XactErr retry limit */
+#endif
 
 	u8			unlink_reason;
 #define QH_UNLINK_HALTED	0x01		/* Halt flag is set */
@@ -506,6 +547,7 @@ struct ehci_iso_stream {
  *
  * Schedule records for high speed iso xfers
  */
+#ifndef CONFIG_USB_NVTIVOT_HCD
 struct ehci_itd {
 	/* first part defined by EHCI spec */
 	__hc32			hw_next;           /* see EHCI 3.3.1 */
@@ -535,7 +577,37 @@ struct ehci_itd {
 	unsigned		pg;
 	unsigned		index[8];	/* in urb->iso_frame_desc */
 } __aligned(32);
+#else
+struct ehci_itd {
+	/* first part defined by EHCI spec */
+	__hc32                  hw_next;           /* see EHCI 3.3.1 */
+	__hc32                  hw_transaction[8]; /* see EHCI 3.3.2 */
+#define EHCI_ISOC_ACTIVE        (1<<31)        /* activate transfer this slot */
+#define EHCI_ISOC_BUF_ERR       (1<<30)        /* Data buffer error */
+#define EHCI_ISOC_BABBLE        (1<<29)        /* babble detected */
+#define EHCI_ISOC_XACTERR       (1<<28)        /* XactErr - transaction error */
+#define        EHCI_ITD_LENGTH(tok)    (((tok)>>16) & 0x0fff)
+#define        EHCI_ITD_IOC            (1 << 15)       /* interrupt on complete */
 
+#define ITD_ACTIVE(ehci)       cpu_to_hc32(ehci, EHCI_ISOC_ACTIVE)
+
+	__hc32                  hw_bufp[7];     /* see EHCI 3.3.3 */
+	__hc32                  hw_bufp_hi[7];  /* Appendix B */
+
+	/* the rest is HCD-private */
+	dma_addr_t              itd_dma;        /* for this itd */
+	union ehci_shadow       itd_next;       /* ptr to periodic q entry */
+
+	struct urb              *urb;
+	struct ehci_iso_stream  *stream;        /* endpoint's queue */
+	struct list_head        itd_list;       /* list of stream's itds */
+
+	/* any/all hw_transactions here may be used by that urb */
+	unsigned                frame;          /* where scheduled */
+	unsigned                pg;
+	unsigned                index[8];       /* in urb->iso_frame_desc */
+} __aligned(64);
+#endif
 /*-------------------------------------------------------------------------*/
 
 /*
@@ -640,6 +712,35 @@ struct ehci_tt {
 
 /*-------------------------------------------------------------------------*/
 
+#ifdef CONFIG_USB_NVTIVOT_HCD
+
+/*
+ * Some EHCI controllers have a Transaction Translator built into the
+ * root hub. This is a non-standard feature.  Each controller will need
+ * to add code to the following inline functions, and call them as
+ * needed (mostly in root hub code).
+ */
+
+#define        ehci_is_TDI(e)                  (ehci_to_hcd(e)->has_tt)
+
+/* Returns the speed of a device attached to a port on the root hub. */
+	static inline unsigned int
+ehci_port_speed(struct ehci_hcd *ehci, unsigned int portsc)
+{
+	if (ehci_is_TDI(ehci)) {
+		switch ((portsc >> 22) & 3) {
+			case 0:
+				return 0;
+			case 1:
+				return USB_PORT_STAT_LOW_SPEED;
+			case 2:
+			default:
+				return USB_PORT_STAT_HIGH_SPEED;
+		}
+	}
+	return USB_PORT_STAT_HIGH_SPEED;
+}
+#else
 #ifdef CONFIG_USB_EHCI_ROOT_HUB_TT
 
 /*
@@ -674,6 +775,7 @@ ehci_port_speed(struct ehci_hcd *ehci, unsigned int portsc)
 #define	ehci_is_TDI(e)			(0)
 
 #define	ehci_port_speed(ehci, portsc)	USB_PORT_STAT_HIGH_SPEED
+#endif
 #endif
 
 /*-------------------------------------------------------------------------*/
@@ -768,10 +870,30 @@ static inline void ehci_writel(const struct ehci_hcd *ehci,
 		writel_be(val, regs) :
 		writel(val, regs);
 #else
-	if (ehci->imx28_write_fix)
-		imx28_ehci_writel(val, regs);
-	else
+#if (defined(CONFIG_USB_NVTIVOT_HCD))
+	if(regs == &ehci->regs->command) {
+		if(!(ehci_readl(ehci, &ehci->regs->port_status[0]) & PORT_CONNECT)) {
+			writel((val & ~CMD_RUN), regs);
+		} else if((ehci_readl(ehci, &ehci->regs->command) & CMD_RUN)) {
+			writel((val|CMD_RUN), regs);
+		} else {
+			if (ehci->imx28_write_fix)
+				imx28_ehci_writel(val, regs);
+			else
+				writel(val, regs);
+		}
+	} else if((regs == &ehci->regs->port_status[0])&&(val & PORT_RESET)) {
 		writel(val, regs);
+		writel(ehci_readl(ehci, &ehci->regs->command)|CMD_RUN, &ehci->regs->command);
+	}
+	else
+#endif
+	{
+		if (ehci->imx28_write_fix)
+			imx28_ehci_writel(val, regs);
+		else
+			writel(val, regs);
+	}
 #endif
 }
 

@@ -26,6 +26,8 @@
 #include "sd_ops.h"
 #include "pwrseq.h"
 
+#include <linux/soc/nvt/nvt-info.h>
+
 #define DEFAULT_CMD6_TIMEOUT_MS	500
 #define MIN_CACHE_EN_TIMEOUT_MS 1600
 
@@ -2092,15 +2094,29 @@ out:
  */
 static int mmc_suspend(struct mmc_host *host)
 {
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+	pm_runtime_disable(&host->card->dev);
+	pm_runtime_set_suspended(&host->card->dev);
+
+	return 0;
+#else
 	int err;
 
-	err = _mmc_suspend(host, true);
-	if (!err) {
+	if (nvt_get_suspend_mode()) {
+		err = _mmc_suspend(host, true);
+		if (!err) {
+			pm_runtime_disable(&host->card->dev);
+			pm_runtime_set_suspended(&host->card->dev);
+		}
+	} else {
 		pm_runtime_disable(&host->card->dev);
 		pm_runtime_set_suspended(&host->card->dev);
+
+		err = 0;
 	}
 
 	return err;
+#endif
 }
 
 /*
@@ -2178,14 +2194,19 @@ static int mmc_runtime_suspend(struct mmc_host *host)
  */
 static int mmc_runtime_resume(struct mmc_host *host)
 {
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+	return 0;
+#else
 	int err;
 
-	err = _mmc_resume(host);
-	if (err && err != -ENOMEDIUM)
-		pr_err("%s: error %d doing runtime resume\n",
-			mmc_hostname(host), err);
-
+	if (nvt_get_suspend_mode()) {
+		err = _mmc_resume(host);
+		if (err && err != -ENOMEDIUM)
+			pr_err("%s: error %d doing runtime resume\n",
+				mmc_hostname(host), err);
+	}
 	return 0;
+#endif
 }
 
 static int mmc_can_reset(struct mmc_card *card)

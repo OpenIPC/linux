@@ -26,6 +26,8 @@
 #include "sd.h"
 #include "sd_ops.h"
 
+#include <linux/soc/nvt/nvt-info.h>
+
 static const unsigned int tran_exp[] = {
 	10000,		100000,		1000000,	10000000,
 	0,		0,		0,		0
@@ -1233,17 +1235,33 @@ out:
  */
 static int mmc_sd_suspend(struct mmc_host *host)
 {
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+	pm_runtime_disable(&host->card->dev);
+	pm_runtime_set_suspended(&host->card->dev);
+
+	return 0;
+#else
 	int err;
 
-	err = _mmc_sd_suspend(host);
-	if (!err) {
+	if (nvt_get_suspend_mode()) {
+		err = _mmc_sd_suspend(host);
+		if (!err) {
+			pm_runtime_disable(&host->card->dev);
+			pm_runtime_set_suspended(&host->card->dev);
+		}
+	} else {
 		pm_runtime_disable(&host->card->dev);
 		pm_runtime_set_suspended(&host->card->dev);
+
+		err = 0;
 	}
 
 	return err;
+#endif
 }
 
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+#else
 /*
  * This function tries to determine if the same card is still present
  * and, if so, restore all state to it.
@@ -1252,19 +1270,24 @@ static int _mmc_sd_resume(struct mmc_host *host)
 {
 	int err = 0;
 
-	mmc_claim_host(host);
+	if (nvt_get_suspend_mode()) {
+		mmc_claim_host(host);
 
-	if (!mmc_card_suspended(host->card))
-		goto out;
+		if (!mmc_card_suspended(host->card))
+			goto out;
 
-	mmc_power_up(host, host->card->ocr);
-	err = mmc_sd_init_card(host, host->card->ocr, host->card);
-	mmc_card_clr_suspended(host->card);
+		mmc_power_up(host, host->card->ocr);
+		err = mmc_sd_init_card(host, host->card->ocr, host->card);
+		mmc_card_clr_suspended(host->card);
 
 out:
-	mmc_release_host(host);
-	return err;
+		mmc_release_host(host);
+		return err;
+	} else {
+		return 0;
+	}
 }
+#endif
 
 /*
  * Callback for resume
@@ -1298,14 +1321,22 @@ static int mmc_sd_runtime_suspend(struct mmc_host *host)
  */
 static int mmc_sd_runtime_resume(struct mmc_host *host)
 {
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+	return 0;
+#else
 	int err;
 
-	err = _mmc_sd_resume(host);
-	if (err && err != -ENOMEDIUM)
-		pr_err("%s: error %d doing runtime resume\n",
-			mmc_hostname(host), err);
+	if (nvt_get_suspend_mode()) {
+		err = _mmc_sd_resume(host);
+		if (err && err != -ENOMEDIUM)
+			pr_err("%s: error %d doing runtime resume\n",
+				mmc_hostname(host), err);
 
-	return 0;
+		return 0;
+	} else {
+		return 0;
+	}
+#endif
 }
 
 static int mmc_sd_hw_reset(struct mmc_host *host)

@@ -21,6 +21,11 @@ obj-$(CONFIG_PCIE_TEGRA194) += pcie-tegra194.o
 obj-$(CONFIG_PCIE_UNIPHIER) += pcie-uniphier.o
 obj-$(CONFIG_PCIE_UNIPHIER_EP) += pcie-uniphier-ep.o
 
+obj-$(CONFIG_PCIE_NVT) += pcie-nvt-procfs.o pcie-nvt.o pcie-nvt-util.o
+obj-$(CONFIG_NVT_IVOT_PLAT_NA51090) += pcie-nvt-plat-na51090.o
+obj-$(CONFIG_NVT_IVOT_PLAT_NS02201) += pcie-nvt-plat-ns02201.o
+obj-$(CONFIG_NVT_IVOT_PLAT_NS02401) += pcie-nvt-plat-ns02401.o
+
 # The following drivers are for devices that use the generic ACPI
 # pci_root.c driver but don't support standard ECAM config access.
 # They contain MCFG quirks to replace the generic ECAM accessors with

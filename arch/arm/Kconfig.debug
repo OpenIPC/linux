@@ -631,6 +631,27 @@ choice
 		  Say Y here if you want kernel low-level debugging support
 		  for Mediatek mt8135 based platforms on UART3.
 
+	config DEBUG_NA51068_UART0
+		bool "Novatek NA51068 UART0"
+		depends on NVT_IVOT_PLAT_NA51068
+		select DEBUG_UART_8250
+		help
+		  This option selects low level debug NA51068 UART0.
+
+	config DEBUG_NA51055_UART0
+		bool "Novatek NA51055 UART0"
+		depends on NVT_IVOT_PLAT_NA51055
+		select DEBUG_UART_8250
+		help
+		  This option selects low level debug NA51055 UART0.
+
+	config DEBUG_NA51089_UART0
+		bool "Novatek NA51089 UART0"
+		depends on NVT_IVOT_PLAT_NA51089
+		select DEBUG_UART_8250
+		help
+		  This option selects low level debug NA51089 UART0.
+
 	config DEBUG_NOMADIK_UART
 		bool "Kernel low-level debugging messages via NOMADIK UART"
 		depends on ARCH_NOMADIK
@@ -1667,6 +1688,8 @@ config DEBUG_UART_PHYS
 	default 0x11002000 if DEBUG_MT8127_UART0
 	default 0x11006000 if DEBUG_MT6589_UART0
 	default 0x11009000 if DEBUG_MT8135_UART3
+	default 0xFE200000 if DEBUG_NA51068_UART0
+	default 0xF0290000 if DEBUG_NA51055_UART0 || DEBUG_NA51089_UART0
 	default 0x16000000 if DEBUG_INTEGRATOR
 	default 0x1600d000 if DEBUG_SD5203_UART
 	default 0x18000300 if DEBUG_BCM_5301X
@@ -1800,6 +1823,8 @@ config DEBUG_UART_VIRT
 	default 0xf1002000 if DEBUG_MT8127_UART0
 	default 0xf1006000 if DEBUG_MT6589_UART0
 	default 0xf1009000 if DEBUG_MT8135_UART3
+	default 0xFE200000 if DEBUG_NA51068_UART0
+	default 0xF0290000 if DEBUG_NA51055_UART0 || DEBUG_NA51089_UART0
 	default 0xf1023000 if DEBUG_BCM_IPROC_UART3
 	default 0xf11f1000 if DEBUG_VERSATILE
 	default 0xf1600000 if DEBUG_INTEGRATOR
@@ -1925,7 +1950,7 @@ config DEBUG_UART_8250_PALMCHIP
 
 config DEBUG_UNCOMPRESS
 	bool "Enable decompressor debugging via DEBUG_LL output"
-	depends on ARCH_MULTIPLATFORM || PLAT_SAMSUNG || ARM_SINGLE_ARMV7M
+	depends on ARCH_MULTIPLATFORM || PLAT_SAMSUNG || ARM_SINGLE_ARMV7M || PLAT_NOVATEK
 	depends on DEBUG_LL && !DEBUG_OMAP2PLUS_UART && \
 		     (!DEBUG_TEGRA_UART || !ZBOOT_ROM) && \
 		     !DEBUG_BRCMSTB_UART
@@ -1953,6 +1978,14 @@ config EARLY_PRINTK
 	  Say Y here if you want to have an early console using the
 	  kernel low-level debugging functions. Add earlyprintk to your
 	  kernel parameters to enable this console.
+
+config EARLY_PRINTK_DIRECT
+	bool "Early printk direct"
+	depends on DEBUG_LL
+	help
+	  Say Y here if you want to have an early console using the
+	  kernel low-level debugging functions and EARLY_PRINTK is
+	  not early enough.
 
 config ARM_KPROBES_TEST
 	tristate "Kprobes test module"

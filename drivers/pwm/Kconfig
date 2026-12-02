@@ -350,6 +350,35 @@ config PWM_MXS
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-mxs.
 
+config PWM_NVT
+	tristate "Novatek PWM support"
+	depends on PLAT_NOVATEK
+	help
+	  Generic PWM framework driver.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called pwm-nvtivot.
+
+config PWM_NVT_PWR
+	tristate "Novatek Power IC Control support"
+	depends on PWM_NVT
+	help
+		NVT Power IC control.
+
+config PWM_NVT_AO_SUPPORT
+	bool "Novatek AO(always on) PWM support"
+	depends on PWM_NVT && (NVT_IVOT_PLAT_NS02301 || NVT_IVOT_PLAT_NS02501)
+	default PWM_NVT
+	help
+		Novatek AO(always on) PWM support
+
+config PWM_NVT_EXTEND_SUPPORT
+	bool "Novatek PWM extend period/duty_cycle support"
+	depends on PWM_NVT && (NVT_IVOT_PLAT_NS02302 || NVT_IVOT_PLAT_NS02501)
+	default PWM_NVT
+	help
+		Novatek PWM extend period/duty_cycle support
+
 config PWM_OMAP_DMTIMER
 	tristate "OMAP Dual-Mode Timer PWM support"
 	depends on OF

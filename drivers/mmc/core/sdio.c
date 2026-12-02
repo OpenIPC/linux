@@ -27,6 +27,8 @@
 #include "sdio_ops.h"
 #include "sdio_cis.h"
 
+#include <linux/soc/nvt/nvt-info.h>
+
 MMC_DEV_ATTR(vendor, "0x%04x\n", card->cis.vendor);
 MMC_DEV_ATTR(device, "0x%04x\n", card->cis.device);
 MMC_DEV_ATTR(revision, "%u.%u\n", card->major_rev, card->minor_rev);
@@ -1025,27 +1027,38 @@ remove:
  */
 static int mmc_sdio_suspend(struct mmc_host *host)
 {
-	WARN_ON(host->sdio_irqs && !mmc_card_keep_power(host));
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+	pm_runtime_disable(&host->card->dev);
+	pm_runtime_set_suspended(&host->card->dev);
+	return 0;
+#else
+	if (nvt_get_suspend_mode()) {
+		WARN_ON(host->sdio_irqs && !mmc_card_keep_power(host));
 
-	/* Prevent processing of SDIO IRQs in suspended state. */
-	mmc_card_set_suspended(host->card);
-	cancel_delayed_work_sync(&host->sdio_irq_work);
+		/* Prevent processing of SDIO IRQs in suspended state. */
+		mmc_card_set_suspended(host->card);
+		cancel_delayed_work_sync(&host->sdio_irq_work);
 
-	mmc_claim_host(host);
+		mmc_claim_host(host);
 
-	if (mmc_card_keep_power(host) && mmc_card_wake_sdio_irq(host))
-		sdio_disable_4bit_bus(host->card);
+		if (mmc_card_keep_power(host) && mmc_card_wake_sdio_irq(host))
+			sdio_disable_4bit_bus(host->card);
 
-	if (!mmc_card_keep_power(host)) {
-		mmc_power_off(host);
-	} else if (host->retune_period) {
-		mmc_retune_timer_stop(host);
-		mmc_retune_needed(host);
+		if (!mmc_card_keep_power(host)) {
+			mmc_power_off(host);
+		} else if (host->retune_period) {
+			mmc_retune_timer_stop(host);
+			mmc_retune_needed(host);
+		}
+
+		mmc_release_host(host);
+	} else {
+		pm_runtime_disable(&host->card->dev);
+		pm_runtime_set_suspended(&host->card->dev);
 	}
 
-	mmc_release_host(host);
-
 	return 0;
+#endif
 }
 
 static int mmc_sdio_resume(struct mmc_host *host)
@@ -1111,15 +1124,23 @@ static int mmc_sdio_runtime_suspend(struct mmc_host *host)
 
 static int mmc_sdio_runtime_resume(struct mmc_host *host)
 {
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK) && IS_ENABLED(CONFIG_MMC_NVT_QUICK_SUSPEND)
+	return 0;
+#else
 	int ret;
 
-	/* Restore power and re-initialize. */
-	mmc_claim_host(host);
-	mmc_power_up(host, host->card->ocr);
-	ret = mmc_sdio_reinit_card(host);
-	mmc_release_host(host);
+	if (nvt_get_suspend_mode()) {
+		/* Restore power and re-initialize. */
+		mmc_claim_host(host);
+		mmc_power_up(host, host->card->ocr);
+		ret = mmc_sdio_reinit_card(host);
+		mmc_release_host(host);
+	} else {
+		ret = 0;
+	}
 
 	return ret;
+#endif
 }
 
 /*

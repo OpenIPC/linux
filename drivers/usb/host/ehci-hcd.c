@@ -81,14 +81,26 @@ module_param (log2_irq_thresh, int, S_IRUGO);
 MODULE_PARM_DESC (log2_irq_thresh, "log2 IRQ latency, 1-64 microframes");
 
 /* initial park setting:  slower than hw default */
-static unsigned park = 0;
+static unsigned park = 3;
 module_param (park, uint, S_IRUGO);
 MODULE_PARM_DESC (park, "park setting; 1-3 back-to-back async packets");
 
+static unsigned portnc = 0;
+module_param (portnc, uint, S_IRUGO);
+MODULE_PARM_DESC (portnc, "apply port_nc patch");
+
 /* for flakey hardware, ignore overcurrent indicators */
-static bool ignore_oc;
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+static bool ignore_oc = 1;
+#else
+static bool ignore_oc = 0;
+#endif
 module_param (ignore_oc, bool, S_IRUGO);
 MODULE_PARM_DESC (ignore_oc, "ignore bogus hardware overcurrent indications");
+
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+int ehci_mask_connect = 0;
+#endif
 
 #define	INTR_MASK (STS_IAA | STS_FATAL | STS_PCD | STS_ERR | STS_INT)
 
@@ -164,6 +176,7 @@ int ehci_handshake(struct ehci_hcd *ehci, void __iomem *ptr,
 }
 EXPORT_SYMBOL_GPL(ehci_handshake);
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 /* check TDI/ARC silicon is in host mode */
 static int tdi_in_host_mode (struct ehci_hcd *ehci)
 {
@@ -172,6 +185,7 @@ static int tdi_in_host_mode (struct ehci_hcd *ehci)
 	tmp = ehci_readl(ehci, &ehci->regs->usbmode);
 	return (tmp & 3) == USBMODE_CM_HC;
 }
+#endif
 
 /*
  * Force HC to halt state from unknown (EHCI spec section 2.3).
@@ -186,10 +200,12 @@ static int ehci_halt (struct ehci_hcd *ehci)
 	/* disable any irqs left enabled by previous code */
 	ehci_writel(ehci, 0, &ehci->regs->intr_enable);
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	if (ehci_is_TDI(ehci) && !tdi_in_host_mode(ehci)) {
 		spin_unlock_irq(&ehci->lock);
 		return 0;
 	}
+#endif
 
 	/*
 	 * This routine gets called during probe before ehci->command
@@ -340,11 +356,13 @@ static void ehci_silence_controller(struct ehci_hcd *ehci)
 	ehci->rh_state = EHCI_RH_HALTED;
 	ehci_turn_off_all_ports(ehci);
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	/* make BIOS/etc use companion controller during reboot */
 	ehci_writel(ehci, 0, &ehci->regs->configured_flag);
 
 	/* unblock posted writes */
 	ehci_readl(ehci, &ehci->regs->configured_flag);
+#endif
 	spin_unlock_irq(&ehci->lock);
 }
 
@@ -574,8 +592,10 @@ static int ehci_run (struct usb_hcd *hcd)
 	struct ehci_hcd		*ehci = hcd_to_ehci (hcd);
 	u32			temp;
 	u32			hcc_params;
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	int			rc;
 
+#endif
 	hcd->uses_new_polling = 1;
 
 	/* EHCI spec section 4.1 */
@@ -629,12 +649,14 @@ static int ehci_run (struct usb_hcd *hcd)
 	 */
 	down_write(&ehci_cf_port_reset_rwsem);
 	ehci->rh_state = EHCI_RH_RUNNING;
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	ehci_writel(ehci, FLAG_CF, &ehci->regs->configured_flag);
-
+#endif
 	/* Wait until HC become operational */
 	ehci_readl(ehci, &ehci->regs->command);	/* unblock posted writes */
 	msleep(5);
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	/* For Aspeed, STS_HALT also depends on ASS/PSS status.
 	 * Check CMD_RUN instead.
 	 */
@@ -645,14 +667,17 @@ static int ehci_run (struct usb_hcd *hcd)
 		rc = ehci_handshake(ehci, &ehci->regs->status, STS_HALT,
 				    0, 100 * 1000);
 
+#endif
 	up_write(&ehci_cf_port_reset_rwsem);
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	if (rc) {
 		ehci_err(ehci, "USB %x.%x, controller refused to start: %d\n",
 			 ((ehci->sbrn & 0xf0)>>4), (ehci->sbrn & 0x0f), rc);
 		return rc;
 	}
 
+#endif
 	ehci->last_periodic_enable = ktime_get_real();
 
 	temp = HC_VERSION(ehci, ehci_readl(ehci, &ehci->caps->hc_capbase));
@@ -716,7 +741,12 @@ static irqreturn_t ehci_irq (struct usb_hcd *hcd)
 	u32			cmd;
 	int			bh;
 	unsigned long		flags;
-
+#if CONFIG_USB_EHCI_HCD_NVTIVOT
+	static int err_counter = 0;
+	static ktime_t errk_time;
+	static int abnormal_sts_chg = 0;
+	static ktime_t errk_time2;
+#endif
 	/*
 	 * For threadirqs option we use spin_lock_irqsave() variant to prevent
 	 * deadlock with ehci hrtimer callback, because hrtimer callbacks run
@@ -731,8 +761,12 @@ restart:
 
 	/* e.g. cardbus physical eject */
 	if (current_status == ~(u32) 0) {
+#ifndef CONFIG_USB_NVTIVOT_HCD
 		ehci_dbg (ehci, "device removed\n");
 		goto dead;
+#else
+		ehci_err (ehci, "device removed\n");
+#endif
 	}
 	status |= current_status;
 
@@ -744,9 +778,30 @@ restart:
 
 	/* Shared IRQ? */
 	if (!masked_status || unlikely(ehci->rh_state == EHCI_RH_HALTED)) {
+#if defined(CONFIG_USB_NVTIVOT_HCD) && defined(CONFIG_NVT_IVOT_PLAT_NS02301)
+		ehci->se_intr_counter++;
+		if (ehci->se_intr_counter >= ehci->se_intr_threshold) {
+			/* disable SE1 interrupt */
+			writel(readl(ehci->top_reg + 0x04) & ~BIT(4), ehci->top_reg + 0x04);
+			//printk("[se1] %s: disable se1_intr(0x%x), counter(%u/%u)\n", __func__, readl(ehci->top_reg + 0x04), ehci->se_intr_counter, ehci->se_intr_threshold);
+
+			/* reset debounce */
+			ehci->se_intr_counter = 0;
+
+			printk("found SE1 issue!!! (via debounce intr)\n");
+
+			/* nvtivot hcd reset */
+			hcd->driver->port_nc(hcd);
+		}
+#endif
 		spin_unlock_irqrestore(&ehci->lock, flags);
 		return IRQ_NONE;
 	}
+
+#if defined(CONFIG_USB_NVTIVOT_HCD) && defined(CONFIG_NVT_IVOT_PLAT_NS02301)
+	/* reset debounce */
+	ehci->se_intr_counter = 0;
+#endif
 
 	/* clear (just) interrupts */
 	ehci_writel(ehci, masked_status, &ehci->regs->status);
@@ -763,8 +818,26 @@ restart:
 	if (likely ((status & (STS_INT|STS_ERR)) != 0)) {
 		if (likely ((status & STS_ERR) == 0))
 			INCR(ehci->stats.normal);
-		else
+		else {
 			INCR(ehci->stats.error);
+			#if CONFIG_USB_EHCI_HCD_NVTIVOT
+			if (hcd->gain_mdm_comp) {
+				//printk("%s %d: [PATCH][err_counter] status(0x%x) err_counter(%u)\n", __func__, __LINE__, status, err_counter);
+				if(err_counter++ == 1000) {
+					errk_time = ktime_get();
+				}
+
+				if(err_counter > 3000 ) {
+					err_counter = 0;
+
+					if(ktime_to_ms(ktime_sub(ktime_get(), errk_time)) < 2000) {
+						printk("error too much!!\n");
+						hcd->driver->port_nc(hcd);
+					}
+				}
+			}
+			#endif
+		}
 		bh = 1;
 	}
 
@@ -797,9 +870,44 @@ restart:
 		unsigned	i = HCS_N_PORTS (ehci->hcs_params);
 		u32		ppcd = ~0;
 
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+		u32 port_status = readl(&ehci->regs->port_status[0]);
+
+		if (hcd->gain_mdm_comp) {
+			//printk("%s %d: [PATCH][abnormal_sts] port_status(0x%x) abnormal_sts_chg(%u)\n", __func__, __LINE__, port_status, abnormal_sts_chg);
+			if ((port_status & PORT_CONNECT) && (port_status & PORT_PEC)) { //port change, but connection keep case
+				abnormal_sts_chg++;
+			} else {
+				abnormal_sts_chg = 0;
+			}
+
+			if (abnormal_sts_chg == 5) {
+				errk_time2 = ktime_get();
+			}
+
+			if (abnormal_sts_chg >= 20) {
+				abnormal_sts_chg = 0;
+
+				if(ktime_to_ms(ktime_sub(ktime_get(), errk_time2)) < 2000) {
+					printk("port status abnormal change!\n");
+					hcd->driver->port_nc(hcd);
+				}
+			}
+		}
+#endif
+
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+		//printk("K-psts=0x%X\n",port_status);
+		if(ehci_mask_connect && (port_status & 0x1)) {
+			bh = 0;
+			goto skip_pcd;
+		}
+#endif
+
 		/* kick root hub later */
 		pcd_status = status;
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 		/* resume root hub? */
 		if (ehci->rh_state == EHCI_RH_SUSPENDED)
 			usb_hcd_resume_root_hub(hcd);
@@ -807,7 +915,54 @@ restart:
 		/* get per-port change detect bits */
 		if (ehci->has_ppcd)
 			ppcd = status >> 16;
+#else
+		/* resume root hub? */
+		if (!(cmd & CMD_RUN) || test_bit(1, &hcd->porcd2)
+				|| (!(port_status & PORT_CONNECT))) {
+			usb_hcd_resume_root_hub(hcd);
+			/* get per-port change detect bits */
+			if (ehci->has_ppcd)
+				ppcd = status >> 16;
+			set_bit(1, &hcd->porcd2);
+			if ((port_status & PORT_CONNECT) != 0) {
+#if !defined(CONFIG_USB_NVTIVOT_HCD)
+				writel(cmd | CMD_RUN, &ehci->regs->command);
+#endif
+				clear_bit(1, &hcd->porcd2);
+			} else {
+				//hcd->driver->port_nc(hcd);
+			}
+			set_bit(HCD_FLAG_NRY, &hcd->flags);
+			bh = 1;
+		} else if (ehci->rh_state == EHCI_RH_SUSPENDED) {
+			usb_hcd_resume_root_hub(hcd);
 
+			/* get per-port change detect bits */
+			if (ehci->has_ppcd)
+				ppcd = status >> 16;
+		}
+
+		if ((port_status & PORT_CONNECT) == 0
+				&& (test_bit(1, &hcd->modem_dongle) || portnc)) {
+			hcd->driver->port_nc(hcd);
+			clear_bit(1, &hcd->modem_dongle);
+			set_bit(HCD_FLAG_NRY, &hcd->flags);
+			bh = 1;
+		}
+#if (defined(CONFIG_USB_NVT_COMPAT) && defined(CONFIG_USB_NVT_EHCI_HCD)) && !defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+		if ((port_status & PORT_CONNECT) == 0) {
+			{
+				struct nvt_u2_phy *pphy;
+
+				pphy = container_of(hcd->usb_phy,
+						struct nvt_u2_phy, u_phy);
+				if (pphy->low_speed_high_temp_wk) {
+					pphy->set_phy_reg(pphy, 0xd0, 0x0);
+				}
+			}
+		}
+#endif
+#endif
 		while (i--) {
 			int pstatus;
 
@@ -839,6 +994,7 @@ restart:
 		}
 	}
 
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	/* PCI errors [4.15.2.4] */
 	if (unlikely ((status & STS_FATAL) != 0)) {
 		ehci_err(ehci, "fatal error\n");
@@ -858,9 +1014,19 @@ dead:
 		/* Handle completions when the controller stops */
 		bh = 0;
 	}
+#endif
 
 	if (bh)
 		ehci_work (ehci);
+#if defined(CONFIG_USB_NVTIVOT_HCD)
+skip_pcd:
+#endif
+
+
+#ifdef CONFIG_USB_NVTIVOT_HCD
+	if (unlikely(test_bit(1, &hcd->porcd2)))
+		clear_bit(1, &hcd->porcd2);
+#endif	
 	spin_unlock_irqrestore(&ehci->lock, flags);
 	if (pcd_status)
 		usb_hcd_poll_rh_status(hcd);
@@ -911,10 +1077,20 @@ static int ehci_urb_enqueue (
 		return intr_submit(ehci, urb, &qtd_list, mem_flags);
 
 	case PIPE_ISOCHRONOUS:
+#ifndef CONFIG_USB_NVTIVOT_HCD
 		if (urb->dev->speed == USB_SPEED_HIGH)
 			return itd_submit (ehci, urb, mem_flags);
 		else
 			return sitd_submit (ehci, urb, mem_flags);
+#else
+		if ((urb->dev->speed == USB_SPEED_HIGH)
+				|| ((urb->dev->speed == USB_SPEED_FULL)
+					&& (urb->dev->parent->devpath[0] == '0'))) {
+			return itd_submit(ehci, urb, mem_flags);
+		} else
+			return sitd_submit(ehci, urb, mem_flags);
+
+#endif
 	}
 }
 
@@ -1165,6 +1341,7 @@ int ehci_resume(struct usb_hcd *hcd, bool force_reset)
 	 * then we maintained suspend power.
 	 * Just undo the effect of ehci_suspend().
 	 */
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	if (ehci_readl(ehci, &ehci->regs->configured_flag) == FLAG_CF &&
 			!force_reset) {
 		int	mask = INTR_MASK;
@@ -1184,6 +1361,7 @@ int ehci_resume(struct usb_hcd *hcd, bool force_reset)
 		return 0;
 	}
 
+#endif
 	/*
 	 * Else reset, to cope with power loss or resume from hibernation
 	 * having let the firmware kick in during reboot.
@@ -1193,11 +1371,22 @@ int ehci_resume(struct usb_hcd *hcd, bool force_reset)
 	(void) ehci_reset(ehci);
 
 	spin_lock_irq(&ehci->lock);
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	if (ehci->shutdown)
 		goto skip;
+#else
+	if (ehci->shutdown) {
+		spin_unlock_irq(&ehci->lock);
+		return 0;
+	}
+
+
+#endif
 
 	ehci_writel(ehci, ehci->command, &ehci->regs->command);
+#ifndef CONFIG_USB_NVTIVOT_HCD
 	ehci_writel(ehci, FLAG_CF, &ehci->regs->configured_flag);
+#endif
 	ehci_readl(ehci, &ehci->regs->command);	/* unblock posted writes */
 
 	ehci->rh_state = EHCI_RH_SUSPENDED;
@@ -1316,6 +1505,22 @@ MODULE_LICENSE ("GPL");
 #ifdef CONFIG_SPARC_LEON
 #include "ehci-grlib.c"
 #define PLATFORM_DRIVER		ehci_grlib_driver
+#endif
+
+#ifdef CONFIG_USB_NVTIVOT_HCD
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)
+#include "ehci-ns02201.c"
+#define PLATFORM_DRIVER					ehci_hcd_ns02201_driver
+#elif defined(CONFIG_NVT_IVOT_PLAT_NA51102)
+#include "ehci-na51102.c"
+#define PLATFORM_DRIVER					ehci_hcd_na51102_driver
+#elif defined(CONFIG_NVT_IVOT_PLAT_NA51055)
+#include "ehci-na51000.c"
+#define PLATFORM_DRIVER					ehci_hcd_na51000_driver
+#elif defined(CONFIG_PLAT_NOVATEK)
+#include "ehci-nvt.c"
+#define PLATFORM_DRIVER					ehci_hcd_nvt_driver
+#endif
 #endif
 
 static int __init ehci_hcd_init(void)

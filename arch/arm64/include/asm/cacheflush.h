@@ -102,6 +102,10 @@ static inline void flush_icache_range(unsigned long start, unsigned long end)
 extern void __dma_map_area(const void *, size_t, int);
 extern void __dma_unmap_area(const void *, size_t, int);
 extern void __dma_flush_area(const void *, size_t);
+#if defined(CONFIG_PLAT_NOVATEK) && defined(CONFIG_NVT_DCACHE_FLUSH_ALL)
+extern void __dma_flush_all(void);
+#define flush_cache_all()	__dma_flush_all()
+#endif /* CONFIG_PLAT_NOVATEK && CONFIG_NVT_DCACHE_FLUSH_ALL */
 
 /*
  * Copy user data from/to a page which is mapped into a different

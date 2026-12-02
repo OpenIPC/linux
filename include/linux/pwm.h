@@ -85,6 +85,9 @@ struct pwm_device {
 	struct pwm_args args;
 	struct pwm_state state;
 	struct pwm_state last;
+#if IS_ENABLED(CONFIG_PWM_NVT)
+	unsigned int        cycle;
+#endif
 };
 
 /**
@@ -264,6 +267,12 @@ struct pwm_ops {
 		     const struct pwm_state *state);
 	void (*get_state)(struct pwm_chip *chip, struct pwm_device *pwm,
 			  struct pwm_state *state);
+
+#if IS_ENABLED(CONFIG_PWM_NVT)
+	void    (*reload) (struct pwm_chip *chip, struct pwm_device *pwm);
+	int     (*set_cycle) (struct pwm_chip *chip, struct pwm_device *pwm, int cycle);
+	u32		(*check_bypass_pm) (struct pwm_chip *chip);
+#endif
 	struct module *owner;
 
 	/* Only used by legacy drivers */
@@ -385,6 +394,12 @@ static inline void pwm_disable(struct pwm_device *pwm)
 	state.enabled = false;
 	pwm_apply_state(pwm, &state);
 }
+
+#if IS_ENABLED(CONFIG_PWM_NVT)
+void pwm_reload(struct pwm_device *pwm);
+
+int pwm_cycle(struct pwm_device *pwm, int cycle);
+#endif
 
 /* PWM provider APIs */
 int pwm_capture(struct pwm_device *pwm, struct pwm_capture *result,
@@ -530,6 +545,17 @@ devm_fwnode_pwm_get(struct device *dev, struct fwnode_handle *fwnode,
 static inline void devm_pwm_put(struct device *dev, struct pwm_device *pwm)
 {
 }
+
+#if IS_ENABLED(CONFIG_PWM_NVT)
+static inline void pwm_reload(struct pwm_device *pwm)
+{
+}
+
+static inline int pwm_cycle(struct pwm_device *pwm, int cycle)
+{
+	return -EINVAL;
+}
+#endif
 #endif
 
 static inline void pwm_apply_args(struct pwm_device *pwm)

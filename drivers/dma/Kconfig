@@ -459,6 +459,13 @@ config NBPFAXI_DMA
 	help
 	  Support for "Type-AXI" NBPF DMA IPs from Renesas
 
+config NVT_DMA
+	tristate "Novatek DMA support"
+	depends on PLAT_NOVATEK
+	select DMA_ENGINE
+	help
+	  Support the Novatek DMA controller.
+
 config OWL_DMA
 	tristate "Actions Semi Owl SoCs DMA support"
 	depends on ARCH_ACTIONS
@@ -710,6 +717,22 @@ config ZX_DMA
 	help
 	  Support the DMA engine for ZTE ZX family platform devices.
 
+
+config NVT_XOR
+	bool "Novatek XOR engine support"
+	depends on OF && NVT_IVOT_PLAT_NS02201
+	select DMA_ENGINE
+	select DMA_ENGINE_RAID
+	select ASYNC_TX_ENABLE_CHANNEL_SWITCH
+	help
+	  Enable support for the Novatek XOR engine.
+
+config NVT_EDMA
+	tristate "Novatek PCI DMA support"
+	depends on PCIE_NVT || NVT_NT98690_PCI_EP_EVB || NVT_PCIE_COMM_DRV_EP
+	select DMA_ENGINE
+	help
+	  Support for Novatek PCI DMA
 
 # driver files
 source "drivers/dma/bestcomm/Kconfig"

@@ -24,6 +24,11 @@
 #include "xhci-plat.h"
 #include "xhci-mvebu.h"
 #include "xhci-rcar.h"
+#include <linux/soc/nvt/nvt-pcie-lib.h>
+#include <linux/of_address.h>
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NS02302)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+#include "xhci-nvt.h"
+#endif
 
 static struct hc_driver __read_mostly xhci_plat_hc_driver;
 
@@ -137,6 +142,15 @@ static const struct xhci_plat_priv xhci_plat_brcm = {
 	.quirks = XHCI_RESET_ON_RESUME | XHCI_SUSPEND_RESUME_CLKS,
 };
 
+/*Need to reset to avoid resume fail case (seems like command ring hang)*/
+static const struct xhci_plat_priv xhci_plat_nvt = {
+	.plat_setup = xhci_nvt_host_init,
+	.quirks = XHCI_RESET_ON_RESUME,
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NS02302) || defined(CONFIG_NVT_IVOT_PLAT_NS02401) ||defined(CONFIG_NVT_IVOT_PLAT_NS02201)
+	.resume_quirk = xhci_nvt_host_resume,
+#endif
+};
+
 static const struct of_device_id usb_xhci_of_match[] = {
 	{
 		.compatible = "generic-xhci",
@@ -178,6 +192,9 @@ static const struct of_device_id usb_xhci_of_match[] = {
 	}, {
 		.compatible = "brcm,bcm7445-xhci",
 		.data = &xhci_plat_brcm,
+	}, {
+		.compatible = "nvt,nvt_usb3xhci",
+		.data = &xhci_plat_nvt,
 	},
 	{},
 };
@@ -190,15 +207,38 @@ static int xhci_plat_probe(struct platform_device *pdev)
 	const struct hc_driver	*driver;
 	struct device		*sysdev, *tmpdev;
 	struct xhci_hcd		*xhci;
-	struct resource         *res;
 	struct usb_hcd		*hcd;
 	int			ret;
 	int			irq;
 	struct xhci_plat_priv	*priv = NULL;
-
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	u32         u32prop = 0;
+	int         ep_idx;
+	struct resource res_mem;
+	int retval;
+#else
+	struct resource         *res;
+#endif
 
 	if (usb_disabled())
 		return -ENODEV;
+
+	#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	//if (nvtpcie_is_common_pci()) {
+	//if (CHIP_RC != ep_idx) {
+		if (of_property_read_u32(pdev->dev.of_node, "ep_id", &u32prop)) {
+			ep_idx = CHIP_RC;
+			printk("%s %d RC\n", __func__, __LINE__);
+		} else {
+			ep_idx = u32prop;
+			printk("%s %d ep_id %d\n", __func__, __LINE__, ep_idx);
+		}
+	//}
+
+	if (ep_idx > nvtpcie_get_ep_count(PCI_DEV_ID_ALL)) {
+		return 0; //EP not linked, skip
+	}
+	#endif
 
 	driver = &xhci_plat_hc_driver;
 
@@ -252,7 +292,34 @@ static int xhci_plat_probe(struct platform_device *pdev)
 		goto disable_runtime;
 	}
 
+	#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	/* EP support */
+	retval = of_address_to_resource(pdev->dev.of_node, 0, &res_mem);
+	if (retval) {
+		dev_err(&pdev->dev, "no address resource provided for index 0");
+		goto put_hcd;
+	}
+
+	#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	if (CHIP_RC != ep_idx) {
+		if (nvtpcie_conv_resource(ep_idx, &res_mem) < 0) {
+			dev_err(&pdev->dev, "conv ep[%d] resource[0] failed, res(%p)", ep_idx - CHIP_EP0, &res_mem);
+		}
+	}
+	#endif
+
+	hcd->regs = ioremap(res_mem.start, resource_size(&res_mem));
+
+	if (IS_ERR(hcd->regs)) {
+		ret = PTR_ERR(hcd->regs);
+		goto put_hcd;
+	}
+
+	hcd->rsrc_start = res_mem.start;
+	hcd->rsrc_len = resource_size(&res_mem);
+	#else
 	hcd->regs = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
+
 	if (IS_ERR(hcd->regs)) {
 		ret = PTR_ERR(hcd->regs);
 		goto put_hcd;
@@ -260,9 +327,9 @@ static int xhci_plat_probe(struct platform_device *pdev)
 
 	hcd->rsrc_start = res->start;
 	hcd->rsrc_len = resource_size(res);
+	#endif
 
 	xhci = hcd_to_xhci(hcd);
-
 	/*
 	 * Not all platforms have clks so it is not an error if the
 	 * clock do not exist.
@@ -326,6 +393,11 @@ static int xhci_plat_probe(struct platform_device *pdev)
 		device_property_read_u32(tmpdev, "imod-interval-ns",
 					 &xhci->imod_interval);
 	}
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	xhci->ep_id = ep_idx;
+	xhci->standalone_pci = 0;
+#endif
 
 	hcd->usb_phy = devm_usb_get_phy_by_phandle(sysdev, "usb-phy", 0);
 	if (IS_ERR(hcd->usb_phy)) {
@@ -409,6 +481,10 @@ static int xhci_plat_remove(struct platform_device *dev)
 	struct clk *clk = xhci->clk;
 	struct clk *reg_clk = xhci->reg_clk;
 	struct usb_hcd *shared_hcd = xhci->shared_hcd;
+
+	#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NS02302)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+	xhci_nvt_host_uninit(dev, hcd);
+	#endif
 
 	pm_runtime_get_sync(&dev->dev);
 	xhci->xhc_state |= XHCI_STATE_REMOVING;
@@ -551,3 +627,6 @@ module_exit(xhci_plat_exit);
 
 MODULE_DESCRIPTION("xHCI Platform Host Controller Driver");
 MODULE_LICENSE("GPL");
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || defined(CONFIG_NVT_IVOT_PLAT_NS02302)|| defined(CONFIG_NVT_IVOT_PLAT_NA51090) || defined(CONFIG_NVT_IVOT_PLAT_NS02401)
+MODULE_VERSION(DRV_VERSION);
+#endif

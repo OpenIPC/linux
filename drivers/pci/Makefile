@@ -36,5 +36,8 @@ obj-$(CONFIG_PCI_ENDPOINT)	+= endpoint/
 
 obj-y				+= controller/
 obj-y				+= switch/
+ifdef CONFIG_NVT_PCIE_DRIVER_INTREE
+obj-y				+= nvt-pcie-dev-drv/
+endif
 
 ccflags-$(CONFIG_PCI_DEBUG) := -DDEBUG

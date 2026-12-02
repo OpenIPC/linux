@@ -57,6 +57,7 @@ obj-$(CONFIG_MV_XOR_V2) += mv_xor_v2.o
 obj-$(CONFIG_MXS_DMA) += mxs-dma.o
 obj-$(CONFIG_MX3_IPU) += ipu/
 obj-$(CONFIG_NBPFAXI_DMA) += nbpfaxi.o
+obj-$(CONFIG_NVT_DMA) += nvt_hwcpy.o
 obj-$(CONFIG_OWL_DMA) += owl-dma.o
 obj-$(CONFIG_PCH_DMA) += pch_dma.o
 obj-$(CONFIG_PL330_DMA) += pl330.o
@@ -82,6 +83,13 @@ obj-$(CONFIG_XGENE_DMA) += xgene-dma.o
 obj-$(CONFIG_ZX_DMA) += zx_dma.o
 obj-$(CONFIG_ST_FDMA) += st_fdma.o
 obj-$(CONFIG_FSL_DPAA2_QDMA) += fsl-dpaa2-qdma/
+obj-$(CONFIG_NVT_XOR) += nvt_xor.o
+obj-$(CONFIG_NVT_XOR) += nvt_xor_proc.o
+ifdef CONFIG_NVT_IVOT_PLAT_NA51090
+obj-y += nvt/
+else
+obj-$(CONFIG_NVT_EDMA) += nvt_edma.o
+endif
 
 obj-y += mediatek/
 obj-y += qcom/

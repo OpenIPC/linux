@@ -44,6 +44,13 @@ ifeq ($(CONFIG_BROKEN_GAS_INST),y)
 $(warning Detected assembler with broken .inst; disassembly will be unreliable)
 endif
 
+ifeq ($(CONFIG_ARCH_NVT_IVOT_V8),y)
+# To prepare NVT plat folder in drivers/soc/nvt/
+-include drivers/pci/Makefile.prepare
+-include drivers/soc/nvt/Makefile.prepare
+KBUILD_CFLAGS += -I$(srctree)/drivers/soc/nvt/plat-novatek/include
+endif
+
 KBUILD_CFLAGS	+= -mgeneral-regs-only	\
 		   $(compat_vdso) $(cc_has_k_constraint)
 KBUILD_CFLAGS	+= $(call cc-disable-warning, psabi)
@@ -156,6 +163,9 @@ all:	Image.gz
 
 
 Image: vmlinux
+	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
+
+uImage.%: Image
 	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
 
 Image.%: Image

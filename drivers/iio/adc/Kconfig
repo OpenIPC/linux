@@ -1226,4 +1226,16 @@ config XILINX_XADC
 	  The driver can also be build as a module. If so, the module will be called
 	  xilinx-xadc.
 
+config NVT_ADC
+	tristate "Novatek ADC support"
+	depends on ((NVT_IVOT_PLAT_NA51102)|| (NVT_IVOT_PLAT_NS02201) || (NVT_IVOT_PLAT_NS02301) || (NVT_IVOT_PLAT_NS02501))
+    help
+     Say yes here to enable Novatek adc module
+
+config NVT_ADC_THERMAL
+	tristate "Novatek ADC_THERMAL support"
+	depends on ((NVT_IVOT_PLAT_NA51055)||(NVT_IVOT_PLAT_NA51089)||(NVT_IVOT_PLAT_NS02302))
+    help
+     Say yes here to enable Novatek adc_thermal module
+     
 endmenu

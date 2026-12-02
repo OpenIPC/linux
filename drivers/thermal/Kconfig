@@ -412,6 +412,20 @@ config MTK_THERMAL
 	  Enable this option if you want to have support for thermal management
 	  controller present in Mediatek SoCs
 
+config NVTIVOT_THERMAL
+    tristate "Novatek thermal driver"
+    depends on ((NVT_IVOT_PLAT_NS02501) || (NVT_IVOT_PLAT_NS02201) ||(NVT_IVOT_PLAT_NA51102) || (NVT_IVOT_PLAT_NS02301)|| (NVT_IVOT_PLAT_NA51090)|| (NVT_IVOT_PLAT_NA51103) )
+    help
+     Enable this option if you want to have support for thermal management
+     controller present in Novatek Video SoC.
+
+config NVTIVOT_THERMAL_EP
+	tristate "Novatek EP thermal driver"
+	depends on ((NVT_IVOT_PLAT_NS02201) ||(NVT_IVOT_PLAT_NA51102)|| (NVT_IVOT_PLAT_NA51090) )
+	help
+	 Enable this option if you want to have support for thermal management @ EP
+	 controller present in Novatek NS02201 SoC.
+
 config AMLOGIC_THERMAL
 	tristate "Amlogic Thermal Support"
 	default ARCH_MESON

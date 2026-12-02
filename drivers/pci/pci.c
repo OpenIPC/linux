@@ -4802,7 +4802,7 @@ static int pci_bus_max_d3cold_delay(const struct pci_bus *bus)
  */
 void pci_bridge_wait_for_secondary_bus(struct pci_dev *dev)
 {
-	struct pci_dev *child;
+	struct pci_dev *child = NULL;
 	int delay;
 
 	if (pci_dev_is_disconnected(dev))
@@ -4831,8 +4831,8 @@ void pci_bridge_wait_for_secondary_bus(struct pci_dev *dev)
 		return;
 	}
 
-	child = list_first_entry(&dev->subordinate->devices, struct pci_dev,
-				 bus_list);
+	child = pci_dev_get(list_first_entry(&dev->subordinate->devices,
+					     struct pci_dev, bus_list));
 	up_read(&pci_bus_sem);
 
 	/*
@@ -4844,7 +4844,7 @@ void pci_bridge_wait_for_secondary_bus(struct pci_dev *dev)
 	if (!pci_is_pcie(dev)) {
 		pci_dbg(dev, "waiting %d ms for secondary bus\n", 1000 + delay);
 		msleep(1000 + delay);
-		return;
+		goto out_bridge_wait;
 	}
 
 	/*
@@ -4865,7 +4865,7 @@ void pci_bridge_wait_for_secondary_bus(struct pci_dev *dev)
 	 * If it is still not present give it an additional 100 ms.
 	 */
 	if (!pcie_downstream_port(dev))
-		return;
+		goto out_bridge_wait;
 
 	if (pcie_get_speed_cap(dev) <= PCIE_SPEED_5_0GT) {
 		pci_dbg(dev, "waiting %d ms for downstream link\n", delay);
@@ -4876,7 +4876,7 @@ void pci_bridge_wait_for_secondary_bus(struct pci_dev *dev)
 		if (!pcie_wait_for_link_delay(dev, true, delay)) {
 			/* Did not train, no need to wait any further */
 			pci_info(dev, "Data Link Layer Link Active not set in 1000 msec\n");
-			return;
+			goto out_bridge_wait;
 		}
 	}
 
@@ -4884,6 +4884,10 @@ void pci_bridge_wait_for_secondary_bus(struct pci_dev *dev)
 		pci_dbg(child, "waiting additional %d ms to become accessible\n", delay);
 		msleep(delay);
 	}
+
+out_bridge_wait:
+	if (child)
+		pci_dev_put(child);
 }
 
 void pci_reset_secondary_bus(struct pci_dev *dev)

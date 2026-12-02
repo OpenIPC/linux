@@ -301,6 +301,26 @@ config DRM_VKMS
 
 	  If M is selected the module will be called vkms.
 
+config DRM_NOVATEK
+	tristate "DRM Support for Novatek"
+	depends on DRM && NVT_IVOT_PLAT_NS02201
+	select DRM_KMS_HELPER
+	select CRC32
+	default n
+	help
+	  Choose this option if you have a Novatek SoCs.
+	  The module will be called nvt-drm
+	  This driver provides kernel mode setting and
+	  buffer management to userspace.
+
+config DRM_NOVATEK_HDAL_ENABLE
+	bool "Enable all NVT HDAL functions"
+	depends on DRM_NOVATEK
+	default y
+	help
+		Enable all HDAL functions for Novatek DRM driver.
+		For debugging, set to 'n' to individually enable or disable HDAL functions.
+
 source "drivers/gpu/drm/exynos/Kconfig"
 
 source "drivers/gpu/drm/rockchip/Kconfig"

@@ -324,6 +324,28 @@ config RAVE_SP_WATCHDOG
 	help
 	  Support for the watchdog on RAVE SP device.
 
+config NOVATEK_IVOT_WATCHDOG
+	tristate "Novatek iVot Watchdog"
+	depends on (NVT_IVOT_PLAT_NA51055) || (NVT_IVOT_PLAT_NA51102) || (NVT_IVOT_PLAT_NS02201) || (NVT_IVOT_PLAT_NS02302) || (NVT_IVOT_PLAT_NS02301) || (NVT_IVOT_PLAT_NA51089) || (NVT_IVOT_PLAT_NA51103) || (NVT_IVOT_PLAT_NA51090) || (NVT_IVOT_PLAT_NS02401) || (NVT_IVOT_PLAT_NS02501)
+	select WATCHDOG_CORE
+	help
+	  Support for Novatek watch dog timer.  Say 'Y'
+	  here to enable the Novatek watchdog timer.
+
+config NOVATEK_WATCHDOG_EXTERNAL_RESET
+	bool "Support External Reset"
+	depends on NOVATEK_IVOT_WATCHDOG
+	help
+	  Support for Novatek watchdog external reset
+
+config NOVATEK_IVOT_EP_WATCHDOG
+       tristate "Novatek iVot Watchdog for EP"
+       depends on (PCIE_NVT) || (NVT_PCIE_COMM_DRV_EP) || (NVT_PCIE_LIB)
+       select WATCHDOG_CORE
+       help
+         Support for Novatek EP watch dog timer.  Say 'Y'
+         here to enable the Novatek EP watchdog timer.
+
 config MLX_WDT
 	tristate "Mellanox Watchdog"
 	depends on MELLANOX_PLATFORM

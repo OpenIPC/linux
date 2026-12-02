@@ -36,6 +36,10 @@
 #define FBIOGET_DISPINFO        0x4618
 #define FBIO_WAITFORVSYNC	_IOW('F', 0x20, __u32)
 
+#ifdef CONFIG_PLAT_NOVATEK
+#define FBIOGET_DMABUF         _IOR('F', 0x21, struct fb_dmabuf_export)
+#endif
+
 #define FB_TYPE_PACKED_PIXELS		0	/* Packed Pixels	*/
 #define FB_TYPE_PLANES			1	/* Non interleaved planes */
 #define FB_TYPE_INTERLEAVED_PLANES	2	/* Interleaved planes	*/
@@ -398,5 +402,11 @@ struct fb_cursor {
 #define FB_BACKLIGHT_LEVELS	128
 #define FB_BACKLIGHT_MAX	0xFF
 
+
+struct fb_dmabuf_export
+{
+	int fd;
+	__u32 flags;
+};
 
 #endif /* _UAPI_LINUX_FB_H */

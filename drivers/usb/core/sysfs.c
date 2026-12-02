@@ -19,6 +19,11 @@
 #include <linux/usb/quirks.h>
 #include <linux/of.h>
 #include "usb.h"
+#include <linux/usb/hcd.h>
+
+/* use a short timeout for hub/port status fetches */
+#define        USB_STS_TIMEOUT         1000
+#define        USB_STS_RETRIES         5
 
 /* Active configuration fields */
 #define usb_actconfig_show(field, format_string)			\
@@ -929,6 +934,153 @@ static struct bin_attribute dev_bin_attr_descriptors = {
 };
 
 /*
+ * USB 2.0 spec Section 11.24.2.13
+ */
+static int set_port_feature(struct usb_device *hdev, int port1, int feature)
+{
+	return usb_control_msg(hdev, usb_sndctrlpipe(hdev, 0),
+			USB_REQ_SET_FEATURE, USB_RT_PORT, feature, port1,
+			NULL, 0, 1000);
+}
+
+/*
+ * USB 2.0 spec Section 11.24.2.7
+ */
+static int get_port_status(struct usb_device *hdev, int port1,
+		struct usb_port_status *data)
+{
+	int i, status = -ETIMEDOUT;
+
+	for (i = 0; i < USB_STS_RETRIES && status == -ETIMEDOUT; i++) {
+		status = usb_control_msg(hdev, usb_rcvctrlpipe(hdev, 0),
+				USB_REQ_GET_STATUS, USB_DIR_IN | USB_RT_PORT, 0, port1,
+				data, sizeof(*data), USB_STS_TIMEOUT);
+	}
+	return status;
+}
+
+/* Output Format: PortNum USBTest
+PortNum:  1~maxchild
+USBTest:  0 = This port is not in the Port Test Mode.
+1 = This port is in Port Test Mode.
+*/
+	static ssize_t
+show_port_usbtest(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct usb_device *udev = to_usb_device(dev);
+	int i, len = 0;
+
+	usb_lock_device(udev);
+	for (i = 1; i <= udev->maxchild; ++i) {
+		struct usb_port_status ps;
+		if (sizeof(ps) == get_port_status(udev, i, &ps)) {
+			len += sprintf(buf + len, "%d %d\n", i, (le16_to_cpu(ps.wPortStatus) & 0x800) ? 1 : 0);
+		}
+	}
+	usb_unlock_device(udev);
+
+	return len;
+}
+
+/*
+ * USB 2.0 spec Section 11.24.2.2
+ */
+static int clear_port_feature(struct usb_device *hdev, int port1, int feature)
+{
+	return usb_control_msg(hdev, usb_sndctrlpipe(hdev, 0),
+			USB_REQ_CLEAR_FEATURE, USB_RT_PORT, feature, port1,
+			NULL, 0, 1000);
+}
+
+/* Input Format: PortNum USBTest
+PortNum:  1~maxchild
+USBTest:  0 - Disable Test Mode
+1 - Test_J
+2 - Test_K
+3 - Test_SE0_NAK
+4 - Test_Packet
+5 - Test_Force_Enable
+*/
+	static ssize_t
+set_port_usbtest(struct device *dev, struct device_attribute *attr,
+		const char *buf, size_t count)
+{
+	struct usb_device *udev = to_usb_device(dev);
+	int port, value;
+	int ret;
+	int i;
+
+	if (sscanf(buf, "%d %d", &port, &value) != 2)
+		return -EINVAL;
+
+	if (port < 1 || port > udev->maxchild || value < 0)
+		return -EINVAL;
+
+	usb_lock_device(udev);
+
+	/* Disable usb device autosuspend function */
+	ret = usb_autoresume_device(udev);
+	if (ret < 0) {
+		goto end;
+	}
+	if (udev->parent){
+		ret = usb_reset_device(udev);
+		if (ret < 0) {
+			goto end;
+		}
+	}
+
+	if (value >= 0) {
+#if 0
+		/* Suspend all downstream ports */
+		for (i = 1; i <= udev->maxchild; ++i) {
+			ret = set_port_feature(udev, i, USB_PORT_FEAT_SUSPEND);
+			if (ret < 0) {
+				goto end2;
+			}
+		}
+#endif
+		ret = set_port_feature(udev, (value << 8) | port, USB_PORT_FEAT_TEST);
+		if (ret < 0) {
+			goto end2;
+		}
+		ret = count;
+		goto end;
+	} else {
+		ret = count;
+		goto end;
+	}
+
+end:
+	usb_unlock_device(udev);
+	return ret;
+end2:
+	/* Resume all downstream ports */
+	for (i = 1; i <= udev->maxchild; ++i) {
+		clear_port_feature(udev, i, USB_PORT_FEAT_SUSPEND);
+	}
+	return ret;
+}
+
+static DEVICE_ATTR(port_usbtest, S_IRUGO | S_IWUSR, show_port_usbtest, set_port_usbtest);
+
+static int add_port_usbtest_attributes(struct device *dev)
+{
+	int rc = 0;
+
+	if (is_usb_device(dev)) {
+		struct usb_device *udev = to_usb_device(dev);
+
+		/* Presently only support hub downstream ports' testmode */
+		if (udev->descriptor.bDeviceClass == USB_CLASS_HUB)
+			rc = sysfs_create_file(&dev->kobj,
+					&dev_attr_port_usbtest.attr);
+	}
+	return rc;
+}
+
+
+/*
  * Show & store the current value of authorized_default
  */
 static ssize_t authorized_default_show(struct device *dev,
@@ -1052,6 +1204,10 @@ int usb_create_sysfs_dev_files(struct usb_device *udev)
 		goto error;
 
 	retval = add_power_attributes(dev);
+	if (retval)
+		goto error;
+
+	retval = add_port_usbtest_attributes(dev);
 	if (retval)
 		goto error;
 
@@ -1195,14 +1351,24 @@ static ssize_t interface_authorized_store(struct device *dev,
 {
 	struct usb_interface *intf = to_usb_interface(dev);
 	bool val;
+	struct kernfs_node *kn;
 
 	if (strtobool(buf, &val) != 0)
 		return -EINVAL;
 
-	if (val)
+	if (val) {
 		usb_authorize_interface(intf);
-	else
-		usb_deauthorize_interface(intf);
+	} else {
+		/*
+		 * Prevent deadlock if another process is concurrently
+		 * trying to unregister intf.
+		 */
+		kn = sysfs_break_active_protection(&dev->kobj, &attr->attr);
+		if (kn) {
+			usb_deauthorize_interface(intf);
+			sysfs_unbreak_active_protection(kn);
+		}
+	}
 
 	return count;
 }

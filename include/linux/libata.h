@@ -1881,6 +1881,7 @@ extern const struct ata_port_operations sata_pmp_port_ops;
 
 extern int sata_pmp_qc_defer_cmd_switch(struct ata_queued_cmd *qc);
 extern void sata_pmp_error_handler(struct ata_port *ap);
+extern int sata_pmp_eh_recover(struct ata_port *ap);
 
 #else /* CONFIG_SATA_PMP */
 

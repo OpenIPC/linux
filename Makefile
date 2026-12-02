@@ -1223,6 +1223,7 @@ PHONY += prepare archprepare
 
 archprepare: outputmakefile archheaders archscripts scripts include/config/kernel.release \
 	asm-generic $(version_h) $(autoksyms_h) include/generated/utsrelease.h \
+	include/generated/nvtversion.h \
 	include/generated/autoconf.h
 
 prepare0: archprepare
@@ -1286,6 +1287,10 @@ define filechk_version.h
 	((c) > 255 ? 255 : (c)))'
 endef
 
+define filechk_nvtversion.h
+	echo -e "#define NVT_UTS_RELEASE \t\""$(KERNELVERSION)_$$($(CONFIG_SHELL) $(srctree)/scripts/setlocalversion --show-nvtver)"\""
+endef
+
 $(version_h): PATCHLEVEL := $(if $(PATCHLEVEL), $(PATCHLEVEL), 0)
 $(version_h): SUBLEVEL := $(if $(SUBLEVEL), $(SUBLEVEL), 0)
 $(version_h): FORCE
@@ -1294,6 +1299,9 @@ $(version_h): FORCE
 
 include/generated/utsrelease.h: include/config/kernel.release FORCE
 	$(call filechk,utsrelease.h)
+
+include/generated/nvtversion.h: include/config/auto.conf FORCE
+	$(call filechk,nvtversion.h)
 
 PHONY += headerdep
 headerdep:

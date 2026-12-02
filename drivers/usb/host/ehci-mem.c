@@ -40,6 +40,11 @@ static struct ehci_qtd *ehci_qtd_alloc (struct ehci_hcd *ehci, gfp_t flags)
 
 	qtd = dma_pool_alloc (ehci->qtd_pool, flags, &dma);
 	if (qtd != NULL) {
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+		if (CHIP_RC != ehci->ep_id) {
+			dma = (dma_addr_t)nvtpcie_get_upstream_pa(ehci->ep_id, dma);
+		}
+#endif
 		ehci_qtd_init(ehci, qtd, dma);
 	}
 	return qtd;
@@ -47,6 +52,12 @@ static struct ehci_qtd *ehci_qtd_alloc (struct ehci_hcd *ehci, gfp_t flags)
 
 static inline void ehci_qtd_free (struct ehci_hcd *ehci, struct ehci_qtd *qtd)
 {
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	if (CHIP_RC != ehci->ep_id) {
+		nvtpcie_chipid_t ret_chip;
+		qtd->qtd_dma = (dma_addr_t)nvtpcie_get_unmapped_pa(ehci->ep_id, qtd->qtd_dma, &ret_chip);
+	}
+#endif
 	dma_pool_free (ehci->qtd_pool, qtd, qtd->qtd_dma);
 }
 
@@ -60,6 +71,13 @@ static void qh_destroy(struct ehci_hcd *ehci, struct ehci_qh *qh)
 	}
 	if (qh->dummy)
 		ehci_qtd_free (ehci, qh->dummy);
+
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	if (CHIP_RC != ehci->ep_id) {
+		nvtpcie_chipid_t ret_chip;
+		qh->qh_dma = (dma_addr_t)nvtpcie_get_unmapped_pa(ehci->ep_id, qh->qh_dma, &ret_chip);
+	}
+#endif
 	dma_pool_free(ehci->qh_pool, qh->hw, qh->qh_dma);
 	kfree(qh);
 }
@@ -77,6 +95,11 @@ static struct ehci_qh *ehci_qh_alloc (struct ehci_hcd *ehci, gfp_t flags)
 	if (!qh->hw)
 		goto fail;
 	memset(qh->hw, 0, sizeof *qh->hw);
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	if (CHIP_RC != ehci->ep_id) {
+		dma = (dma_addr_t)nvtpcie_get_upstream_pa(ehci->ep_id, dma);
+	}
+#endif
 	qh->qh_dma = dma;
 	// INIT_LIST_HEAD (&qh->qh_list);
 	INIT_LIST_HEAD (&qh->qtd_list);
@@ -91,6 +114,12 @@ static struct ehci_qh *ehci_qh_alloc (struct ehci_hcd *ehci, gfp_t flags)
 done:
 	return qh;
 fail1:
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	if (CHIP_RC != ehci->ep_id) {
+		nvtpcie_chipid_t ret_chip;
+		dma = (dma_addr_t)nvtpcie_get_unmapped_pa(ehci->ep_id, dma, &ret_chip);
+	}
+#endif
 	dma_pool_free(ehci->qh_pool, qh->hw, qh->qh_dma);
 fail:
 	kfree(qh);
@@ -124,6 +153,13 @@ static void ehci_mem_cleanup (struct ehci_hcd *ehci)
 	dma_pool_destroy(ehci->sitd_pool);
 	ehci->sitd_pool = NULL;
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	if (CHIP_RC != ehci->ep_id) {
+		nvtpcie_chipid_t ret_chip;
+		ehci->periodic_dma = (dma_addr_t)nvtpcie_get_unmapped_pa(ehci->ep_id, ehci->periodic_dma, &ret_chip);
+	}
+#endif
+
 	if (ehci->periodic)
 		dma_free_coherent(ehci_to_hcd(ehci)->self.sysdev,
 			ehci->periodic_size * sizeof (u32),
@@ -139,6 +175,7 @@ static void ehci_mem_cleanup (struct ehci_hcd *ehci)
 static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
 {
 	int i;
+	int ret = -ENOMEM;
 
 	/* QTDs for control/bulk/intr transfers */
 	ehci->qtd_pool = dma_pool_create ("ehci_qtd",
@@ -163,7 +200,7 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
 	if (!ehci->async) {
 		goto fail;
 	}
-
+#if !defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
 	/* ITD for high speed ISO transfers */
 	ehci->itd_pool = dma_pool_create ("ehci_itd",
 			ehci_to_hcd(ehci)->self.sysdev,
@@ -173,6 +210,17 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
 	if (!ehci->itd_pool) {
 		goto fail;
 	}
+#else
+	/* ITD for high speed ISO transfers */
+	ehci->itd_pool = dma_pool_create("ehci_itd",
+			ehci_to_hcd(ehci)->self.sysdev,
+			sizeof(struct ehci_itd),
+			64 /* byte alignment (for hw parts) */,
+			4096 /* can't cross 4K */);
+	if (!ehci->itd_pool) {
+		goto fail;
+	}
+#endif
 
 	/* SITD for full/low speed split ISO transfers */
 	ehci->sitd_pool = dma_pool_create ("ehci_sitd",
@@ -184,6 +232,15 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
 		goto fail;
 	}
 
+#if defined(CONFIG_USB_EHCI_HCD_NVTIVOT)
+	ret = dma_set_mask_and_coherent(ehci_to_hcd(ehci)->self.sysdev, DMA_BIT_MASK(32));
+
+	if (ret) {
+		printk("No suitable DMA config available, abort\n");
+		return -ENOTSUPP;
+	}
+#endif
+
 	/* Hardware periodic table */
 	ehci->periodic = (__le32 *)
 		dma_alloc_coherent(ehci_to_hcd(ehci)->self.sysdev,
@@ -193,6 +250,11 @@ static int ehci_mem_init (struct ehci_hcd *ehci, gfp_t flags)
 		goto fail;
 	}
 
+#if defined(CONFIG_NVT_IVOT_PLAT_NS02201) || defined(CONFIG_NVT_IVOT_PLAT_NA51090)
+	if (CHIP_RC != ehci->ep_id) {
+		ehci->periodic_dma = (dma_addr_t)nvtpcie_get_upstream_pa(ehci->ep_id, ehci->periodic_dma);
+	}
+#endif
 	if (ehci->use_dummy_qh) {
 		struct ehci_qh_hw	*hw;
 		ehci->dummy = ehci_qh_alloc(ehci, flags);

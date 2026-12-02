@@ -178,7 +178,7 @@ static void macronix_nand_fix_broken_get_timings(struct nand_chip *chip)
 	bitmap_clear(chip->parameters.set_feature_list,
 		     ONFI_FEATURE_ADDR_TIMING_MODE, 1);
 }
-
+#if !defined(CONFIG_MTD_SPINAND)
 /*
  * Macronix NAND supports Block Protection by Protectoin(PT) pin;
  * active high at power-on which protects the entire chip even the #WP is
@@ -201,6 +201,7 @@ static int mxic_nand_lock(struct nand_chip *chip, loff_t ofs, uint64_t len)
 	return ret;
 }
 
+
 static int mxic_nand_unlock(struct nand_chip *chip, loff_t ofs, uint64_t len)
 {
 	u8 feature[ONFI_SUBFEATURE_PARAM_LEN];
@@ -216,9 +217,13 @@ static int mxic_nand_unlock(struct nand_chip *chip, loff_t ofs, uint64_t len)
 
 	return ret;
 }
-
+#endif
 static void macronix_nand_block_protection_support(struct nand_chip *chip)
 {
+#if defined(CONFIG_MTD_SPINAND)
+	// bypass mxic block protection check
+	return;
+#else
 	u8 feature[ONFI_SUBFEATURE_PARAM_LEN];
 	int ret;
 
@@ -244,6 +249,7 @@ static void macronix_nand_block_protection_support(struct nand_chip *chip)
 
 	chip->ops.lock_area = mxic_nand_lock;
 	chip->ops.unlock_area = mxic_nand_unlock;
+#endif
 }
 
 static int nand_power_down_op(struct nand_chip *chip)

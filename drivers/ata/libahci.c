@@ -1461,6 +1461,12 @@ int ahci_do_softreset(struct ata_link *link, unsigned int *class,
 	return 0;
 
  fail:
+#if IS_ENABLED(CONFIG_PLAT_NOVATEK)
+	/* re-enable FBS if disabled before */
+	if (fbs_disabled)
+		ahci_enable_fbs(ap);
+#endif
+
 	ata_link_err(link, "softreset failed (%s)\n", reason);
 	return rc;
 }

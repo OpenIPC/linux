@@ -18,6 +18,27 @@
 
 #include "internals.h"
 
+#ifdef CONFIG_NVT_STACK_CHECK
+#include <asm/thread_info.h>
+
+unsigned long stack_warn = 0;
+int remaining_min = THREAD_SIZE;
+unsigned long remaining_stack = 0;
+
+void check_stack_overflow(void)
+{
+	remaining_stack = current_stack_pointer & (THREAD_SIZE - 1);
+
+	if (remaining_stack < sizeof(struct thread_info) + stack_warn) {
+		pr_err("Err===> stack overflow, current stack usage %ld\n",
+		       THREAD_SIZE - remaining_stack);
+	}
+
+	if (remaining_stack < remaining_min)
+		remaining_min = remaining_stack;
+}
+#endif
+
 #ifdef CONFIG_GENERIC_IRQ_MULTI_HANDLER
 void (*handle_arch_irq)(struct pt_regs *) __ro_after_init;
 #endif
@@ -134,6 +155,14 @@ void __irq_wake_thread(struct irq_desc *desc, struct irqaction *action)
 	wake_up_process(action->thread);
 }
 
+#ifdef CONFIG_NVT_PROFILER
+irqreturn_t noinline __irq_action_handler(struct irq_desc *desc,
+		struct irqaction *action)
+{
+	return action->handler(desc->irq_data.irq, action->dev_id);
+}
+#endif
+
 irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags)
 {
 	irqreturn_t retval = IRQ_NONE;
@@ -153,7 +182,17 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 			lockdep_hardirq_threaded();
 
 		trace_irq_handler_entry(irq, action);
+#ifdef CONFIG_NVT_STACK_CHECK
+		check_stack_overflow();
+#endif
+
+#ifdef CONFIG_NVT_PROFILER
+
+		/* Make it an independent function so kprobe works */
+		res = __irq_action_handler(desc, action);
+#else
 		res = action->handler(irq, action->dev_id);
+#endif
 		trace_irq_handler_exit(irq, action, res);
 
 		if (WARN_ONCE(!irqs_disabled(),"irq %u handler %pS enabled interrupts\n",

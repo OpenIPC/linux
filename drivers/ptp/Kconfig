@@ -154,4 +154,17 @@ config PTP_1588_CLOCK_VMW
 	  To compile this driver as a module, choose M here: the module
 	  will be called ptp_vmw.
 
+config PTP_1588_CLOCK_NVT
+        tristate "Novatek PTP driver"
+        depends on PTP_1588_CLOCK=y
+        depends on PLAT_NOVATEK
+        help
+          This driver adds support for the Novatek SoC as a PTP clock.
+
+          The clock can be used in both wired and wireless networks
+          for PTP purposes.
+
+          To compile this driver as a module, choose M here: the module
+          will be called ptp_nvt.
+
 endmenu

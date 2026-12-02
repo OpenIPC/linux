@@ -113,6 +113,7 @@ endif
 
 source "drivers/usb/cdns3/Kconfig"
 
+#source "drivers/usb/nvtusb/Kconfig"
 source "drivers/usb/mtu3/Kconfig"
 
 source "drivers/usb/musb/Kconfig"
