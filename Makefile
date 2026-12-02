@@ -1288,7 +1288,7 @@ define filechk_version.h
 endef
 
 define filechk_nvtversion.h
-	echo -e "#define NVT_UTS_RELEASE \t\""$(KERNELVERSION)_$$($(CONFIG_SHELL) $(srctree)/scripts/setlocalversion --show-nvtver)"\""
+	printf '#define NVT_UTS_RELEASE \t"%s"\n' "$(KERNELVERSION)_$$($(CONFIG_SHELL) $(srctree)/scripts/setlocalversion --show-nvtver)"
 endef
 
 $(version_h): PATCHLEVEL := $(if $(PATCHLEVEL), $(PATCHLEVEL), 0)
