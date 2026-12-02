@@ -15,6 +15,7 @@
 #include <linux/kmod.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/err.h>
 #include <linux/of.h>
 
@@ -437,6 +438,59 @@ err_del_partitions:
 
 	return ret;
 }
+
+#ifdef CONFIG_MTD_SPLIT_LAYOUT
+/*
+ * master's partition named name, if add_mtd_device() took it: the split
+ * layout checks its table by this, since add_mtd_partitions() reports
+ * success past a partition it could not add, and takes its root from it
+ * rather than from whichever MTD device a global name lookup finds first.
+ */
+int mtd_split_part(struct mtd_info *master, const char *name)
+{
+	struct mtd_info *child;
+	int found = -ENODEV;
+
+	/* the index, read under the lock: a pointer could be freed under it */
+	mutex_lock(&mtd_get_master(master)->master.partitions_lock);
+	list_for_each_entry(child, &master->partitions, part.node)
+		if (!strcmp(child->name, name) &&
+		    device_is_registered(&child->dev)) {
+			found = child->index;
+			break;
+		}
+	mutex_unlock(&mtd_get_master(master)->master.partitions_lock);
+	return found;
+}
+
+/*
+ * Remove every partition of master, also one add_mtd_device() never took,
+ * which del_mtd_partitions() would leave on the list pointing at master:
+ * 0 when none is left, else the first error, and master must outlive the
+ * partitions still there.
+ */
+int mtd_split_del_parts(struct mtd_info *master)
+{
+	struct mtd_info *child, *next;
+	int ret, err = 0;
+
+	mutex_lock(&mtd_get_master(master)->master.partitions_lock);
+	list_for_each_entry_safe(child, next, &master->partitions, part.node) {
+		if (device_is_registered(&child->dev)) {
+			ret = del_mtd_device(child);
+			if (ret < 0) {
+				if (!err)
+					err = ret;
+				continue;
+			}
+		}
+		list_del(&child->part.node);
+		free_partition(child);
+	}
+	mutex_unlock(&mtd_get_master(master)->master.partitions_lock);
+	return err;
+}
+#endif
 
 static DEFINE_SPINLOCK(part_parser_lock);
 static LIST_HEAD(part_parsers);
