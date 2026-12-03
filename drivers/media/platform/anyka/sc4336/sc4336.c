@@ -105,14 +105,14 @@
  *   vts = 112000000 / (2800 * fps), DIV_ROUND_CLOSEST.
  *   30 fps -> 1333, 26 -> 1538, 25 -> 1600, 15 -> 2667.
  *
- * 1333 is 37 blanking lines above the 1296 active rows. sc4336_set_vts()
- * clamps only to [1, SC4336_VTS_MAX] (0x7fff). There is no vts_min, so
- * 1333 is accepted. The list's own 1500-line frame is 26.7 fps; 26 was a
- * policy clamp, not a silicon limit. 30 is the fastest whole rate that
- * still leaves vertical blanking at this pixel clock and HTS.
+ * 1333 is 37 blanking lines above the 1296 active rows. 30 is the fastest
+ * whole rate that still leaves vertical blanking at this clock and HTS.
+ * 1 fps would need 40000 lines, more than the VTS register permits;
+ * the longest supported integer-rate frame is 20000 lines at 2 fps.
  */
 #define SC4336_PCLK_HZ		112000000
 #define SC4336_HTS_DEF		2800
+#define SC4336_MIN_FPS		2
 #define SC4336_MAX_FPS		30
 #define SC4336_DEF_FPS		25
 
@@ -242,12 +242,12 @@ struct sc4336_priv {
 	u8 val_buf[2];
 	int current_fps;
 	int req_fps;		/* last rate ak_isp asked for, 0 = none */
-	int current_vts;
+	int current_vts;	/* zero if register timing is unknown */
 	unsigned int target_exp;
 	int analog_max;
 	int streaming;
 	int flip_mirror;	/* bit 0 flip, bit 1 mirror */
-	u8 reg_flip;		/* last value written to SC4336_REG_FLIP */
+	bool flip_mirror_set;	/* zero is also an explicit ISP request */
 	bool init_block_noted;
 	spinlock_t lock;	/* serialises runtime register writes */
 };
@@ -436,7 +436,7 @@ static int sc4336_clamp_fps(int fps)
 
 static int sc4336_fps_to_vts(int fps)
 {
-	if (fps < 1)
+	if (fps < SC4336_MIN_FPS)
 		return -EINVAL;
 	fps = sc4336_clamp_fps(fps);
 	return DIV_ROUND_CLOSEST(SC4336_PCLK_HZ, SC4336_HTS_DEF * fps);
@@ -461,7 +461,7 @@ static int sc4336_max_exp(int vts)
  *
  * Invariant: priv->lock serialises every multi-register transaction and every
  * update of the shadow state that transaction reads or writes (current_vts,
- * target_exp, current_fps, req_fps, analog_max, flip_mirror, reg_flip,
+ * target_exp, current_fps, req_fps, analog_max, flip_mirror, flip_mirror_set,
  * streaming). A sleeping call must never be made while it is held, and the
  * only call made inside it is the I2C helper above. A 16-bit register write is
  * two transfers, so without the lock an IRQ-context gain write could land
@@ -477,36 +477,36 @@ static int sc4336_max_exp(int vts)
  */
 static int __sc4336_set_vts(struct sc4336_priv *priv, int vts)
 {
-	int ret;
+	int actual, ret;
 
-	vts = clamp(vts, 1, SC4336_VTS_MAX);
 	ret = sc4336_write16(priv, SC4336_REG_VTS, vts);
-	if (!ret)
+	if (!ret) {
 		priv->current_vts = vts;
+		return 0;
+	}
+
+	/*
+	 * Either byte may have reached the sensor. Keep the old timing only
+	 * if readback proves it is intact; otherwise require reinitialization.
+	 */
+	if (sc4336_read16(priv, SC4336_REG_VTS, &actual) ||
+	    actual != priv->current_vts)
+		priv->current_vts = 0;
 	return ret;
 }
 
-static int sc4336_set_vts(struct sc4336_priv *priv, int vts)
-{
-	unsigned long flags;
-	int ret;
-
-	spin_lock_irqsave(&priv->lock, flags);
-	ret = __sc4336_set_vts(priv, vts);
-	spin_unlock_irqrestore(&priv->lock, flags);
-	return ret;
-}
-
-static int __sc4336_set_exp(struct sc4336_priv *priv, unsigned int exp)
+static int __sc4336_set_exp(struct sc4336_priv *priv, unsigned int exp, int vts)
 {
 	unsigned int h, m, l;
-	int max_exp;
+	unsigned int max_exp;
 	int ret;
 
-	max_exp = sc4336_max_exp(priv->current_vts);
+	if (!vts)
+		return -EIO;
+	max_exp = sc4336_max_exp(vts);
 	if (exp < SC4336_EXP_MIN)
 		exp = SC4336_EXP_MIN;
-	if ((int)exp > max_exp)
+	if (exp > max_exp)
 		exp = max_exp;
 
 	sc4336_exp_bytes(exp, &h, &m, &l);
@@ -522,34 +522,38 @@ static int __sc4336_set_exp(struct sc4336_priv *priv, unsigned int exp)
 static int sc4336_apply_fps(struct sc4336_priv *priv, int fps)
 {
 	unsigned long flags;
-	int vts;
-	int ret;
+	int vts, old_vts, ret;
 
 	vts = sc4336_fps_to_vts(fps);
 	if (vts < 0)
 		return vts;
 
 	spin_lock_irqsave(&priv->lock, flags);
+	old_vts = priv->current_vts;
+	if (!old_vts) {
+		ret = -EIO;
+		goto unlock;
+	}
+
 	/*
-	 * Longer frame: raise VTS, then exposure. Shorter frame: lower the
-	 * exposure first, then VTS (sc3332.c does the same).
+	 * Shorten exposure before shortening the frame, using the proposed
+	 * VTS as a limit without publishing it as the current timing.
 	 */
-	if (vts >= priv->current_vts) {
-		ret = __sc4336_set_vts(priv, vts);
-		if (!ret && priv->target_exp)
-			ret = __sc4336_set_exp(priv, priv->target_exp);
-	} else {
-		priv->current_vts = vts;
-		ret = 0;
-		if (priv->target_exp)
-			ret = __sc4336_set_exp(priv, priv->target_exp);
-		if (!ret)
-			ret = __sc4336_set_vts(priv, vts);
+	if (vts < old_vts && priv->target_exp) {
+		ret = __sc4336_set_exp(priv, priv->target_exp, vts);
+		if (ret)
+			goto unlock;
 	}
-	if (!ret) {
-		priv->current_fps = sc4336_clamp_fps(fps);
-		priv->req_fps = priv->current_fps;
-	}
+	ret = __sc4336_set_vts(priv, vts);
+	if (ret)
+		goto unlock;
+	priv->current_fps = sc4336_clamp_fps(fps);
+	priv->req_fps = priv->current_fps;
+
+	/* A longer frame can accommodate the requested exposure again. */
+	if (vts >= old_vts && priv->target_exp)
+		ret = __sc4336_set_exp(priv, priv->target_exp, vts);
+unlock:
 	spin_unlock_irqrestore(&priv->lock, flags);
 	return ret;
 }
@@ -572,11 +576,8 @@ static int __sc4336_apply_flip_mirror(struct sc4336_priv *priv, int enable)
 	int ret;
 
 	ret = sc4336_read8(priv->client, SC4336_REG_FLIP, &val);
-	if (ret) {
-		pr_warn("sc4336: flip register read failed (%d), using 0x%02x\n",
-			ret, priv->reg_flip);
-		val = priv->reg_flip;
-	}
+	if (ret)
+		return ret;
 	if (enable & BIT(FLIP_OFFSET))
 		val |= 0x60;
 	else
@@ -585,26 +586,7 @@ static int __sc4336_apply_flip_mirror(struct sc4336_priv *priv, int enable)
 		val |= 0x06;
 	else
 		val &= ~0x06;
-	ret = sc4336_write8(priv->client, SC4336_REG_FLIP, val);
-	if (!ret)
-		priv->reg_flip = val;
-	return ret;
-}
-
-static int sc4336_apply_flip_mirror(struct sc4336_priv *priv, int enable)
-{
-	unsigned long flags;
-	int ret;
-
-	/*
-	 * Read-modify-write, so the whole sequence must hold the lock: a gain
-	 * write between the read and the write cannot change 0x3221, but the
-	 * shared reg_flip shadow and the bus must move together.
-	 */
-	spin_lock_irqsave(&priv->lock, flags);
-	ret = __sc4336_apply_flip_mirror(priv, enable);
-	spin_unlock_irqrestore(&priv->lock, flags);
-	return ret;
+	return sc4336_write8(priv->client, SC4336_REG_FLIP, val);
 }
 
 /*
@@ -618,9 +600,12 @@ static int sc4336_set_flip_mirror(struct sc4336_priv *priv, int enable)
 	int ret = 0;
 
 	spin_lock_irqsave(&priv->lock, flags);
-	priv->flip_mirror = enable;
 	if (priv->streaming)
 		ret = __sc4336_apply_flip_mirror(priv, enable);
+	if (!ret) {
+		priv->flip_mirror = enable;
+		priv->flip_mirror_set = true;
+	}
 	spin_unlock_irqrestore(&priv->lock, flags);
 	return ret;
 }
@@ -702,19 +687,36 @@ static int sc4336_set_window(struct sc4336_priv *priv)
  */
 static int sc4336_write_mode(struct sc4336_priv *priv, int fps)
 {
-	unsigned int i;
 	unsigned long flags;
-	int hts = 0, ret;
+	unsigned int i, exp, max_exp;
+	u8 exp_h = 0, exp_m = 0, exp_l = 0;
+	int hts = 0, vts, ret;
+
+	vts = sc4336_fps_to_vts(fps);
+	if (vts < 0)
+		return vts;
 
 	for (i = 0; i < ARRAY_SIZE(sc4336_init_regs); i++) {
-		if (sc4336_init_regs[i].addr == SC4336_REG_CTRL_MODE)
+		const struct sc4336_reg *reg = &sc4336_init_regs[i];
+
+		if (reg->addr == SC4336_REG_CTRL_MODE)
 			continue;
-		ret = sc4336_write8(priv->client, sc4336_init_regs[i].addr,
-				    sc4336_init_regs[i].val);
+		ret = sc4336_write8(priv->client, reg->addr, reg->val);
 		if (ret) {
 			pr_err("sc4336: reg 0x%04x write failed (%d)\n",
-			       sc4336_init_regs[i].addr, ret);
+			       reg->addr, ret);
 			return ret;
+		}
+		switch (reg->addr) {
+		case SC4336_REG_EXP_H:
+			exp_h = reg->val;
+			break;
+		case SC4336_REG_EXP_M:
+			exp_m = reg->val;
+			break;
+		case SC4336_REG_EXP_L:
+			exp_l = reg->val;
+			break;
 		}
 	}
 
@@ -728,13 +730,21 @@ static int sc4336_write_mode(struct sc4336_priv *priv, int fps)
 		pr_warn("sc4336: line length %d, expected %d: frame rates will be off\n",
 			hts, SC4336_HTS_DEF);
 
-	ret = sc4336_set_vts(priv, sc4336_fps_to_vts(fps));
-	if (ret)
-		return ret;
+	/* Limit the table's exposure before the first frame. */
+	exp = ((exp_h & 0x0f) << 12) | (exp_m << 4) | (exp_l >> 4);
+	max_exp = sc4336_max_exp(vts);
 	spin_lock_irqsave(&priv->lock, flags);
-	priv->current_fps = sc4336_clamp_fps(fps);
+	ret = __sc4336_set_vts(priv, vts);
+	if (!ret && exp > max_exp)
+		ret = __sc4336_set_exp(priv, exp, vts);
+	if (!ret) {
+		priv->current_fps = sc4336_clamp_fps(fps);
+		priv->target_exp = min(exp, max_exp);
+	} else {
+		priv->current_vts = 0;
+	}
 	spin_unlock_irqrestore(&priv->lock, flags);
-	return 0;
+	return ret;
 }
 
 /*
@@ -745,26 +755,32 @@ static int sc4336_sen_init(void *arg, const struct sc4336_init_para *para)
 {
 	struct sc4336_priv *priv = arg;
 	unsigned long flags;
-	int fps = priv->req_fps > 0 ? priv->req_fps : SC4336_DEF_FPS;
-	int ret;
+	int fps, ret;
 
+	spin_lock_irqsave(&priv->lock, flags);
+	fps = priv->req_fps ? priv->req_fps : SC4336_DEF_FPS;
+	priv->streaming = 0;
+	priv->current_vts = 0;
+	spin_unlock_irqrestore(&priv->lock, flags);
 	ret = sc4336_write_mode(priv, fps);
 	if (ret)
 		return ret;
 
-	if (priv->flip_mirror) {
-		ret = sc4336_apply_flip_mirror(priv, priv->flip_mirror);
+	spin_lock_irqsave(&priv->lock, flags);
+	if (priv->flip_mirror_set) {
+		ret = __sc4336_apply_flip_mirror(priv, priv->flip_mirror);
 		if (ret)
-			return ret;
+			goto unlock;
 	}
 
 	ret = sc4336_write8(priv->client, SC4336_REG_CTRL_MODE,
 			    SC4336_MODE_STREAMING);
+	if (!ret)
+		priv->streaming = 1;
+unlock:
+	spin_unlock_irqrestore(&priv->lock, flags);
 	if (ret)
 		return ret;
-	spin_lock_irqsave(&priv->lock, flags);
-	priv->streaming = 1;
-	spin_unlock_irqrestore(&priv->lock, flags);
 	pr_info("sc4336: streaming %dx%d, vts %d (%d fps)\n",
 		SC4336_OUT_W, SC4336_OUT_H, priv->current_vts,
 		priv->current_fps);
@@ -861,7 +877,7 @@ static int sc4336_sen_update_exp(void *arg, unsigned int exp_time)
 
 	spin_lock_irqsave(&priv->lock, flags);
 	priv->target_exp = exp_time;
-	ret = __sc4336_set_exp(priv, exp_time);
+	ret = __sc4336_set_exp(priv, exp_time, priv->current_vts);
 	spin_unlock_irqrestore(&priv->lock, flags);
 	if (ret)
 		return ret;
@@ -930,8 +946,13 @@ static int sc4336_sen_get_mclk(void *arg)
 static int sc4336_sen_get_fps(void *arg)
 {
 	struct sc4336_priv *priv = arg;
+	unsigned long flags;
+	int fps;
 
-	return priv->current_fps;
+	spin_lock_irqsave(&priv->lock, flags);
+	fps = priv->current_vts ? priv->current_fps : -EIO;
+	spin_unlock_irqrestore(&priv->lock, flags);
+	return fps;
 }
 
 /* The sensor outputs exactly the ISP frame: no offset inside it. */
@@ -1168,6 +1189,7 @@ static int sc4336_core_s_ctrl(struct v4l2_subdev *sd, struct v4l2_control *ctrl)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(sd);
 	struct sc4336_priv *priv = to_sc4336(client);
+	unsigned long flags;
 
 	switch (ctrl->id) {
 	case SET_FPS_DIRECT:
@@ -1181,10 +1203,11 @@ static int sc4336_core_s_ctrl(struct v4l2_subdev *sd, struct v4l2_control *ctrl)
 		return 0;
 	case SET_INIT_FPS:
 		/* Rate for the next init, applied by sc4336_sen_init(). */
-		if (ctrl->value > 0) {
-			priv->req_fps = sc4336_clamp_fps(ctrl->value);
-			priv->current_fps = priv->req_fps;
-		}
+		if (ctrl->value < SC4336_MIN_FPS)
+			return -EINVAL;
+		spin_lock_irqsave(&priv->lock, flags);
+		priv->req_fps = sc4336_clamp_fps(ctrl->value);
+		spin_unlock_irqrestore(&priv->lock, flags);
 		return 0;
 	default:
 		break;
