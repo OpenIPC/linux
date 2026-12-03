@@ -10,6 +10,7 @@
  *
  * Registers are 8-bit addressed with 8-bit data.
  */
+#include <linux/errno.h>
 #include <linux/kernel.h>
 #include <linux/log2.h>
 #include "ak_sensor_common.h"
@@ -35,7 +36,6 @@
 #define A_GAIN_EFFECT_FRAMES	1
 
 static struct {
-	bool present;
 	int cur_vts;
 	int target_vts;
 	int target_exp;
@@ -114,15 +114,18 @@ static void h63p_update_vts_and_exp(void)
 static int h63p_init(const AK_ISP_SENSOR_INIT_PARA *para)
 {
 	AK_ISP_SENSOR_REG_INFO *preg_info = para->reg_info;
-	int hi, lo;
+	int hi, lo, ret;
 	int i;
 
 	for (i = 0; i < para->num; i++, preg_info++) {
-		if (preg_info->reg_addr == DELAY_FLAG)
+		if (preg_info->reg_addr == DELAY_FLAG) {
 			ak_sensor_mdelay(preg_info->value);
-		else
-			h63p_sensor_write_register(preg_info->reg_addr,
-						   preg_info->value);
+		} else {
+			ret = h63p_sensor_write_register(preg_info->reg_addr,
+							 preg_info->value);
+			if (ret < 0)
+				return ret;
+		}
 	}
 
 	h63p.cur_vts = 0;
@@ -149,10 +152,11 @@ static int h63p_probe_id(void)
 	int hi = h63p_sensor_read_register(0x0a);
 	int lo = h63p_sensor_read_register(0x0b);
 
-	h63p.present = hi >= 0 && lo >= 0 &&
-		       (((hi & 0xff) << 8) | (lo & 0xff)) == SENSOR_ID;
+	if (hi < 0 || lo < 0)
+		return 0;
 
-	return h63p.present ? SENSOR_ID : 0;
+	return ((((hi & 0xff) << 8) | (lo & 0xff)) == SENSOR_ID) ?
+	       SENSOR_ID : 0;
 }
 
 static int h63p_get_resolution(int *width, int *height)
@@ -218,6 +222,8 @@ static int h63p_set_power_on(const int pwdn_pin, const int reset_pin)
 	ak_sensor_set_pin_level(reset_pin, !SENSOR_RESET_LEVEL);
 	ak_sensor_mdelay(20);
 
+	h63p.cur_vts = 0;
+	h63p.target_exp = 0;
 	h63p.fps = SENSOR_MAX_FPS;
 	h63p.target_vts = SENSOR_LINES_PER_SEC / SENSOR_MAX_FPS;
 	return 0;
@@ -271,8 +277,8 @@ static int h63p_cmos_updata_a_gain(const unsigned int a_gain)
 	if ((fine + 16) * step < g16) {
 		if (fine < 15) {
 			fine++;
-		} else {
-			step = h63p_gain_step((gain >> 8) + 1);
+		} else if (step < 64) {
+			step <<= 1;
 			fine = 0;
 		}
 	}
