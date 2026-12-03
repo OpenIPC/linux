@@ -167,10 +167,12 @@ static inline u64 get_jiffies_64(void)
 #define time_is_after_eq_jiffies64(a) time_before_eq64(get_jiffies_64(), a)
 
 /*
- * Have the 32 bit jiffies value wrap 5 minutes after boot
- * so jiffies wrap bugs show up earlier.
+ * Start jiffies at 0, as Xiongmai's kernels for these SoCs do. Their
+ * user space derives a 32-bit millisecond clock from times() and treats
+ * any step backwards as an overflow: with the upstream -300*HZ start,
+ * times() wraps 5 minutes after boot and the DVR application reboots.
  */
-#define INITIAL_JIFFIES ((unsigned long)(unsigned int) (-300*HZ))
+#define INITIAL_JIFFIES 0UL
 
 /*
  * Change timeval to jiffies, trying to avoid the
