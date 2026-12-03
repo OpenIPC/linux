@@ -498,5 +498,20 @@
 			resets = <&crg 0x64 0>;
 			status = "disabled";
 		};
+
+		/*
+		 * Motion detection unit; data sheet interrupt 76 = SPI 44. The MDU
+		 * and the DDR test unit share one DDR port: PERIPHCTRL4 bit 15 = 0
+		 * gives it to the MDU, which the driver programs on every power-up.
+		 */
+		mdu: motion-detect@206c0000 {
+			compatible = "hisilicon,hi3520dv100-mdu";
+			reg = <0x206c0000 0x10000>;
+			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&crg HI3520DV100_MDU_CLK>;
+			resets = <&crg 0x68 0>;	/* PERI_CRG26 mdu_srst_req */
+			hisilicon,ddrt-select = <&sysctrl 0x3c 15 0>;
+			status = "disabled";
+		};
 	};
 };
