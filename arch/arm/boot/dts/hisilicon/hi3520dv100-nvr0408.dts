@@ -127,3 +127,7 @@
 &jpgd {
 	status = "okay";
 };
+
+&mdu {
+	status = "okay";
+};
