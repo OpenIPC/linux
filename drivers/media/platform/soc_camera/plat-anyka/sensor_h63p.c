@@ -32,9 +32,11 @@
 #define SENSOR_LINES_PER_SEC	22500
 #define VSYNC_ACTIVE_MS		32
 #define DELAY_FLAG		0xffff
+#define A_GAIN_EFFECT_FRAMES	1
 
 static struct {
 	bool present;
+	int cur_vts;
 	int target_vts;
 	int target_exp;
 	int fps;
@@ -68,16 +70,22 @@ static int h63p_sensor_write_register(int reg, int data)
 
 static int h63p_get_vts(void)
 {
-	int hi = h63p_sensor_read_register(0x23);
-	int lo = h63p_sensor_read_register(0x22);
+	int hi, lo;
 
+	if (h63p.cur_vts)
+		return h63p.cur_vts;
+
+	hi = h63p_sensor_read_register(0x23);
+	lo = h63p_sensor_read_register(0x22);
 	if (hi < 0 || lo < 0)
 		return 0;
-	return ((hi & 0xff) << 8) | (lo & 0xff);
+	h63p.cur_vts = ((hi & 0xff) << 8) | (lo & 0xff);
+	return h63p.cur_vts;
 }
 
 static void h63p_set_vts(int vts)
 {
+	h63p.cur_vts = vts;
 	h63p_sensor_write_register(0x23, (vts >> 8) & 0xff);
 	h63p_sensor_write_register(0x22, vts & 0xff);
 }
@@ -117,6 +125,7 @@ static int h63p_init(const AK_ISP_SENSOR_INIT_PARA *para)
 						   preg_info->value);
 	}
 
+	h63p.cur_vts = 0;
 	h63p.target_vts = h63p_get_vts();
 	hi = h63p_sensor_read_register(0x02);
 	lo = h63p_sensor_read_register(0x01);
@@ -269,7 +278,7 @@ static int h63p_cmos_updata_a_gain(const unsigned int a_gain)
 	}
 
 	h63p_sensor_write_register(0x00, (ilog2(step) << 4) | fine);
-	return 0;
+	return A_GAIN_EFFECT_FRAMES;
 }
 
 static int h63p_cmos_updata_exp_time(unsigned int exp_time)
