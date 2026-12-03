@@ -25,6 +25,7 @@ obj-$(CONFIG_SENSOR_GC1054)	+= sensor_gc1054.o
 obj-$(CONFIG_SENSOR_GC2053)	+= sensor_gc2053.o
 obj-$(CONFIG_SENSOR_H62)	+= sensor_h62.o
 obj-$(CONFIG_SENSOR_H63)	+= sensor_h63.o
+obj-$(CONFIG_SENSOR_H63P)	+= sensor_h63p.o
 obj-$(CONFIG_SENSOR_H65)	+= sensor_h65.o
 obj-$(CONFIG_SENSOR_IMX307)	+= sensor_imx307.o
 obj-$(CONFIG_SENSOR_PS5260)	+= sensor_ps5260.o
