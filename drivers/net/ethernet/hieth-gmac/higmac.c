@@ -201,6 +201,89 @@ next_phyaddr:
 
 __tagtable(CONFIG_HIETH_TAG, hieth_parse_tag);
 
+/*
+ * The PHY's address and interface as the board has them, from its ID.
+ *
+ * The configured ones are the SDK demo board's (RGMII, address 1), and a
+ * bootloader that sets them passes them in the tag above. A Xiongmai
+ * U-Boot passes none: it finds the PHY itself, and so does the Xiongmai
+ * kernel (AHB7004T-MH-V2, Hi3520DV300, V4.03.R11 firmware, 2020: its
+ * higmac reads the ID at addresses 1 and 2, takes the first that answers,
+ * and sets the interface from the ID; Xiongmai's U-Boot 2010.06 does the
+ * same at 2, then 1). Their boards carry 100 Mbit PHYs on MII or RMII, so
+ * a kernel left at RGMII has no network. The same here, in that order,
+ * then the rest of the bus:
+ *  - AR8035: RGMII;
+ *  - LAN8710/8720: RMII when its MODE strap (special modes, reg 18 bit 14)
+ *    says so, MII otherwise;
+ *  - IP101G: MII;
+ *  - any other: its address, the configured interface.
+ * The key is the Xiongmai code's: (ID1 << 16 | ID2) >> 10, the OUI bits
+ * and the model's top bits. The MAC's TX clock pad (MAC_TXCKOUT,
+ * muxctrl_reg77) follows the interface as both of theirs set it. With no
+ * PHY on the bus nothing changes.
+ */
+#define HIGMAC_TXCKOUT_MUX	0x120F0134	/* 1 RGMII, 2 MII, 3 RMII */
+
+static int higmac_phy_key(struct mii_bus *bus, int addr)
+{
+	int id1 = mdiobus_read(bus, addr, MII_PHYSID1);
+	int id2 = mdiobus_read(bus, addr, MII_PHYSID2);
+
+	if (id1 < 0 || id2 < 0 || id2 == 0 || id2 == 0xffff)
+		return -1;
+	return ((id1 << 16) | id2) >> 10;
+}
+
+static void higmac_phy_detect(struct higmac_netdev_local *ld,
+		struct higmac_board_info *bi)
+{
+	struct mii_bus *bus = ld->mii_bus_using;
+	void __iomem *mux;
+	int addr = -1, key = -1, k, v;
+
+	if (!bus)
+		return;
+	for (k = -2; k < PHY_MAX_ADDR && addr < 0; k++) {
+		int a = k < 0 ? k + 3 : k;	/* 1, 2, then 0..31 */
+
+		if (k >= 0 && (a == 1 || a == 2))
+			continue;
+		key = higmac_phy_key(bus, a);
+		if (key >= 0)
+			addr = a;
+	}
+	if (addr < 0) {
+		pr_info("higmac: no PHY on %s, keeping phy_addr=%d %s\n",
+			bus->id, bi->phy_addr, mii_to_str[bi->phy_intf]);
+		return;
+	}
+
+	bi->phy_addr = addr;
+	switch (key) {
+	case 0x1374:	/* AR8035 */
+		bi->phy_intf = PHY_INTERFACE_MODE_RGMII;
+		break;
+	case 0x90c3:	/* IP101G */
+		bi->phy_intf = PHY_INTERFACE_MODE_MII;
+		break;
+	case 0x01f0:	/* LAN8710/8720 */
+		v = mdiobus_read(bus, addr, 18);
+		bi->phy_intf = v >= 0 && (v & 0x4000) ?
+			PHY_INTERFACE_MODE_RMII : PHY_INTERFACE_MODE_MII;
+		break;
+	}
+
+	mux = ioremap(HIGMAC_TXCKOUT_MUX, 4);
+	if (mux) {
+		writel(bi->phy_intf == PHY_INTERFACE_MODE_MII ? 2 :
+		       bi->phy_intf == PHY_INTERFACE_MODE_RMII ? 3 : 1, mux);
+		iounmap(mux);
+	}
+	pr_info("higmac: PHY key 0x%04x at %d on %s: %s\n", key, addr,
+		bus->id, mii_to_str[bi->phy_intf]);
+}
+
 static int __init hieth_macaddr_parse_tag(const struct tag *tag)
 {
 	int i;
@@ -1470,6 +1553,10 @@ static int  higmac_dev_probe(struct platform_device *platdev)
 	ret = higmac_mdio_register();
 	if (ret)
 		goto _error_mdio_register;
+
+	/* 7.5) find the PHY the board has */
+	for_each_gmac_netdev_local_priv(ld, i)
+		higmac_phy_detect(ld, &higmac_board_info[i]);
 
 	/* 8) connect phy */
 	phy_register_fixups();
