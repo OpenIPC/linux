@@ -78,7 +78,7 @@ enum mixer_chnl_duration {
 
 #define HEADPHONE_DEFAULT_VOL           (HEADPHONE_GAIN_MAX - 2)
 #define LINEIN_DEFAULT_VOL               10
-#define MIC_DEFAULT_VOL                  6
+#define MIC_DEFAULT_VOL                  MIC_GAIN_MAX
 
 #define PLAYMODE_STATUS_HP 			(1)
 #define PLAYMODE_STATUS_SPEAKER 	(2)
@@ -351,8 +351,8 @@ void ak39_set_linein_gain(struct ak39_codec *codec, unsigned long gain)
 	unsigned long reg_val = 0;
 
 	reg_val = REG32(codec->analog_ctrl_base + ANALOG_CTRL_REG2);
-	reg_val &= ~(0xF<<6);
-	reg_val |= ((gain&0xF)<<6);
+	reg_val &= ~MASK_LINEIN_GAIN;
+	reg_val |= ((gain & 0xF) << LINEIN_GAIN_SHIFT);
 	REG32(codec->analog_ctrl_base + ANALOG_CTRL_REG2) = reg_val;
 }
 
@@ -1112,7 +1112,7 @@ void ak39_codec_dac_close(struct ak_codec_dai *dai)
 
 	REG32(codec->analog_ctrl_base + MULTIPLE_FUN_CTRL_REG1) &= (~(IN_DAAD_EN));// tdisable internal DAC/ADC
 	REG32(codec->analog_ctrl_base + CLOCK_CTRL_REG) &= (~(DAC_CLK_EN|DAC_DIV_VLD));// disable DAC CLK
-	REG32(codec->analog_ctrl_base + DAC_CONFIG_REG) &= (~DAC_CTRL_EN);// to disable DACs
+	REG32(codec->adda_cfg_base + DAC_CONFIG_REG) &= (~DAC_CTRL_EN);// to disable DACs
 }
 
 /**
@@ -1132,7 +1132,7 @@ unsigned long ak39_codec_set_dac_samplerate(struct ak_codec_dai *dai, unsigned i
 
 	//disable HCLK, and disable DAC interface
 	REG32(codec->analog_ctrl_base + HIGHSPEED_CLOCK_CTRL_REG) &= ~(DAC_HCLK_EN);
-	REG32(codec->analog_ctrl_base + DAC_CONFIG_REG) &= ~(DAC_CTRL_EN);
+	REG32(codec->adda_cfg_base + DAC_CONFIG_REG) &= ~(DAC_CTRL_EN);
 
 	set_dac_highspeed(codec, samplerate);
 	
@@ -1161,7 +1161,7 @@ unsigned long ak39_codec_set_dac_samplerate(struct ak_codec_dai *dai, unsigned i
 
 	//enable HCLK, and enable DAC interface
     REG32(codec->analog_ctrl_base + HIGHSPEED_CLOCK_CTRL_REG) |= (DAC_HCLK_EN);
-	REG32(codec->analog_ctrl_base + DAC_CONFIG_REG) |= (DAC_CTRL_EN);
+	REG32(codec->adda_cfg_base + DAC_CONFIG_REG) |= (DAC_CTRL_EN);
 
 	return out_sr;
 }
@@ -1269,7 +1269,7 @@ void ak39_codec_adc2_close(struct ak_codec_dai *dai)
 	REG32(codec->adda_cfg_base + ADC2_CONFIG_REG) &= ~ADC2_CTRL_EN;
 
 	//Power off adc2
-	REG32(codec->analog_ctrl_base + ANALOG_CTRL_REG2) |= PD_ADC2;
+	REG32(codec->analog_ctrl_base + ANALOG_CTRL_REG2) |= (PD_ADC2 | PD_S2D);
 
 	if((SOURCE_LINEIN << HP_IN_SHIFT) !=
 	   (REG32(codec->analog_ctrl_base + ANALOG_CTRL_REG1) & (SOURCE_LINEIN << HP_IN_SHIFT)))

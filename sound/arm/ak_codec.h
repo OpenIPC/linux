@@ -109,6 +109,8 @@
 #define MASK_PD_LINEIN	(0x3 << 19)
 #define PD_LINEIN_RUN	(0x1 << 20)
 #define PD_MIC			(1 << 21)
+#define LINEIN_GAIN_SHIFT 22
+#define MASK_LINEIN_GAIN  (0xF << LINEIN_GAIN_SHIFT)
 #define PD_S2D			(1 << 27)
 #define ADC_LIM        (1 << 28)
 #define MIC_GAINBST    (1 << 18)
