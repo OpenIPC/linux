@@ -34,18 +34,21 @@
 #define SPI_IF_ERASE_SECTOR_256K	(0x10)
 
 /*****************************************************************************/
+/*
+ * No quad modes: QE turns a chip's WP#/HOLD# pins into data lines, and boards
+ * that wire those pins as WP#/HOLD# (or leave them to the bootloader's
+ * choice) read garbage or stall in quad. OpenIPC keeps quad off on every
+ * SoC; Xiongmai's own U-Boot reads these boards dual with quad disabled.
+ * With no quad op chosen, the probe's qe_enable() clears QE.
+ */
 #define HIFMC_SPI_NOR_SUPPORT_READ	(SPI_IF_READ_STD \
 					| SPI_IF_READ_FAST \
 					| SPI_IF_READ_DUAL \
-					| SPI_IF_READ_DUAL_ADDR \
-					| SPI_IF_READ_QUAD \
-					| SPI_IF_READ_QUAD_ADDR)
+					| SPI_IF_READ_DUAL_ADDR)
 
 #define HIFMC_SPI_NOR_SUPPORT_WRITE	(SPI_IF_WRITE_STD \
 					| SPI_IF_WRITE_DUAL \
-					| SPI_IF_WRITE_DUAL_ADDR \
-					| SPI_IF_WRITE_QUAD \
-					| SPI_IF_WRITE_QUAD_ADDR)
+					| SPI_IF_WRITE_DUAL_ADDR)
 
 #define HIFMC_SPI_NOR_SUPPORT_MAX_DUMMY		7
 
