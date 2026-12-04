@@ -11,10 +11,10 @@
  * the memory size or partitions from them (stock U-Boot passes mem=43M
  * and spi_flash: partitions), so the chosen bootargs below are complete.
  *
- * Only what the stock firmware shows is described. The status LEDs,
- * the reset button, the IR cut filter, the speaker amplifier and the
- * pan/tilt motors are left out until their polarity and timing have
- * been measured on a camera.
+ * The reset button is a pin for OpenIPC's reset-button daemon; the IR-cut
+ * filter, IR LEDs and white light are divinus' night mode GPIOs (pads muxed
+ * here, lines requested by divinus). Pins, levels and the IR-cut pulse are
+ * the stock firmware's (board.cfg, apollo).
  */
 /dts-v1/;
 #include "fh8626v100.dtsi"
@@ -28,7 +28,7 @@
 	chosen {
 		stdout-path = "serial0:115200n8";
 		/* The squashfs root is the "rootfs" partition, mtdblock6 */
-		bootargs = "console=ttyS0,115200 root=/dev/mtdblock6 rootfstype=squashfs";
+		bootargs = "console=ttyS0,115200 panic=20 root=/dev/mtdblock6 rootfstype=squashfs init=/init";
 	};
 
 	memory@a0000000 {
@@ -79,6 +79,72 @@
 			no-map;
 		};
 	};
+
+	/*
+	 * Two unipolar steppers, dual-phase full steps, open loop. One cycle
+	 * is four phase transitions. Measured travel between the mechanical
+	 * stops: pan 520 cycles (about 355 degrees), tilt 230 cycles (about
+	 * 155 degrees). Phase order makes increasing positions pan right and
+	 * tilt up: pan 0 is the left stop, tilt 0 the down stop.
+	 *
+	 * The reference sequence is the vendor firmware's: pan 260 cycles
+	 * left, then 520 right against the right stop; tilt 230 up against
+	 * the up stop. 4.8 ms per transition while referencing, 8 ms for
+	 * positioning, never slower than 16 ms. The vendor firmware never
+	 * moves both motors at once; interleaving keeps one motor energized
+	 * at a time. Relative and continuous tilt stay above cycle 67.
+	 * Userspace goes to the default position (pan centre, tilt slightly
+	 * above level) after referencing.
+	 */
+	/*
+	 * Status LEDs, active high: U-Boot lights the red one; it stays on
+	 * through the boot until the status-led states take over.
+	 */
+	leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&status_led_pins>;
+
+		led-blue {
+			label = "blue:status";
+			gpios = <&gpio0 25 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-red {
+			label = "red:status";
+			gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
+			default-state = "keep";
+		};
+	};
+
+	ptz: pan-tilt {
+		compatible = "fullhan,fh8626-ptz";
+		pinctrl-names = "default";
+		pinctrl-0 = <&ptz_pins>;
+		/* pan coils D, C, B, A: GPIO11, GPIO1, GPIO2, GPIO3 */
+		h-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 1 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 2 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		/* tilt coils A, D, C, B: GPIO17, GPIO38, GPIO16, GPIO41 */
+		v-gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>,
+			  <&gpio1 6 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 16 GPIO_ACTIVE_HIGH>,
+			  <&gpio1 9 GPIO_ACTIVE_HIGH>;
+		h-upbound = <520>;
+		v-upbound = <230>;
+		max-pps = <208>;
+		min-pps = <62>;
+		positioning-pps = <125>;
+		interleave-axes;
+		require-homing;
+		h-home-to-upbound;
+		h-home-pre-cycles = <260>;
+		v-home-to-upbound;
+		v-soft-min = <67>;
+		default-position = <260 103>;
+	};
 };
 
 &timer {
@@ -113,8 +179,10 @@
 				read-only;
 			};
 			partition@10000 {
+				/* Tenda's U-Boot environment: read by Linux, never written */
 				label = "uboot-env";
 				reg = <0x010000 0x010000>;
+				read-only;
 			};
 			partition@20000 {
 				label = "uboot";
@@ -231,6 +299,20 @@
 	status = "okay";
 };
 
+/*
+ * Integrated codec: the microphone input and the speaker. The codec driver
+ * switches the amplifier (GPIO21) on only while a playback stream is
+ * prepared, after the DAC has settled muted, and off when it closes. High
+ * enables it: the vendor firmware holds it low (gpio_ao_mute_val 0) while
+ * nothing plays.
+ */
+&audio {
+	pinctrl-names = "default";
+	pinctrl-0 = <&speaker_pins>;
+	spk-gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
 /* U-Boot leaves the watchdog disabled; it starts when it is opened */
 &watchdog {
 	status = "okay";
@@ -244,3 +326,41 @@
 	memory-region = <&arc_memory>, <&arc_dma>;
 	status = "okay";
 };
+
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&reset_button_pins>, <&night_pins>;
+
+	/* IR-cut (GPIO4 day, GPIO5 night), IR LEDs GPIO26, white light GPIO28 */
+	night_pins: night {
+		groups = "gpio4_grp", "gpio5_grp", "gpio26_grp", "gpio28_grp";
+		function = "gpio";
+	};
+
+	/* Speaker amplifier mute, GPIO21 */
+	speaker_pins: speaker {
+		groups = "gpio21_grp";
+		function = "gpio";
+	};
+
+	status_led_pins: status-leds {
+		groups = "gpio25_grp", "gpio27_grp";
+		function = "gpio";
+	};
+
+	/* Pan and tilt phase outputs; bias and drive stay as reset */
+	ptz_pins: pan-tilt {
+		groups = "gpio1_grp", "gpio2_grp", "gpio3_grp", "gpio11_grp",
+			 "gpio16_grp", "gpio17_grp", "gpio38_grp", "gpio41_grp";
+		function = "gpio";
+	};
+
+	/* Reset button, GPIO43, active low */
+	reset_button_pins: reset-button {
+		groups = "gpio43_grp";
+		function = "gpio";
+		bias-disable;
+		fullhan,drive = <0>;
+	};
+};
+

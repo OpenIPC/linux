@@ -1,16 +1,48 @@
 Fullhan FH8626 pan-tilt motors
 
+Two unipolar stepper motors driven by GPIOs with dual-phase full steps and no
+position feedback. Positions are in cycles of four phase transitions over
+[0, upbound]; forward phase order (gpios[0]+[1], [1]+[2], [2]+[3], [3]+[0])
+increases the position. Userspace pans right and tilts up with increasing
+positions, so the phase order is chosen accordingly.
+
 Required properties:
 - compatible: "fullhan,fh8626-ptz"
 - h-gpios: four GPIO specifiers for the horizontal phases
 - v-gpios: four GPIO specifiers for the vertical phases
-- h-upbound: horizontal travel limit
-- v-upbound: vertical travel limit
-- max-pps: maximum step rate, in pulses per second
+- h-upbound: horizontal travel limit, in cycles
+- v-upbound: vertical travel limit, in cycles
+- max-pps: maximum step rate, in phase transitions per second; also the rate
+  of the reference sequence and of continuous motion at full speed
 
 Optional properties:
-- h-invert-dir: invert the horizontal direction
-- sequential-axes: move one axis at a time
+- min-pps: slowest step rate (default 20)
+- positioning-pps: rate of absolute and relative moves (default max-pps)
+- ramp-cycles: length of a linear acceleration ramp, in cycles (default 0,
+  no ramp)
+- h-invert-dir, v-invert-dir: reverse the phase order of an axis
+- sequential-axes: move one axis at a time; the vertical axis waits while
+  the horizontal axis moves
+- interleave-axes: move both axes together but energize one motor at a
+  time; step events of the two axes are time-multiplexed. Excludes
+  sequential-axes.
+- require-homing: refuse motion commands on an axis until its reference
+  sequence has completed
+- h-home-to-upbound, v-home-to-upbound: the reference stop of the axis is at
+  upbound rather than at 0
+- h-home-pre-cycles, v-home-pre-cycles: cycles moved away from the reference
+  stop before the reference leg (default 0)
+- h-soft-min, v-soft-min: relative and continuous moves stop at this
+  position; absolute moves and the reference sequence do not (default 0)
+- default-position: two cells, the horizontal and vertical position that
+  userspace returns to after referencing; reported as the default value of
+  the absolute position controls, never moved to by the driver
+
+The reference sequence of an axis moves h/v-home-pre-cycles away from the
+reference stop and then upbound cycles toward it, regardless of the position
+estimate, and assigns the stop position (0 or upbound). It runs only when
+userspace requests it (V4L2_CID_PAN_RESET / V4L2_CID_TILT_RESET); probe drives
+every phase low and moves nothing.
 
 A board comment may name the wired GPIOs.
 
@@ -31,4 +63,27 @@ Example:
 		max-pps = <500>;
 		h-invert-dir;
 		sequential-axes;
+	};
+
+	pan-tilt {
+		compatible = "fullhan,fh8626-ptz";
+		h-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 1 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 2 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		v-gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>,
+			  <&gpio1 6 GPIO_ACTIVE_HIGH>,
+			  <&gpio0 16 GPIO_ACTIVE_HIGH>,
+			  <&gpio1 9 GPIO_ACTIVE_HIGH>;
+		h-upbound = <520>;
+		v-upbound = <230>;
+		max-pps = <208>;
+		positioning-pps = <125>;
+		interleave-axes;
+		require-homing;
+		h-home-to-upbound;
+		h-home-pre-cycles = <260>;
+		v-home-to-upbound;
+		v-soft-min = <67>;
+		default-position = <260 103>;
 	};
