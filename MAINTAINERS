@@ -11740,6 +11740,13 @@ W:	http://www.hisilicon.com
 F:	Documentation/devicetree/bindings/spi/hisilicon,hisfc350.yaml
 F:	drivers/spi/spi-hisi-sfc-v3xx.c
 
+HISILICON VDH VIDEO DECODER DRIVER
+M:	Dylan Corrales <deathcamel58@gmail.com>
+L:	linux-media@vger.kernel.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/media/hisilicon,hi3536dv100-vdh.yaml
+F:	drivers/media/platform/hisilicon/hisi-vdh/
+
 HISILICON VGS VIDEO GRAPHICS SYSTEM DRIVER
 M:	Dylan Corrales <deathcamel58@gmail.com>
 L:	linux-media@vger.kernel.org

@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/hisilicon,hi3536dv100-vdh.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: HiSilicon Hi3536D V100 video decoder (VDH)
+
+maintainers:
+  - Dylan Corrales <deathcamel58@gmail.com>
+
+description: |
+  The video decoder of the Hi3536D V100 (the Hi3536E reports the same system
+  identification and is described the same way). It decodes H.265 (Main
+  profile) and H.264 (up to High profile) pictures of 128 x 128 to
+  3072 x 3072 pixels (H.264 at most 1984 pixels wide, the width of its stride
+  field). The hardware has no firmware: software provides the
+  parameter sets, the slice headers and the reference management, and the
+  decoder reads descriptor messages from memory and decodes the slice data
+  (a V4L2 stateless decoder). It reads and writes 32-bit physical addresses
+  and has no IOMMU, so it needs contiguous memory for its buffers.
+
+  The decoder window of 48 KiB is followed by a 4 KiB page that holds a few
+  glue registers of the decoder and the registers of the start code
+  detector (SCD) of the same block. The SCD has no node of its own: it shares
+  the clock, the resets and the DDR master port of the decoder. Its
+  interrupt can be described for completeness.
+
+  No data sheet has a register table for this block. The layout comes from
+  vendor code and was checked by decoding H.265 and H.264 pictures on a
+  Hi3536D board; the meaning of some status bits and the effect of the DDR
+  port priority are not verified.
+
+  The clock gate and the three soft resets are bits of PERI_CRG41 of the
+  clock and reset generator. The resets are asserted at power-on and have to
+  be released by software.
+
+properties:
+  compatible:
+    const: hisilicon,hi3536dv100-vdh
+
+  reg:
+    items:
+      - description: Decoder registers
+      - description: Glue registers (offset 0x000) and SCD registers (offset 0x800)
+
+  reg-names:
+    items:
+      - const: vdh
+      - const: top
+
+  interrupts:
+    minItems: 1
+    items:
+      - description: Decoding of a picture finished (SPI 21)
+      - description: SCD scan finished (SPI 23)
+
+  interrupt-names:
+    minItems: 1
+    items:
+      - const: vdh
+      - const: scd
+
+  clocks:
+    maxItems: 1
+    description:
+      Gate of the block (vdh_cken in the CRG).
+
+  resets:
+    items:
+      - description: Decoder reset (vdh_mfd_srst_req)
+      - description: SCD reset (vdh_scd_srst_req)
+      - description: Whole block reset (vdh_all_srst_req)
+
+  reset-names:
+    items:
+      - const: mfd
+      - const: scd
+      - const: all
+
+  hisilicon,misc-ctrl:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The MISC_CTRL block (syscon) that holds the DDR master priorities. It
+      is used to set the priority of the decoder port (reads and writes);
+      without it the priority is not changed.
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - interrupt-names
+  - clocks
+  - resets
+  - reset-names
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/hi3536dv100-clock.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+
+    video-codec@13200000 {
+        compatible = "hisilicon,hi3536dv100-vdh";
+        reg = <0x13200000 0xc000>, <0x1320c000 0x1000>;
+        reg-names = "vdh", "top";
+        interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH>,
+                     <GIC_SPI 23 IRQ_TYPE_LEVEL_HIGH>;
+        interrupt-names = "vdh", "scd";
+        clocks = <&crg HI3536DV100_VDH_CLK>;
+        resets = <&crg 0xa4 4>, <&crg 0xa4 5>, <&crg 0xa4 6>;
+        reset-names = "mfd", "scd", "all";
+        hisilicon,misc-ctrl = <&misc>;
+    };
