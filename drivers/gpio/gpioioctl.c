@@ -23,6 +23,15 @@
 #define SET_CMD         _IOW(SET_CMD_MAGIC, 0, unsigned int)
 #define INIT_CMD        _IOWR(INIT_CMD_MAGIC, 0, unsigned int)
 #define RESET_CMD       _IOW(RESET_CMD_MAGIC, 0, unsigned int)
+/*
+ * Xiongmai's NA51068 kernels (the AHB80N04R-MH's, AHB80N16T-LM-V2's and
+ * AHB88N04R-LM's) take two more, which their Sofia uses: _IOWR on 0xdd
+ * requests the pin and makes it an input (value 0) or drives it (else) --
+ * gpio_readbit_83XX sends it before every GET -- and _IOW on 0xdb makes a
+ * pin an input.
+ */
+#define DIR_CMD_XM      _IOWR(RESET_CMD_MAGIC, 0, unsigned int)
+#define INPUT_CMD_XM    _IOW(0xdb, 0, unsigned int)
 
 struct gpio_ioctl_data{
 	int gpio_num;
@@ -62,6 +71,24 @@ static long gpio_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			if (copy_from_user(&val, (struct gpio_ioctl_data *)arg, \
 				sizeof(struct gpio_ioctl_data)))
                                 return -EFAULT;
+
+			gpio_direction_input(val.gpio_num);
+			break;
+		case DIR_CMD_XM:
+			if (copy_from_user(&val, (struct gpio_ioctl_data *)arg, \
+				sizeof(struct gpio_ioctl_data)))
+				return -EFAULT;
+
+			gpio_request(val.gpio_num, "GPIOCTRL");
+			if (val.value)
+				gpio_direction_output(val.gpio_num, val.value);
+			else
+				gpio_direction_input(val.gpio_num);
+			break;
+		case INPUT_CMD_XM:
+			if (copy_from_user(&val, (struct gpio_ioctl_data *)arg, \
+				sizeof(struct gpio_ioctl_data)))
+				return -EFAULT;
 
 			gpio_direction_input(val.gpio_num);
 			break;
