@@ -40,6 +40,12 @@
 #define AK_CAM_SUB_DEF_WIDTH	640
 #define AK_CAM_SUB_DEF_HEIGHT	360
 
+#ifdef CONFIG_CPU_AK3918EV200
+/* EV200 ISP2 sub-channel line buffer holds 640 pixels; wider output corrupts
+ * frames or stalls the ISP, and widths >= 1024 wrap in the 10-bit field. */
+#define AK_CAM_SUB_MAX_WIDTH	640
+#endif
+
 enum ak_cam_list_state {
 	LIST_ZERO = 1,
 	LIST_ONE,
