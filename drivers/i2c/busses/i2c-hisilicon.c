@@ -299,32 +299,34 @@ int hi_i2c_wait_rxfifo_notempty(struct hi_i2c *pinfo)
 	unsigned int  i = 0;
 	int ret = 0;
 
+	/*
+	 * A device that does not answer (the controller aborts the transfer on
+	 * the NAK) fails here at once: this loop used to spin its full
+	 * I2C_WAIT_TIME_OUT, about 3 s on a Hi3520DV300, without yielding, so
+	 * every probe of an absent chip stalled the system and made the SPI NOR
+	 * driver's 2 s ready wait time out on a flash that had long finished.
+	 */
 	auto_status = readl(pinfo->regbase + I2C_AUTO_REG);
 	while ((auto_status & I2C_AUTO_RX_FIFO_NOT_EMPTY)
 			!= I2C_AUTO_RX_FIFO_NOT_EMPTY) {
+		int_raw_status = readl(pinfo->regbase + I2C_INTR_RAW_REG);
+		if ((int_raw_status & I2C_RAW_TX_ABORT) == I2C_RAW_TX_ABORT) {
+			pr_debug("hi_i2c: addr %#x: no answer, tx_abrt_cause %#x\n",
+				pinfo->msgs ? pinfo->msgs->addr : 0,
+				readl(pinfo->regbase + I2C_TX_ABRT_SRC));
+			hi_i2c_abortprocess(pinfo);
+			return -1;
+		}
 		if (i > I2C_WAIT_TIME_OUT) {
 			hi_err("wait timeout! auto_status: 0x%x\n",
 					auto_status);
-			ret = -1;
-			break;
+			return -1;
 		}
 		i++;
 
 		auto_status = readl(pinfo->regbase + I2C_AUTO_REG);
 		hi_msg("===== i: %d, auto_status: 0x%x\n", i, auto_status);
 	};
-
-	if (ret == -1) {
-		int_raw_status = readl(pinfo->regbase + I2C_INTR_RAW_REG);
-		if ((int_raw_status & I2C_RAW_TX_ABORT) == I2C_RAW_TX_ABORT) {
-			hi_err("transmit error, int_raw_status: 0x%x!\n",
-					int_raw_status);
-			hi_err("tx_abrt_cause is %x.\n",
-				readl(pinfo->regbase + I2C_TX_ABRT_SRC));
-			hi_i2c_abortprocess(pinfo);
-			ret = -1;
-		}
-	}
 
 	return ret;
 }
