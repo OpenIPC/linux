@@ -51,6 +51,20 @@ struct hi3536d_vou_plane {
 };
 
 /**
+ * struct hi3536d_vou_frame - the lines of one frame of the display channel
+ * @vtotal: lines per frame
+ * @vfp: lines of the vertical front porch
+ * @vbb: lines from the vertical sync to the first active line (sync and back porch)
+ * @line_ns: duration of one line in nanoseconds
+ *
+ * The timing line counter (DHD1_STATE) counts from the vertical sync, so the
+ * active lines are @vbb to @vtotal - @vfp - 1.
+ */
+struct hi3536d_vou_frame {
+	unsigned int vtotal, vfp, vbb, line_ns;
+};
+
+/**
  * struct hi3536d_vou - the video output unit
  * @drm: the DRM device
  * @base: the register window
@@ -73,6 +87,7 @@ struct hi3536d_vou_plane {
  *	disable only, the register accesses that need the HD clocks check it
  * @vblank_on: the vblank interrupt is wanted
  * @colorbar: show the color bar of the channel at the next mode set (debugfs)
+ * @frame: the lines of the current mode, written by the CRTC enable
  */
 struct hi3536d_vou {
 	struct drm_device drm;
@@ -96,6 +111,7 @@ struct hi3536d_vou {
 	bool hd_on;
 	bool vblank_on;
 	bool colorbar;
+	struct hi3536d_vou_frame frame;
 };
 
 #define to_vou(d)	container_of(d, struct hi3536d_vou, drm)

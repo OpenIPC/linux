@@ -13,6 +13,7 @@
  */
 
 #include <linux/bitfield.h>
+#include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/pm_runtime.h>
 
@@ -26,6 +27,12 @@
 
 #include "hi3536d_vou.h"
 #include "hi3536d_vou_regs.h"
+
+/* the timing line counter, the HD clocks must be on */
+static unsigned int hi3536d_vou_line(struct hi3536d_vou *vou)
+{
+	return FIELD_GET(VOU_DHD1_STATE_VCNT, vou_read(vou, VOU_DHD1_STATE));
+}
 
 /* Apply the interrupt enables: the diagnostics always, the vblank on demand. */
 static void hi3536d_vou_update_intmsk(struct hi3536d_vou *vou)
@@ -141,7 +148,7 @@ static bool hi3536d_vou_get_scanout_position(struct drm_crtc *crtc, bool in_vbla
 	struct hi3536d_vou *vou = to_vou(crtc->dev);
 	int vbb = mode->crtc_vtotal - mode->crtc_vdisplay -
 		  (mode->crtc_vsync_start - mode->crtc_vdisplay);
-	int line;
+	unsigned int line;
 
 	/* the registers are only readable while the HD domain is clocked */
 	if (!READ_ONCE(vou->hd_on))
@@ -149,7 +156,7 @@ static bool hi3536d_vou_get_scanout_position(struct drm_crtc *crtc, bool in_vbla
 
 	if (stime)
 		*stime = ktime_get();
-	line = FIELD_GET(VOU_DHD1_STATE_VCNT, vou_read(vou, VOU_DHD1_STATE));
+	line = hi3536d_vou_line(vou);
 	if (etime)
 		*etime = ktime_get();
 
@@ -232,6 +239,190 @@ static void hi3536d_vou_set_timing(struct hi3536d_vou *vou, const struct drm_dis
 		   VOU_DHD1_CTRL_IOP | (vou->colorbar ? VOU_DHD1_CTRL_CBAR_EN : 0));
 }
 
+/*
+ * The registers that take effect at once (the data sheet calls them instant
+ * registers: the mixer priorities, the color matrices) change the picture in
+ * the middle of the frame when they are written while it is scanned out. A
+ * layer that is added to the mixer in the middle of a frame makes the channel
+ * underflow (probably the layer has no data for the lines it is asked for
+ * until its next frame starts); a color matrix changes the colors from the
+ * line it is written at. These registers are written in the vertical
+ * blanking, between the last active line and a few lines before the layers are
+ * imported (vbb - 5, see VOU_VTTHD_PIPE_LINES). Silicon, vbb 35: a layer
+ * added to the mixer at line 25 or before, or at a line after the last active
+ * one, does not underflow, one added at line 30 or after, up to the last
+ * active line, does.
+ *
+ * The write is made with the interrupts off, between two reads of the line
+ * counter, and only if the counter is in the window with some lines to spare;
+ * otherwise the code waits for the next window. The window is the lines of
+ * the front porch and the lines from the vertical sync to VOU_BLANK_TAIL_LINES
+ * before the first active one: 0.3 to 1 ms in the modes of this driver.
+ */
+#define VOU_BLANK_TAIL_LINES	10
+/* the lines the write needs: the interrupts are off and the work is a few bus accesses */
+#define VOU_BLANK_GUARD_LINES	4
+/* the windows tried before the write is made anyway */
+#define VOU_BLANK_TRIES		4
+/* the last part of a wait is a busy wait: a sleep may overshoot the window */
+#define VOU_BLANK_BUSY_US	300
+
+/* the position of @line in the window: 0 is the first line after the last active one */
+static unsigned int hi3536d_vou_blank_pos(const struct hi3536d_vou_frame *f, unsigned int line)
+{
+	return (line + f->vfp) % f->vtotal;
+}
+
+/* the lines of the window: the front porch and the lines up to vbb - tail */
+static unsigned int hi3536d_vou_blank_len(const struct hi3536d_vou_frame *f, unsigned int tail)
+{
+	return f->vfp + (f->vbb >= tail ? f->vbb - tail + 1 : 0);
+}
+
+/*
+ * The lines until the window starts, 0 if the counter is in the window with
+ * @guard lines left.
+ */
+static unsigned int hi3536d_vou_blank_lines_to(const struct hi3536d_vou_frame *f,
+					       unsigned int len, unsigned int guard,
+					       unsigned int line)
+{
+	unsigned int pos = hi3536d_vou_blank_pos(f, line);
+
+	return pos + guard < len ? 0 : f->vtotal - pos;
+}
+
+/* wait until the counter is near or in the window: a sleep, then a busy wait */
+static void hi3536d_vou_blank_wait(struct hi3536d_vou *vou, unsigned int len, unsigned int guard)
+{
+	const struct hi3536d_vou_frame *f = &vou->frame;
+	unsigned int lines, us, pass;
+
+	for (pass = 0; pass < 3; pass++) {
+		lines = hi3536d_vou_blank_lines_to(f, len, guard, hi3536d_vou_line(vou));
+		if (!lines)
+			return;
+
+		us = DIV_ROUND_UP(lines * f->line_ns, 1000);
+		if (us > VOU_BLANK_BUSY_US)
+			usleep_range(us - VOU_BLANK_BUSY_US, us - VOU_BLANK_BUSY_US / 2);
+		else
+			udelay(us);
+	}
+}
+
+/*
+ * Run @write, which writes instant registers, in the vertical blanking if
+ * @sensitive (the change shows in the picture), else at once. A write that
+ * finds the counter outside of the window (a long interrupt, a preemption
+ * during the wait) is not made, the next window is awaited; after
+ * VOU_BLANK_TRIES windows it is made anyway, so that the state of the
+ * hardware cannot lag behind for good.
+ */
+static void hi3536d_vou_in_blanking(struct hi3536d_vou *vou, bool sensitive,
+				    void (*write)(struct hi3536d_vou *vou, const void *arg),
+				    const void *arg, const char *what)
+{
+	const struct hi3536d_vou_frame *f = &vou->frame;
+	unsigned int len, guard, try, line0 = 0, line1;
+	unsigned long flags;
+
+	/* nothing is scanned out while the channel is off */
+	if (!sensitive || !vou->hd_on || !f->vtotal) {
+		write(vou, arg);
+		return;
+	}
+
+	len = hi3536d_vou_blank_len(f, VOU_BLANK_TAIL_LINES);
+	guard = len > 2 * VOU_BLANK_GUARD_LINES ? VOU_BLANK_GUARD_LINES : 0;
+
+	for (try = 0; try < VOU_BLANK_TRIES; try++) {
+		hi3536d_vou_blank_wait(vou, len, guard);
+
+		local_irq_save(flags);
+		line0 = hi3536d_vou_line(vou);
+		if (hi3536d_vou_blank_lines_to(f, len, guard, line0)) {
+			local_irq_restore(flags);
+			dev_warn_ratelimited(vou->drm.dev,
+					     "%s: line %u is not in the blanking window of %u lines, waiting for the next one\n",
+					     what, line0, len);
+			continue;
+		}
+		write(vou, arg);
+		line1 = hi3536d_vou_line(vou);
+		local_irq_restore(flags);
+
+		if (hi3536d_vou_blank_pos(f, line1) >= len)
+			drm_err_ratelimited(&vou->drm,
+					    "%s: written at line %u, after the end of the blanking window\n",
+					    what, line1);
+		return;
+	}
+
+	drm_err_ratelimited(&vou->drm,
+			    "%s: no blanking window found in %u tries (line %u), written anyway\n",
+			    what, try, line0);
+	write(vou, arg);
+}
+
+/* the layer in slot @i of a CBM_MIX2 value, 0 for none */
+static u32 hi3536d_vou_mixer_slot(u32 mix, unsigned int i)
+{
+	return (mix >> (VOU_CBM_MIX2_SLOT_BITS * i)) & GENMASK(VOU_CBM_MIX2_SLOT_BITS - 1, 0);
+}
+
+static void hi3536d_vou_mixer_set(struct hi3536d_vou *vou, const void *arg)
+{
+	vou_write(vou, VOU_CBM_MIX2, *(const u32 *)arg);
+}
+
+/*
+ * Whether @mix adds a layer to @old or puts the layers of @old in another
+ * order. Taking a layer out is no such change: the layers that stay keep
+ * their order, and a layer that leaves has stopped fetching (its off update was
+ * imported). Silicon: taking an idle layer out at line 40, and writing the
+ * value that is there, did not disturb the picture.
+ */
+static bool hi3536d_vou_mixer_adds(u32 old, u32 mix)
+{
+	unsigned int i, j = 0;
+
+	for (i = 0; i < VOU_CBM_MIX2_SLOTS; i++) {
+		u32 code = hi3536d_vou_mixer_slot(mix, i);
+
+		if (!code)
+			continue;
+		/* the layers of @mix must appear in @old in the same order */
+		while (j < VOU_CBM_MIX2_SLOTS && hi3536d_vou_mixer_slot(old, j) != code)
+			j++;
+		if (j++ == VOU_CBM_MIX2_SLOTS)
+			return true;
+	}
+
+	return false;
+}
+
+/* The only place that writes the mixer priorities, see hi3536d_vou_in_blanking(). */
+static void hi3536d_vou_mixer_write(struct hi3536d_vou *vou, u32 mix)
+{
+	u32 old = vou_read(vou, VOU_CBM_MIX2);
+
+	if (old != mix)
+		hi3536d_vou_in_blanking(vou, hi3536d_vou_mixer_adds(old, mix),
+					hi3536d_vou_mixer_set, &mix, "mixer");
+}
+
+/* The lines of the mode, for the writes of the instant registers. */
+static void hi3536d_vou_set_frame(struct hi3536d_vou *vou, const struct drm_display_mode *m)
+{
+	struct hi3536d_vou_frame *f = &vou->frame;
+
+	f->vtotal = m->vtotal;
+	f->vfp = m->vsync_start - m->vdisplay;
+	f->vbb = m->vtotal - m->vdisplay - f->vfp;
+	f->line_ns = DIV_ROUND_CLOSEST_ULL((u64)m->htotal * 1000000, m->clock);
+}
+
 static void hi3536d_vou_crtc_atomic_enable(struct drm_crtc *crtc,
 					   struct drm_atomic_state *state)
 {
@@ -261,9 +452,10 @@ static void hi3536d_vou_crtc_atomic_enable(struct drm_crtc *crtc,
 	vou_write(vou, VOU_CBM_BKG2, FIELD_PREP(VOU_CBM_BKG2_Y, 0) |
 		  FIELD_PREP(VOU_CBM_BKG2_CB, VOU_CBM_BKG_CHROMA_MID) |
 		  FIELD_PREP(VOU_CBM_BKG2_CR, VOU_CBM_BKG_CHROMA_MID));
-	vou_write(vou, VOU_CBM_MIX2, 0);
+	hi3536d_vou_mixer_write(vou, 0);
 
 	hi3536d_vou_set_timing(vou, mode);
+	hi3536d_vou_set_frame(vou, mode);
 
 	spin_lock_irqsave(&vou->lock, flags);
 	vou->hd_on = true;
@@ -318,30 +510,86 @@ static void hi3536d_vou_crtc_atomic_disable(struct drm_crtc *crtc,
 	}
 }
 
+/* the code of a layer in the priority slots of the mixer */
+static u32 hi3536d_vou_mixer_code(struct hi3536d_vou *vou, struct drm_plane *plane)
+{
+	if (plane == &vou->g2.base)
+		return VOU_CBM_LAYER_G2;
+
+	return VOU_CBM_LAYER_G4;
+}
+
+/*
+ * Whether the new state of a plane shows it on the CRTC. The visible flag alone
+ * does not tell: the core does not update it when a plane is taken off the CRTC
+ * (the new state keeps the flag of the old one), and the plane checks do not
+ * either.
+ */
+static bool hi3536d_vou_plane_shown(struct drm_plane *plane, struct drm_crtc *crtc)
+{
+	return plane->state->crtc == crtc && plane->state->visible;
+}
+
 /*
  * The mixer blends the layers in its five priority slots, the first one at the
- * bottom: the layers that are shown go in the slot of their normalized zpos.
+ * bottom: the layers that are shown take the slots in the order of their
+ * normalized zpos. With @leaving a layer that is shown by the old state and
+ * not by the new one is kept in the order it had: a layer that is switched
+ * off must stay in the mixer until the update that switches it off has been
+ * imported, the hardware imports the registers of a layer only while the
+ * layer is in the mixer.
  */
-static void hi3536d_vou_update_mixer(struct hi3536d_vou *vou, struct drm_crtc *crtc)
+static void hi3536d_vou_update_mixer(struct hi3536d_vou *vou, struct drm_crtc *crtc,
+				     struct drm_atomic_state *state, bool leaving)
 {
+	struct drm_crtc_state *old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
+	struct {
+		u32 code;
+		unsigned int key;
+	} layer[VOU_CBM_MIX2_SLOTS], tmp;
+	unsigned int n = 0, i, j;
 	struct drm_plane *plane;
 	u32 mix = 0;
 
+	/* the sort key is twice the zpos, a layer that leaves goes below one that stays */
 	drm_atomic_crtc_for_each_plane(plane, crtc) {
-		unsigned int slot = plane->state->normalized_zpos;
-		u32 code;
-
-		if (!plane->state->visible || slot >= VOU_CBM_MIX2_SLOTS)
+		if (!hi3536d_vou_plane_shown(plane, crtc) || n == ARRAY_SIZE(layer))
 			continue;
 
-		if (plane == &vou->g2.base)
-			code = VOU_CBM_LAYER_G2;
-		else
-			code = VOU_CBM_LAYER_G4;
-		mix |= code << (VOU_CBM_MIX2_SLOT_BITS * slot);
+		layer[n].code = hi3536d_vou_mixer_code(vou, plane);
+		layer[n++].key = 2 * plane->state->normalized_zpos + 1;
 	}
 
-	vou_write(vou, VOU_CBM_MIX2, mix);
+	if (leaving && old_crtc_state) {
+		drm_for_each_plane_mask(plane, crtc->dev, old_crtc_state->plane_mask) {
+			struct drm_plane_state *old_state =
+				drm_atomic_get_old_plane_state(state, plane);
+
+			if (!old_state || !old_state->visible ||
+			    hi3536d_vou_plane_shown(plane, crtc) || n == ARRAY_SIZE(layer))
+				continue;
+
+			layer[n].code = hi3536d_vou_mixer_code(vou, plane);
+			layer[n++].key = 2 * old_state->normalized_zpos;
+		}
+	}
+
+	for (i = 1; i < n; i++) {
+		for (j = i; j > 0 && layer[j - 1].key > layer[j].key; j--) {
+			tmp = layer[j];
+			layer[j] = layer[j - 1];
+			layer[j - 1] = tmp;
+		}
+	}
+	for (i = 0; i < n; i++)
+		mix |= layer[i].code << (VOU_CBM_MIX2_SLOT_BITS * i);
+
+	hi3536d_vou_mixer_write(vou, mix);
+}
+
+static void hi3536d_vou_matrix_write(struct hi3536d_vou *vou, const void *arg)
+{
+	hi3536d_vou_vga_csc_update(vou, arg);
 }
 
 static int hi3536d_vou_crtc_atomic_check(struct drm_crtc *crtc,
@@ -356,6 +604,22 @@ static int hi3536d_vou_crtc_atomic_check(struct drm_crtc *crtc,
 	return 0;
 }
 
+/*
+ * The layers are bound to the mixer before the planes are programmed and a
+ * layer that is switched off is unbound after that (atomic_flush): a layer
+ * that is switched on must already be part of the picture the channel
+ * composes when its first registers are imported, and a layer that is
+ * switched off must still be part of it when its last registers are.
+ */
+static void hi3536d_vou_crtc_atomic_begin(struct drm_crtc *crtc,
+					  struct drm_atomic_state *state)
+{
+	struct hi3536d_vou *vou = to_vou(crtc->dev);
+
+	if (vou->hd_on && crtc->state->active)
+		hi3536d_vou_update_mixer(vou, crtc, state, true);
+}
+
 static void hi3536d_vou_crtc_atomic_flush(struct drm_crtc *crtc,
 					  struct drm_atomic_state *state)
 {
@@ -363,10 +627,11 @@ static void hi3536d_vou_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct drm_pending_vblank_event *event = crtc->state->event;
 
 	if (vou->hd_on && crtc->state->active) {
-		hi3536d_vou_update_mixer(vou, crtc);
+		hi3536d_vou_update_mixer(vou, crtc, state, false);
 		/* the matrix of a mode set is programmed by the encoder enable */
 		if (crtc->state->color_mgmt_changed && !drm_atomic_crtc_needs_modeset(crtc->state))
-			hi3536d_vou_vga_csc_update(vou, crtc->state);
+			hi3536d_vou_in_blanking(vou, true, hi3536d_vou_matrix_write, crtc->state,
+						"color matrix");
 	}
 
 	if (!event)
@@ -388,6 +653,7 @@ static const struct drm_crtc_helper_funcs hi3536d_vou_crtc_helper_funcs = {
 	.atomic_check = hi3536d_vou_crtc_atomic_check,
 	.atomic_enable = hi3536d_vou_crtc_atomic_enable,
 	.atomic_disable = hi3536d_vou_crtc_atomic_disable,
+	.atomic_begin = hi3536d_vou_crtc_atomic_begin,
 	.atomic_flush = hi3536d_vou_crtc_atomic_flush,
 	.get_scanout_position = hi3536d_vou_get_scanout_position,
 };
