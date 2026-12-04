@@ -697,6 +697,84 @@ static int hifmc100_reg_erase(struct mtd_info *mtd, struct erase_info *instr)
 }
 
 /*****************************************************************************/
+/*
+ * A register command with no address and up to two data bytes.
+ */
+static void hifmc100_reg_cmd(struct hifmc_host *host, u_char cmd,
+		const u_char *data, unsigned int len)
+{
+	struct hifmc_spi *spi = host->spi;
+	unsigned int reg, i;
+
+	for (i = 0; i < len; i++)
+		writeb(data[i], host->iobase + i);
+	hifmc_write(host, FMC_CMD, FMC_CMD_CMD1(cmd));
+	hifmc_write(host, FMC_OP_CFG, OP_CFG_FM_CS(spi->chipselect));
+	if (len)
+		hifmc_write(host, FMC_DATA_NUM, FMC_DATA_NUM_CNT(len));
+	reg = FMC_OP_CMD1_EN(ENABLE) | FMC_OP_REG_OP_START;
+	if (len)
+		reg |= FMC_OP_WRITE_DATA_EN(ENABLE);
+	hifmc_write(host, FMC_OP, reg);
+	FMC_CMD_WAIT_CPU_FINISH(host);
+	spi->driver->wait_ready(spi);
+}
+
+/*
+ * Lift every write protection a vendor bootloader left on the flash, as
+ * OpenIPC's spi-nor kernels do (hisilicon-hi3516ev200, "spi-nor global
+ * unlock"). Xiongmai's U-Boot (XmSpiNor_ProtMgr) locks its flash; under an
+ * OpenIPC kernel every erase of the settings partition then failed ("SPI nor
+ * wait ready timeout, status[0x23]", jffs2 "Putting on bad_list"; Xiongmai
+ * AHB7004T-MH-V2, W25Q128). Global Block/Sector Unlock (98h) clears the
+ * per-sector locks; then the protection bits: SR1's BP, TB, SEC and SRP
+ * (on Macronix BP and SRWD: its bit 6 is QE), SR2's CMP (Winbond, GD; written
+ * with SR1 as one two-byte WRSR, the way this driver sets QE, so QE and the
+ * one-time LB bits are written back as read), and SR3's WPS (Winbond:
+ * per-sector locking off). The status registers are logged before and after.
+ */
+static void hifmc100_global_unlock(struct hifmc_host *host)
+{
+	struct hifmc_spi *spi = host->spi;
+	int w = host->mid == MID_WINBOND, gd = host->mid == MID_GD;
+	int mx = host->mid == MID_MXIC;
+	u_char sr1, sr2 = 0, sr3 = 0, mask, buf[2];
+
+	if (spi->driver->wait_ready(spi))
+		return;
+	sr1 = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	if (w || gd || mx)
+		sr2 = spi_general_get_flash_register(spi, mx ? SPI_CMD_RDSR3 : SPI_CMD_RDCR);
+	if (w)
+		sr3 = spi_general_get_flash_register(spi, SPI_CMD_RDSR3);
+	pr_info("hifmc100: flash %#x status SR1 %#x SR2/CR %#x SR3 %#x\n",
+		host->mid, sr1, sr2, sr3);
+
+	spi->driver->write_enable(spi);
+	hifmc100_reg_cmd(host, 0x98, NULL, 0);	/* Global Block/Sector Unlock */
+
+	mask = mx ? 0xbc : 0xfc;
+	if ((sr1 & mask) || ((w || gd) && (sr2 & 0x40))) {
+		buf[0] = sr1 & ~mask & ~0x03;	/* WIP, WEL: read only */
+		buf[1] = (w || gd) ? (sr2 & ~0x40) : sr2;
+		spi->driver->write_enable(spi);
+		hifmc100_reg_cmd(host, SPI_CMD_WRSR, buf, (w || gd || mx) ? 2 : 1);
+	}
+	if (w && (sr3 & 0x04)) {
+		buf[0] = sr3 & ~0x04;
+		spi->driver->write_enable(spi);
+		hifmc100_reg_cmd(host, 0x11, buf, 1);	/* Write Status Register-3 */
+	}
+
+	sr1 = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	if (w || gd || mx)
+		sr2 = spi_general_get_flash_register(spi, mx ? SPI_CMD_RDSR3 : SPI_CMD_RDCR);
+	if (w)
+		sr3 = spi_general_get_flash_register(spi, SPI_CMD_RDSR3);
+	pr_info("hifmc100: unlocked, SR1 %#x SR2/CR %#x SR3 %#x\n", sr1, sr2, sr3);
+}
+
+/*****************************************************************************/
 int hifmc100_spi_nor_scan(struct hifmc_host *host)
 {
 	unsigned char cs;
@@ -719,6 +797,7 @@ int hifmc100_spi_nor_scan(struct hifmc_host *host)
 
 	FMC_PR(BT_DBG, "\t||-Initial mtd structure func hook\n");
 
+	hifmc100_global_unlock(host);
 #ifdef CONFIG_SPI_BLOCK_PROTECT
 	hifmc100_get_spi_lock_info(host);
 #endif
