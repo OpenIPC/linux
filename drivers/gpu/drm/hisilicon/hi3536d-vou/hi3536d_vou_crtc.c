@@ -319,9 +319,9 @@ static void hi3536d_vou_blank_wait(struct hi3536d_vou *vou, unsigned int len, un
  * VOU_BLANK_TRIES windows it is made anyway, so that the state of the
  * hardware cannot lag behind for good.
  */
-static void hi3536d_vou_in_blanking(struct hi3536d_vou *vou, bool sensitive,
-				    void (*write)(struct hi3536d_vou *vou, const void *arg),
-				    const void *arg, const char *what)
+void hi3536d_vou_in_blanking(struct hi3536d_vou *vou, bool sensitive,
+			     void (*write)(struct hi3536d_vou *vou, const void *arg),
+			     const void *arg, const char *what)
 {
 	const struct hi3536d_vou_frame *f = &vou->frame;
 	unsigned int len, guard, try, line0 = 0, line1;
@@ -500,6 +500,8 @@ static void hi3536d_vou_crtc_atomic_disable(struct drm_crtc *crtc,
 		hi3536d_vou_hd_power_off(vou);
 		/* the bus clock and the reset off */
 		pm_runtime_put_sync(vou->drm.dev);
+		/* the block is down: the layer reads nothing any more */
+		hi3536d_vou_video_release_fb(vou);
 	}
 
 	if (crtc->state->event && !crtc->state->active) {
@@ -515,6 +517,8 @@ static u32 hi3536d_vou_mixer_code(struct hi3536d_vou *vou, struct drm_plane *pla
 {
 	if (plane == &vou->g2.base)
 		return VOU_CBM_LAYER_G2;
+	if (plane == &vou->v3.base)
+		return VOU_CBM_LAYER_V3;
 
 	return VOU_CBM_LAYER_G4;
 }
@@ -678,6 +682,9 @@ int hi3536d_vou_crtc_init(struct hi3536d_vou *vou)
 					&hi3536d_vou_crtc_funcs, NULL);
 	if (ret)
 		return ret;
+
+	/* the primary and cursor planes were attached above, attach the overlay */
+	vou->v3.base.possible_crtcs = drm_crtc_mask(&vou->crtc);
 
 	drm_crtc_helper_add(&vou->crtc, &hi3536d_vou_crtc_helper_funcs);
 	/* a color transformation matrix, no look-up tables */

@@ -11,8 +11,8 @@ config DRM_HISI_HI3536D_VOU
 	select DRM_KMS_HELPER
 	help
 	  Choose this option for the video output unit (VOU, also called VDP)
-	  of the HiSilicon Hi3536D V100. One graphics layer is scanned out
-	  through the HD channel to the VGA DACs. The HDMI transmitter is not
-	  supported.
+	  of the HiSilicon Hi3536D V100. A graphics layer and the video layer
+	  V3 (NV12, NV21, NV16 and NV61 pictures) are scanned out through the
+	  HD channel to the VGA DACs. The HDMI transmitter is not supported.
 
 	  If M is selected the module will be called hi3536d-vou.
