@@ -44,3 +44,18 @@ config VIDEO_AK_CAM_SENSOR
 	  is brought up.
 
 	  If unsure, say N.
+
+config VIDEO_AK_AV130_SC4336
+	tristate "SmartSens SC4336 for the Anyka AK3918AV130 ISP"
+	depends on MACH_AK3918AV130 && I2C && VIDEO_V4L2 && OF && GPIOLIB
+	depends on m
+	help
+	  Build sensor_sc4336 for a 2304x1296 RAW10 sensor on a two-lane
+	  MIPI CSI-2 bus. This uses the AV130 package ISP ABI, not the
+	  source-built ISP2 sensor registry.
+
+	  Load the AV130 ak_i2c and ak_isp package modules before loading
+	  this module from the board's module loader. Enable this only on
+	  boards with an SC4336 and a 24 MHz sensor clock.
+
+	  If unsure, say N.
