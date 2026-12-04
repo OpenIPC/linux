@@ -30,3 +30,8 @@
 &gpiokeys {
 	status = "disabled";
 };
+
+/* AIN0 is a dedicated analog pad (not shared with any GPIO). */
+&saradc {
+	status = "okay";
+};
