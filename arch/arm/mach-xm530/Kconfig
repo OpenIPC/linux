@@ -21,9 +21,10 @@ config XM530_MACHINE_NAME
 	help
 	  The name /proc/cpuinfo reports as Hardware, which ipctool (and
 	  so ipcinfo and sysupgrade) takes as the chip name. The
-	  XM530V200, XM533, XM535 and XM232 boot this machine record,
-	  under the same machine ID, and their builds set their own name,
-	  as their vendor kernels do.
+	  XM530V200, XM533, XM535 and XM232, and the XM8520D ("xm580") and
+	  XM8521DV200 ("xm8520v200") DVRs, boot this machine record, under
+	  the same machine ID, and their builds set their own name, as their
+	  vendor kernels do.
 
 config XM530_SP804_LATCH
 	bool "SP804 clocksource reads a latched count (XM530V200)"
@@ -36,7 +37,7 @@ config XM530_SP804_LATCH
 	  directly. XM530, XM533 and XM535 read TimerValue.
 
 config XM530_V200
-	bool "V200-series clocks (XM530V200, XM533, XM535, XM232)"
+	bool "V200-series clocks (XM530V200, XM533, XM535, XM232, the DVRs)"
 	default n
 	help
 	  The V200 series' clocks are not the XM530's:
@@ -48,6 +49,35 @@ config XM530_V200
 	  - the PLLs are laid out differently, so the TWD local timers'
 	    rate cannot be derived from them the XM530's way: it is
 	    calibrated against the SP804 tick at boot.
+
+choice
+	prompt "SATA (the DVRs')"
+	default XM530_SATA_NONE
+	help
+	  The XM8520D and XM8521DV200 DVR chips have AHCI SATA controllers,
+	  which their vendor kernels register for the ahci_platform driver
+	  (CONFIG_SATA_AHCI_PLATFORM). The cameras have none.
+
+config XM530_SATA_NONE
+	bool "None (the cameras)"
+
+config XM530_SATA_XM8520D
+	bool "XM8520D: two ports, with their PHY set-up"
+	depends on SATA_AHCI_PLATFORM
+	help
+	  Controllers at 0x50500000 (IRQ 93) and 0x50600000 (IRQ 94), each
+	  set up as the vendor kernel's xm_sata0_init / xm_sata1_init do:
+	  its clock and reset, its PHY, then CAP and PI.
+
+config XM530_SATA_XM8521DV200
+	bool "XM8521DV200: one port"
+	depends on SATA_AHCI_PLATFORM
+	help
+	  A controller at 0x50500000 (IRQ 46), registered with no set-up,
+	  as its vendor kernel does; its firmware has no SATA module
+	  either.
+
+endchoice
 
 config DEFAULT_BUSCLK
 	int "DEFAULT_BUSCLK"
