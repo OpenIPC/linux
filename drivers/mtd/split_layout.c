@@ -190,14 +190,6 @@ int mtd_split_layout_register(struct mtd_info *master)
 	kfree(parts);
 	if (err == -ENODEV && mtd_split_del_parts(master))
 		err = -EBUSY;
-	/*
-	 * A table that could not be copied registers master itself in place of
-	 * its partitions (mtd_device_parse_register()), and the caller's
-	 * fallback would add it a second time: it goes too.
-	 */
-	if (err == -ENODEV && device_is_registered(&master->dev) &&
-	    del_mtd_device(master))
-		err = -EBUSY;
 	/* none of the table left, or -EBUSY: some of it still on master */
 	if (err)
 		return err;

@@ -9,8 +9,9 @@
  * them, two PHY settings (0x100e2000 for port 0, 0x100e3000 for port 1),
  * then CAP and PI, which this controller lets software write.
  *
- * XM8521DV200: one, at 0x50500000 (IRQ 46), with no set-up in its
- * vendor kernel (its xm_sata.ko module does that).
+ * XM8521DV200: one, at 0x50500000 (IRQ 46), registered with no set-up,
+ * as its vendor kernel does (no SATA code but the device, and no SATA
+ * module in its firmware).
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as

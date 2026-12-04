@@ -63,6 +63,7 @@ config XM530_SATA_NONE
 
 config XM530_SATA_XM8520D
 	bool "XM8520D: two ports, with their PHY set-up"
+	depends on SATA_AHCI_PLATFORM
 	help
 	  Controllers at 0x50500000 (IRQ 93) and 0x50600000 (IRQ 94), each
 	  set up as the vendor kernel's xm_sata0_init / xm_sata1_init do:
@@ -70,9 +71,11 @@ config XM530_SATA_XM8520D
 
 config XM530_SATA_XM8521DV200
 	bool "XM8521DV200: one port"
+	depends on SATA_AHCI_PLATFORM
 	help
-	  A controller at 0x50500000 (IRQ 46). Its vendor kernel does no
-	  set-up for it; its xm_sata.ko module does.
+	  A controller at 0x50500000 (IRQ 46), registered with no set-up,
+	  as its vendor kernel does; its firmware has no SATA module
+	  either.
 
 endchoice
 
