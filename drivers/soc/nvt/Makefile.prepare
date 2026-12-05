@@ -51,8 +51,8 @@ VOS_TARGET = $(realpath $(NVT_VOS_DIR))
 HDAL_SYMBOLIC = $(MYKERNEL_PATH)/drivers/soc/nvt/nvt_hdal/hdal
 HDAL_TARGET = $(realpath $(NVT_HDAL_DIR))
 OTP_DEFAULT_DIR = $(MYKERNEL_PATH)/drivers/soc/nvt/otp
-OTP_O_DIR = $(MYKERNEL_PATH)/$(O)/drivers/soc/nvt/otp
-OTP_KBUILD_OUTPUT_DIR = $(MYKERNEL_PATH)/$(KBUILD_OUTPUT)/drivers/soc/nvt/otp
+OTP_O_DIR = $(abspath $(objtree))/drivers/soc/nvt/otp
+OTP_KBUILD_OUTPUT_DIR = $(abspath $(objtree))/drivers/soc/nvt/otp
 
 $(PLATFORM_INC_SYMBOLIC): FORCE
 ifneq ($(notdir $(realpath $(PLATFORM_INC_SYMBOLIC))), $(PLATFORM_INC_TARGET))
