@@ -14,8 +14,9 @@
 #define _NA51090_NVT_SRAMCTL_H
 #include <linux/soc/nvt/rcw_macro.h>
 #include <linux/soc/nvt/nvt_type.h>
+#include <plat/hardware.h>
 //#define ENUM_DUMMY4WORD(m)
-#define NVT_SRAM_PHY_BASE 0xF0011000
+
 /*
     SRAM ShutDown ID
 

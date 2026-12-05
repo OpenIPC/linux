@@ -28,7 +28,7 @@
 #define NVT_GPIO_INT_TYPE    0x120
 #define NVT_GPIO_INT_POL     0x130
 #define NVT_GPIO_EDGE_TYPE   0x140
-#define NVT_GPIO_TO_CPU1     0x150
+#define NVT_GPIO_TO_CPU      0x150
 #define NVT_GPIO_TO_CPU2     0x160
 #define NVT_GPIO_TOTAL_SIZE  0x170
 
@@ -49,11 +49,5 @@
 
 /* GPIO total pin number */
 #define NVT_GPIO_NUMBER              (S_GPIO(S_GPIO_NUM))
-
-#define GPIO_DATA_NUM           7
-#define GPIO_IRQ_NUM            4
-#define NR_GPIO_IRQ_GROP_NUM    32
-#define GPIO_IRQ_TOTAL                  (GPIO_IRQ_NUM * NR_GPIO_IRQ_GROP_NUM)
-#define GPIO_IRQ_CON_NUM        12 // TYPE + POL + EDGE
 
 #endif /* __ASM_ARCH_NA51103_NVT_GPIO_H */

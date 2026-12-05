@@ -32,14 +32,14 @@ static void nvt_trigger_wdt_external(void)
 	void __iomem *CG_BASE = NULL;
 	void __iomem *WDT_BASE = NULL;
 
-	CG_BASE = ioremap_nocache(NVT_CG_BASE_PHYS, REG_REMAP_SIZE);
+	CG_BASE = ioremap(NVT_CG_BASE_PHYS, REG_REMAP_SIZE);
 	if (CG_BASE == NULL) {
-		printk("%s: remap CG base 0x%lx fail\r\n", __func__, NVT_CG_BASE_PHYS);
+		printk("%s: remap CG base 0x%lx fail\r\n", __func__, (unsigned long)NVT_CG_BASE_PHYS);
 		goto exit;
 	}
-	WDT_BASE = ioremap_nocache(NVT_WDT_BASE_PHYS, REG_REMAP_SIZE);
+	WDT_BASE = ioremap(NVT_WDT_BASE_PHYS, REG_REMAP_SIZE);
 	if (WDT_BASE == NULL) {
-		printk("%s: remap WDT base 0x%lx fail\r\n", __func__, NVT_WDT_BASE_PHYS);
+		printk("%s: remap WDT base 0x%lx fail\r\n", __func__, (unsigned long)NVT_WDT_BASE_PHYS);
 		goto exit;
 	}
 

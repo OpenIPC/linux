@@ -117,8 +117,6 @@ union SPI_CTRL_REG {		     /* SPI Control Register */
 	} bit;
 };
 
-
-
 #define SPI_IO_REG_OFS	0x04
 union SPI_IO_REG {			/* SPI IO Register */
 	uint32_t reg;
@@ -140,7 +138,6 @@ union SPI_IO_REG {			/* SPI IO Register */
 	} bit;
 };
 
-
 #define SPI_CONFIG_REG_OFS	0x08
 union SPI_CONFIG_REG {   		/* SPI Configuration Register */
 	uint32_t reg;
@@ -161,7 +158,6 @@ union SPI_CONFIG_REG {   		/* SPI Configuration Register */
 	} bit;
 };
 
-
 #define SPI_TIMING_REG_OFS	0x0C
 union SPI_TIMING_REG {		/* SPI Timing Register */
 	uint32_t reg;
@@ -172,7 +168,6 @@ union SPI_TIMING_REG {		/* SPI Timing Register */
 	unsigned int reserved2:3;
 	} bit;
 };
-
 
 #define SPI_FLASH_CTRL_REG_OFS	0x10
 union SPI_FLASH_CTRL_REG {		/* SPI Flash Control Register */
@@ -199,7 +194,6 @@ union SPI_DLY_CHAIN_REG {		/* SPI Delay Chain Register */
 	} bit;
 };
 
-
 #define SPI_STATUS_REG_OFS	0x18
 union SPI_STATUS_REG {			/* SPI Status Register */
 	uint32_t reg;
@@ -217,7 +211,6 @@ union SPI_STATUS_REG {			/* SPI Status Register */
 	unsigned int reserved5:22;
 	} bit;
 };
-
 
 #define SPI_INTEN_REG_OFS	0x1C
 union SPI_INTEN_REG {			/* SPI Status Register */

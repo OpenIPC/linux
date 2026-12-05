@@ -96,8 +96,8 @@ typedef enum
 #define PWM_INTE_MASK               0x00000FFF
 
 #define PWM_EN_SHIFT                16
-#define PWM_PWMCH_BITS              4
-#define PWM_ALLCH_BITS              4
+#define PWM_PWMCH_BITS              3
+#define PWM_ALLCH_BITS              3
 #define PWM_PER_CH_OFFSET           8
 
 #endif
