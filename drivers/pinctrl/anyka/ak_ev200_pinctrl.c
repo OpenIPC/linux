@@ -926,11 +926,9 @@ static int gpio_set_share(struct ak_pinctrl *pc, unsigned offset)
 	int sel;
 	unsigned long flags;
 
-	/* Pads 6-9, 64-75 and 83-84 select their GPIO/GPI function with
-	 * sel == 1; every other pad uses sel == 0. */
-	if ((6 <= offset && (offset <= 9)) ||
-			((64 <= offset) && (offset <= 75)) ||
-			((83 <= offset) && (offset <= 84)))
+	/* Pads 64-75 select GPIO with sel == 1; pads 6-9 use func0 (sel == 0,
+	 * writing 0b01 to CON1), and every other pad uses sel == 0. */
+	if (64 <= offset && offset <= 75)
 		sel = 1;
 	else
 		sel = 0;
@@ -1054,15 +1052,12 @@ static void ak_gpio_set(struct gpio_chip *chip, unsigned offset, int value)
 	unsigned int regval;
 
 	local_irq_save(flags);
-	if (AK_GPIO_OUT_LOW == value) {
-		regval = __raw_readl(reg);
-		regval &= ~(1<<bit);
-		__raw_writel(regval, reg);
-	} else if (AK_GPIO_OUT_HIGH == value) {
-		regval = __raw_readl(reg);
+	regval = __raw_readl(reg);
+	if (value)
 		regval |= (1<<bit);
-		__raw_writel(regval, reg);
-	}
+	else
+		regval &= ~(1<<bit);
+	__raw_writel(regval, reg);
 	local_irq_restore(flags);
 }
 
@@ -1359,11 +1354,14 @@ static void ak_pctl_pin_dbg_show(struct pinctrl_dev *pctldev,
 {
 	struct ak_pinctrl *pc = pinctrl_dev_get_drvdata(pctldev);
 	unsigned int fsel = ak_pinctrl_fsel_get(pc, offset);
-	const char *fname = ak_funcs[fsel];
+	const char *fname = fsel < ARRAY_SIZE(ak_funcs) ? ak_funcs[fsel] : "unclaimed";
+	unsigned int irq_type = pc->irq_type[offset];
+	const char *tname = (irq_type < ARRAY_SIZE(irq_type_names) &&
+			     irq_type_names[irq_type])
+		? irq_type_names[irq_type] : "unknown";
 	int irq = irq_find_mapping(pc->irq_domain, offset);
 
-	seq_printf(s, "function %s; irq %d (%s)",
-		fname, irq, irq_type_names[pc->irq_type[offset]]);
+	seq_printf(s, "function %s; irq %d (%s)", fname, irq, tname);
 }
 
 static void ak_pctl_dt_free_map(struct pinctrl_dev *pctldev,
