@@ -1,0 +1,3673 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Xiongmai NBD80N36RA-KL-V3: Novatek NA51103 (NT98332) in AArch64, as
+ * the board's loader runs it: two Cortex-A53s, the blocks at
+ * 0x2_F000_0000, the GIC at 0x2_FFF0_1000, PSCI through SMC.
+ *
+ * Taken from the device tree the board's Novatek loader carries (LZMA
+ * after the XMFDT32G tag at flash 0x10000), which its U-Boot hands to
+ * the kernel (stock firmware
+ * YK_HZXM_NBD80N36RA-KL-V3_V4.03.R11.7601.Nat.OnvifC.20260226).
+ * Dropped: the loader's own nodes (nvt_memory_cfg, nvt_info), the
+ * vendor partition table, and the HDAL software nodes (isf_*,
+ * msdcnvt*, ...), which describe no hardware. U-Boot rewrites /memory
+ * and /hdal-memory/media from ${osmem} at boot.
+ */
+
+/dts-v1/;
+
+/ {
+	model = "Xiongmai NBD80N36RA-KL-V3 (NT98332)";
+	compatible = "novatek,na51103", "nvt,ca53";
+	interrupt-parent = <&interrupt_controller>;
+	#address-cells = <0x02>;
+	#size-cells = <0x02>;
+
+	psci {
+		compatible = "arm,psci-0.2";
+		method = "smc";
+	};
+
+	cpus {
+		#address-cells = <0x02>;
+		#size-cells = <0x00>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x00 0x00>;
+			next-level-cache = <&l2>;
+			clock-frequency = <0x448b9b80>;
+			enable-method = "psci";
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53", "arm,armv8";
+			reg = <0x00 0x01>;
+			next-level-cache = <&l2>;
+			clock-frequency = <0x448b9b80>;
+			enable-method = "psci";
+		};
+
+		l2: l2-cache0 {
+			compatible = "cache";
+		};
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <0x01 0x0d 0x308 0x01 0x0e 0x308 0x01 0x0b 0x308 0x01 0x0a 0x308>;
+		clock-frequency = <0xb71b00>;
+		always-on;
+	};
+
+	pmu {
+		compatible = "arm,armv8-pmuv3";
+		interrupts = <0x00 0xd4 0x04 0x00 0xd5 0x04>;
+		interrupt-affinity = <&cpu0 &cpu1>;
+	};
+
+	interrupt_controller: interrupt-controller@2,fff00000 {
+		compatible = "arm,cortex-a7-gic";
+		#interrupt-cells = <0x03>;
+		#address-cells = <0x00>;
+		interrupt-controller;
+		reg = <0x02 0xfff01000 0x00 0x1000 0x02 0xfff02000 0x00 0x2000 0x02 0xfff04000 0x00 0x2000 0x02 0xfff06000 0x00 0x2000>;
+		interrupts = <0x01 0x09 0xf04>;
+	};
+
+	cg@2,f0020000 {
+		compatible = "nvt,core_clk";
+		reg = <0x02 0xf0020000 0x00 0x5000>;
+		reg-names = "cg_rc";
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	aliases {
+		serial0 = "/uart@2,f0280000";
+		serial1 = "/uart@2,f0290000";
+		serial2 = "/uart@2,f02a0000";
+		serial3 = "/uart@2,f02b0000";
+	};
+
+	uart@2,f0280000 {
+		compatible = "ns16550a";
+		reg = <0x02 0xf0280000 0x00 0x1000>;
+		clocks = <&clk_uart0>;
+		clock-names = "2f0280000.uart";
+		interrupts = <0x00 0x2b 0x04>;
+		reg-shift = <0x02>;
+		reg-io-width = <0x04>;
+		no-loopback-test = <0x01>;
+		clock-frequency = <0x2dc6c00>;
+		baud = <0x1c200>;
+		rx_trig_level = <0x03>;
+		hw_flowctrl = <0x00>;
+	};
+
+	uart@2,f0290000 {
+		compatible = "ns16550a";
+		reg = <0x02 0xf0290000 0x00 0x1000>;
+		interrupts = <0x00 0x2c 0x04>;
+		clocks = <&clk_uart1>;
+		clock-names = "2f0290000.uart";
+		reg-shift = <0x02>;
+		reg-io-width = <0x04>;
+		no-loopback-test = <0x01>;
+		clock-frequency = <0x2dc6c00>;
+		baud = <0x1c200>;
+		rx_trig_level = <0x03>;
+		hw_flowctrl = <0x00>;
+	};
+
+	uart@2,f02a0000 {
+		compatible = "ns16550a";
+		reg = <0x02 0xf02a0000 0x00 0x1000>;
+		clocks = <&clk_uart2>;
+		clock-names = "2f02a0000.uart";
+		interrupts = <0x00 0x2d 0x04>;
+		reg-shift = <0x02>;
+		reg-io-width = <0x04>;
+		no-loopback-test = <0x01>;
+		clock-frequency = <0x2dc6c00>;
+		baud = <0x1c200>;
+		rx_trig_level = <0x03>;
+	};
+
+	uart@2,f02b0000 {
+		compatible = "ns16550a";
+		reg = <0x02 0xf02b0000 0x00 0x1000>;
+		clocks = <&clk_uart3>;
+		clock-names = "2f02b0000.uart";
+		interrupts = <0x00 0x26 0x04>;
+		reg-shift = <0x02>;
+		reg-io-width = <0x04>;
+		no-loopback-test = <0x01>;
+		clock-frequency = <0x2dc6c00>;
+		baud = <0x1c200>;
+		rx_trig_level = <0x03>;
+	};
+
+	remote@2,f0130000 {
+		compatible = "nvt,nvt_remote";
+		reg = <0x02 0xf0130000 0x00 0x1000>;
+		clocks = <&remote_clk>;
+		clock-names = "remote_clk";
+		interrupts = <0x00 0x19 0x04>;
+	};
+
+	nand@2,f0180000 {
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		compatible = "nvt,nvt_spinand";
+		reg = <0x02 0xf0180000 0x00 0x1000>;
+		interrupts = <0x00 0x1d 0x04>;
+		clock-frequency = <0xb71b00>;
+		nvt-devname = "spi_nand.0";
+	};
+
+	nor@2,f0180000 {
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		clocks = <&clk_nand>;
+		clock-names = "2f0180000.nor";
+		compatible = "nvt,nvt_spinor";
+		reg = <0x02 0xf0180000 0x00 0x1000>;
+		interrupts = <0x00 0x1d 0x04>;
+		clock-frequency = <0xb71b00>;
+		nvt-devname = "spi_nor.0";
+		trace-stdtable = <0x01>;
+	};
+
+	gpio@2,f0040000 {
+		compatible = "nvt,nvt_gpio";
+		reg = <0x02 0xf0040000 0x00 0x10000>;
+		interrupts = <0x00 0x18 0x04 0x00 0x3e 0x04>;
+		interrupt-controller;
+		interrupt-parent = <&interrupt_controller>;
+		#interrupt-cells = <0x03>;
+		#gpio-cells = <0x02>;
+	};
+
+	eth0@2,f0440000 {
+		compatible = "nvt,synopsys_eth";
+		reg = <0x02 0xf0440000 0x00 0x10000>;
+		clocks = <&clk_eth0>;
+		interrupts = <0x00 0x0c 0x04>;
+		sp-clk = <0x01>;
+		ref-clk-out = <0x01>;
+	};
+
+	phy@2,f0443800 {
+		compatible = "nvt,eth_phy";
+		reg = <0x02 0xf0443800 0x00 0x400>;
+		led-inv = <0x00>;
+	};
+
+	sata@2f068 {
+		compatible = "novatech,nvt_sata100";
+		reg = <0x02 0xf0680000 0x00 0x1000 0x02 0xf06c0000 0x00 0x1000 0x02 0xf06e0000 0x00 0x8000>;
+		clocks = <&clk_sata1>;
+		clock-names = "2f0680000.sata";
+		interrupts = <0x00 0x0d 0x04>;
+		device-id = <0x01>;
+	};
+
+	sata@2f069 {
+		compatible = "novatech,nvt_sata100";
+		reg = <0x02 0xf0690000 0x00 0x1000 0x02 0xf06d0000 0x00 0x1000 0x02 0xf06f0000 0x00 0x8000>;
+		clocks = <&clk_sata2>;
+		clock-names = "2f0690000.sata";
+		interrupts = <0x00 0x0e 0x04>;
+		device-id = <0x02>;
+	};
+
+	usb20host@2,f0480000 {
+		compatible = "nvt,ehci-nvtivot";
+		reg = <0x02 0xf0480000 0x00 0x1000 0x02 0xf04e0000 0x00 0x1000>;
+		phy_reg = <0x02 0xf04e0000>;
+		clocks = <&clk_usb20_0>;
+		clock-names = "2f0480000.usb20host";
+		interrupts = <0x00 0x1b 0x04>;
+		channel = <0x00>;
+		power_gpio = <0x45 0x01>;
+		status = "okay";
+	};
+
+	usb20host@2,f0490000 {
+		compatible = "nvt,ehci-nvtivot";
+		reg = <0x02 0xf0490000 0x00 0x1000 0x02 0xf04f0000 0x00 0x1000>;
+		phy_reg = <0x02 0xf04f0000>;
+		clocks = <&clk_usb20_1>;
+		clock-names = "2f0490000.usb20host";
+		interrupts = <0x00 0x4e 0x04>;
+		channel = <0x01>;
+		status = "okay";
+	};
+
+	usb20@2,f0480000 {
+		compatible = "nvt,fotg200_udc";
+		reg = <0x02 0xf0480000 0x00 0x1000 0x02 0xf04e0000 0x00 0x1000>;
+		clocks = <&clk_usb20_0>;
+		clock-names = "2f0480000.usb20";
+		interrupts = <0x00 0x1b 0x04>;
+		channel = <0x00>;
+		status = "okay";
+	};
+
+	usb20@2,f0490000 {
+		compatible = "nvt,fotg200_udc";
+		reg = <0x02 0xf0490000 0x00 0x1000 0x02 0xf04f0000 0x00 0x1000>;
+		clocks = <&clk_usb20_1>;
+		clock-names = "2f0490000.usb20";
+		interrupts = <0x00 0x4e 0x04>;
+		channel = <0x01>;
+		status = "okay";
+	};
+
+	top@2,f0010000 {
+		compatible = "nvt,nvt_top";
+		reg = <0x02 0xf0010000 0x00 0x1100 0x02 0xf0030000 0x00 0x2000 0x02 0xf0040000 0x00 0x10000>;
+
+		uart {
+			pinmux = <0x111>;
+		};
+
+		i2c {
+			pinmux = <0x10010>;
+		};
+
+		sdio {
+			pinmux = <0x00>;
+		};
+
+		spi {
+			pinmux = <0x11>;
+		};
+
+		extclk {
+			pinmux = <0x00>;
+		};
+
+		ssp {
+			pinmux = <0x0f>;
+		};
+
+		lcd {
+			pinmux = <0x00>;
+		};
+
+		remote {
+			pinmux = <0x100>;
+		};
+
+		vcap {
+			pinmux = <0x00>;
+		};
+
+		eth {
+			pinmux = <0x701>;
+		};
+
+		misc {
+			pinmux = <0x46>;
+		};
+
+		pwm {
+			pinmux = <0x10>;
+		};
+
+		mipi {
+			pinmux = <0x00>;
+		};
+
+		jgpio2 {
+			pad_config = <0x70 0x00 0x08 0x02>;
+		};
+
+		jgpio3 {
+			pad_config = <0x74 0x00 0x0a 0x02>;
+		};
+
+		jgpio4 {
+			pad_config = <0x78 0x00 0x0c 0x02>;
+		};
+
+		pgpio16 {
+			pad_config = <0xa0 0x00 0x28 0x02>;
+		};
+
+		pgpio17 {
+			pad_config = <0xa4 0x00 0x2a 0x02>;
+		};
+
+		pgpio19 {
+			pad_config = <0xac 0x00 0x2e 0x02>;
+		};
+
+		dgpio0 {
+			pad_config = <0x80 0x00 0x18 0x02>;
+		};
+
+		dgpio1 {
+			pad_config = <0x84 0x00 0x1a 0x02>;
+		};
+
+		dgpio5 {
+			gpio_config = <0x85 0x01>;
+		};
+	};
+
+	nvt_hwtimer@2,f0140000 {
+		compatible = "nvt,nvt_hwtimer";
+		reg = <0x02 0xf0140000 0x00 0x30>;
+		clock-frequency = <0x7270e00>;
+		clocks = <&clk_timer2>;
+		interrupts = <0x00 0x53 0x04>;
+		index = <0x00>;
+	};
+
+	nvt_hwtime@2,f0170000 {
+		compatible = "nvt,nvt_hwtimer";
+		reg = <0x02 0xf0170000 0x00 0x30>;
+		clock-frequency = <0x7270e00>;
+		clocks = <&clk_timer3>;
+		interrupts = <0x00 0x54 0x04>;
+		index = <0x01>;
+	};
+
+	clocksource@2,f0140000 {
+		compatible = "nvt,nvt_clk_src";
+		reg = <0x02 0xf0140000 0x00 0x30>;
+		clock-frequency = <0x7270e00>;
+		clocks = <&clk_timer2>;
+		interrupts = <0x00 0x53 0x04>;
+	};
+
+	ptp_nvt@2,f0170000 {
+		compatible = "nvt,ptp-nvt";
+		reg = <0x02 0xf0170000 0x00 0x30>;
+		clock-frequency = <0x7270e00>;
+		clocks = <&clk_timer3>;
+		interrupts = <0x00 0x54 0x04>;
+	};
+
+	timer@2,f0100000 {
+		compatible = "nvt,nvt_timer";
+		reg = <0x02 0xf0100000 0x00 0x300>;
+		interrupts = <0x00 0x00 0x04>;
+	};
+
+	rtc@2,f0620000 {
+		compatible = "nvt,nvt_rtc";
+		reg = <0x02 0xf0620000 0x00 0x100>;
+		clocks = <&clk_rtc>;
+		clock-names = "2f0620000.rtc";
+		rtc_reset_date = <0x00>;
+		interrupts = <0x00 0x38 0x04>;
+	};
+
+	wdt@2,f0060000 {
+		compatible = "nvt,nvt_wdt";
+		reg = <0x02 0xf0060000 0x00 0x10000>;
+		clocks = <&clk_wdt>;
+		clock-names = "2f0060000.wdt";
+		interrupts = <0x00 0x39 0x04>;
+	};
+
+	nvt_arb@2,f0080000 {
+		compatible = "nvt,nvt_arb";
+		reg = <0x02 0xf0080000 0x00 0xa000 0x02 0xf00a0000 0x00 0xa000 0x02 0xf0110000 0x00 0xa000 0x02 0xf0510000 0x00 0xa000 0x02 0xf0011100 0x00 0x100>;
+		interrupts = <0x00 0x21 0x04>;
+	};
+
+	hwcp@2,f0330000 {
+		compatible = "nvt,nvt_hwcopy";
+		reg = <0x02 0xf0330000 0x00 0x100>;
+		clocks = <&clk_hwcp>;
+		clock-name = "2f0330000.hwcp";
+		interrupts = <0x00 0x46 0x04>;
+	};
+
+	dei@2,f0610000 {
+		compatible = "nvt,dei";
+		reg = <0x02 0xf0610000 0x00 0x204>;
+		clocks = <&clk_dei>;
+		clock-names = "2f0610000.dei";
+		interrupts = <0x00 0x06 0x04>;
+		host-id = <0x00>;
+	};
+
+	vpe@2,f0410000 {
+		compatible = "nvt,vpe";
+		reg = <0x02 0xf0410000 0x00 0x1040>;
+		clocks = <&clk_vpe>;
+		clock-names = "2f0410000.vpe";
+		interrupts = <0x00 0x03 0x04>;
+		host-id = <0x00>;
+	};
+
+	ssca@2,f0310000 {
+		compatible = "nvt,ssca";
+		reg = <0x02 0xf0310000 0x00 0xd0>;
+		clocks = <&clk_ssca>;
+		clock-names = "2f0310000.ssca";
+		interrupts = <0x00 0x4a 0x04>;
+	};
+
+	age@2,f03a0000 {
+		compatible = "nvt,age";
+		clocks = <&clk_age>;
+		clock-names = "2f03a0000.age";
+		reg = <0x02 0xf03a0000 0x00 0x424>;
+		interrupts = <0x00 0x10 0x04>;
+	};
+
+	vcap@2,f0700000 {
+		compatible = "nvt,vcap316";
+		reg = <0x02 0xf0700000 0x00 0x1a000>;
+		interrupts = <0x00 0x04 0x04>;
+		host-id = <0x00>;
+		clocks = <&vcap_aclk0 &vcap_aclk1 &vcap_aclk2 &vcap_mclk &vcap_ptclk &pll0 &pll6 &pll9 &pll11 &pll19>;
+		clock-names = "vcap_aclk_m0", "vcap_aclk_m1", "vcap_aclk_m2", "vcap_mclk", "vcap_patclk", "pll0", "pll6", "pll9", "pll11", "pll19";
+	};
+
+	thmal@2,f0890000 {
+		compatible = "nvt,thermal";
+		reg = <0x02 0xf0890000 0x00 0x100>;
+		default_trim = <0xe7>;
+		clocks = <&clk_thmal>;
+		clock-names = "2f0890000.thmal";
+	};
+
+	nvt_otp@2,f0630000 {
+		compatible = "nvt,nvt_otp";
+		reg = <0x02 0xf0630000 0x00 0x70>;
+	};
+
+	crypt@2,f0640000 {
+		compatible = "nvt,nvt_crypto";
+		reg = <0x02 0xf0640000 0x00 0x100>;
+		interrupts = <0x00 0x4f 0x04>;
+		clocks = <&clk_crypt>;
+		mclk = <0x00>;
+	};
+
+	hash@2,f0650000 {
+		compatible = "nvt,nvt_hash";
+		reg = <0x02 0xf0650000 0x00 0x100>;
+		interrupts = <0x00 0x2e 0x04>;
+		clocks = <&clk_hash>;
+		mclk = <0x00>;
+	};
+
+	rsa@2,f0660000 {
+		compatible = "nvt,nvt_rsa";
+		reg = <0x02 0xf0660000 0x00 0x100>;
+		interrupts = <0x00 0x30 0x04>;
+		clocks = <&clk_rsa>;
+		mclk = <0x00>;
+	};
+
+	dai@,f0860000 {
+		compatible = "nvt,nvt_dai";
+		reg = <0x02 0xf0850000 0x00 0x500 0x02 0xf0860000 0x00 0x500 0x02 0xf0220000 0x00 0x500 0x02 0xf0230000 0x00 0x500 0x02 0xf0870000 0x00 0x500>;
+		interrupts = <0x00 0x0f 0x04 0x00 0x22 0x04 0x00 0x23 0x04 0x00 0x24 0x04 0x00 0x25 0x04>;
+	};
+
+	ai@2,f0420000 {
+		compatible = "nvt,kdrv_ai";
+		reg = <0x02 0xf0420000 0x00 0x240 0x02 0xf0430000 0x00 0x174 0x02 0xf0400000 0x00 0x280>;
+		interrupts = <0x00 0x48 0x04 0x00 0x49 0x04 0x00 0x4b 0x04>;
+		clock-frequency = <0x23c34600 0x23c34600 0x23c34600>;
+	};
+
+	extclk_src {
+		extclk_from = <0x00>;
+		extclk2_from = <0x01>;
+		extclk3_from = <0x02>;
+		extclk4_from = <0x03>;
+	};
+
+	pwm@2,f0120000 {
+		compatible = "nvt,nvt_pwm";
+		reg = <0x02 0xf0120000 0x00 0x2000>;
+		interrupts = <0x00 0x1a 0x04>;
+		clocks = <&clk_pwm0 &clk_pwm1 &clk_pwm2>;
+		clock-names = "2f0120000.pwm0", "2f0120000.pwm1", "2f0120000.pwm2";
+	};
+
+	pwr@0x0 {
+		compatible = "nvt,nvt_pwr";
+	};
+
+	spi@2,f0270000 {
+		compatible = "nvt,nvt_spi";
+		reg = <0x02 0xf0270000 0x00 0x1000>;
+		interrupts = <0x00 0x02 0x04>;
+		nvt-devname = <0x00>;
+	};
+
+	drvdump {
+		compatible = "nvt,nvt_drvdump";
+	};
+
+	i2c@2,f01c0000 {
+		compatible = "nvt,nvt_i2c";
+		reg = <0x02 0xf01c0000 0x00 0x1000>;
+		interrupts = <0x00 0x29 0x04>;
+		clock-frequency = <0x186a0>;
+		id = <0x00>;
+		clocks = <&clk_i2c0>;
+		clock-names = "2f01c0000.i2c";
+		gsr = <0x05>;
+		tsr = <0x50>;
+		auto_rst = <0x01>;
+		auto_busclear = <0x01>;
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+	};
+
+	i2c2@2,f01d0000 {
+		compatible = "nvt,nvt_i2c";
+		reg = <0x02 0xf01d0000 0x00 0x1000>;
+		interrupts = <0x00 0x2a 0x04>;
+		clock-frequency = <0x186a0>;
+		id = <0x01>;
+		clocks = <&clk_i2c1>;
+		clock-names = "2f01d0000.i2c2";
+		gsr = <0x05>;
+		tsr = <0x50>;
+		auto_rst = <0x01>;
+		auto_busclear = <0x01>;
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+	};
+
+	i2c3@2,f01e0000 {
+		compatible = "nvt,nvt_i2c";
+		reg = <0x02 0xf01e0000 0x00 0x1000>;
+		interrupts = <0x00 0x3c 0x04>;
+		clock-frequency = <0x186a0>;
+		id = <0x02>;
+		clocks = <&clk_i2c2>;
+		clock-names = "2f01e0000.i2c3";
+		gsr = <0x05>;
+		tsr = <0x50>;
+		auto_rst = <0x01>;
+		auto_busclear = <0x01>;
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+	};
+
+	i2c4@2,f01f0000 {
+		compatible = "nvt,nvt_i2c";
+		reg = <0x02 0xf01f0000 0x00 0x1000>;
+		interrupts = <0x00 0x32 0x04>;
+		clock-frequency = <0x186a0>;
+		id = <0x03>;
+		clocks = <&clk_i2c3>;
+		clock-names = "2f01f0000.i2c4";
+		gsr = <0x05>;
+		tsr = <0x50>;
+		auto_rst = <0x01>;
+		auto_busclear = <0x01>;
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+	};
+
+	audio_i2s_part {
+		i2s = <0x00 0x01 0x02 0x00 0x10 0x1f40 0x3e800 0x01 0x01 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x02 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x03 0x00 0x10 0x00 0x10 0x1f40 0x1f4000 0x01 0x06 0x01 0x01 0x00 0x10 0xbb80 0x2ee000 0x01>;
+	};
+
+	lcd2@2,f0820000 {
+		compatible = "nvt,lcd200";
+		reg = <0x02 0xf0820000 0x00 0x10000>;
+		interrupts = <0x00 0x14 0x04>;
+		device-id = <0x00>;
+	};
+
+	lcd3@2,f0800000 {
+		compatible = "nvt,lcd300";
+		reg = <0x02 0xf0800000 0x00 0x10000>;
+		interrupts = <0x00 0x12 0x04>;
+		device-id = <0x00>;
+	};
+
+	lcd3@2,f0810000 {
+		compatible = "nvt,lcd300_1";
+		reg = <0x02 0xf0810000 0x00 0x10000>;
+		interrupts = <0x00 0x13 0x04>;
+		device-id = <0x00>;
+	};
+
+	hdmi@0 {
+		compatible = "nvt,hdmi_top";
+		reg = <0x02 0xf0880000 0x00 0x1000>;
+		clocks = <&clk_hdmi>;
+		clock-names = "2f0880000.hdmi";
+		interrupts = <0x00 0x34 0x04>;
+		device-id = <0x00>;
+	};
+
+	tve@0 {
+		compatible = "nvt,tve100";
+		reg = <0x02 0xf0840000 0x00 0x1000>;
+		clocks = <&clk_tve>;
+		clock-names = "2f0840000.tve";
+		interrupts = <0x00 0x33 0x04>;
+		device-id = <0x00>;
+	};
+
+	h26xd@2,f0600000 {
+		compatible = "nvt,h26xdec";
+		reg = <0x02 0xf0600000 0x00 0xa000>;
+		interrupts = <0x00 0x09 0x04>;
+		clocks = <&h264d_mclk &h264d_aclk &h265d_mclk &h265d_aclk &h264d_pclk>;
+		clock-names = "h264d_mclk", "h264d_aclk", "h265d_mclk", "h265d_aclk", "h264d_pclk";
+		device-id = <0x00>;
+	};
+
+	osg@2,f0300000 {
+		compatible = "nvt,nvt_osg";
+		reg = <0x02 0xf0300000 0x00 0x1000>;
+		interrupts = <0x00 0x0a 0x04>;
+		clocks = <&clk_osg>;
+		clock-names = "2f0300000.osg";
+	};
+
+	venc@2,f0500000 {
+		compatible = "nvt,venc";
+		reg = <0x02 0xf0500000 0x00 0x8000>;
+		interrupts = <0x00 0x07 0x04>;
+		device-id = <0x00>;
+	};
+
+	jpeg@2,f0320000 {
+		compatible = "nvt,kdrv_jpg";
+		reg = <0x02 0xf0320000 0x00 0x3000>;
+		interrupts = <0x00 0x11 0x04>;
+		clocks = <&clk_jpeg &jpeg_pclk>;
+		clock-names = "2f0320000.jpeg", "jpeg_pclk";
+		device-id = <0x00>;
+	};
+
+	memory {
+		device_type = "memory";
+		reg = <0x00 0x00 0x00 0x9600000>;
+	};
+
+	reserved-memory {
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		ranges;
+
+		atf@0x01F00000 {
+			reg = <0x00 0x1f00000 0x00 0x100000>;
+			no-map;
+		};
+	};
+
+	nvt_os_mem {
+		compatible = "nvt,nvt_os_mem";
+	};
+
+	nvtfmem {
+		compatible = "nvt,nvt_fmem";
+	};
+
+	hdal-memory {
+		#address-cells = <0x04>;
+		#size-cells = <0x02>;
+
+		media {
+			reg = <0x00 0x00 0x00 0x9600000 0x00 0x16a00000>;
+		};
+	};
+
+	nvt_chip_mapping {
+		#address-cells = <0x04>;
+		#size-cells = <0x02>;
+
+		dram_map {
+			reg = <0x00 0x00 0x00 0x00 0x00 0x40000000>;
+		};
+	};
+
+	nvt-clk {
+
+		reserved: reserved {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x00>;
+			clock-output-names = "reserved";
+		};
+
+		pautogating: PAUTOGATING {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x00>;
+			clock-output-names = "PAUTOGATING";
+		};
+
+		ext: ext {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x00>;
+			clock-output-names = "ext";
+		};
+
+		ext2: ext2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x00>;
+			clock-output-names = "ext2";
+		};
+
+		cnn_sram_cpu: cnn_sram_cpu {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x00>;
+			clock-output-names = "cnn_sram_cpu";
+		};
+
+		cnn_sram_cnn: cnn_sram_cnn {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x00>;
+			clock-output-names = "cnn_sram_cnn";
+		};
+
+		osc_in: osc_in {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0xb71b00>;
+			clock-output-names = "osc_in";
+		};
+
+		osc_rtc: osc_rtc {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x8000>;
+			clock-output-names = "osc_rtc";
+		};
+
+		fix480m: fix480m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x1c9c3800>;
+			clock-output-names = "fix480m";
+		};
+
+		fix360m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x15752a00>;
+			clock-output-names = "fix360m";
+		};
+
+		fix320m: fix320m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x1312d000>;
+			clock-output-names = "fix320m";
+		};
+
+		fix240m: fix240m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0xe4e1c00>;
+			clock-output-names = "fix240m";
+		};
+
+		fix192m: fix192m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0xb71b000>;
+			clock-output-names = "fix192m";
+		};
+
+		fix160m: fix160m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x9896800>;
+			clock-output-names = "fix160m";
+		};
+
+		fix150m: fix150m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x8f0d180>;
+			clock-output-names = "fix150m";
+		};
+
+		fix120m: fix120m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x7270e00>;
+			clock-output-names = "fix120m";
+		};
+
+		fix60m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x3938700>;
+			clock-output-names = "fix60m";
+		};
+
+		fix48m: fix48m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x2dc6c00>;
+			clock-output-names = "fix48m";
+		};
+
+		fix3m: fix3m {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x2dc6c0>;
+			clock-output-names = "fix3m";
+		};
+
+		fix32768: fix32768 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x8000>;
+			clock-output-names = "fix32768";
+		};
+
+		fix32k: fix32k {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-fixed-clock";
+			clock-frequency = <0x7d00>;
+			clock-output-names = "fix32k";
+		};
+
+		pll0: pll0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x535555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			rate_reg_offset = <0x4420>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll0";
+		};
+
+		pll2: pll2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x42aaaa>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x02>;
+			rate_reg_offset = <0x44a0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll2";
+		};
+
+		pll3 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x03>;
+			rate_reg_offset = <0x44e0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll3";
+		};
+
+		pll4: pll4 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x320000>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x04>;
+			rate_reg_offset = <0x4520>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll4";
+		};
+
+		pll5 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x10aaaa>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x05>;
+			rate_reg_offset = <0x4560>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll5";
+		};
+
+		pll6: pll6 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x215555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x06>;
+			rate_reg_offset = <0x45a0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll6";
+		};
+
+		pll7: pll7 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x29aaaa>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x07>;
+			rate_reg_offset = <0x45e0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll7";
+		};
+
+		pll8: pll8 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x640000>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x08>;
+			rate_reg_offset = <0x4620>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll8";
+		};
+
+		pll9: pll9 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x09>;
+			rate_reg_offset = <0x4660>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll9";
+		};
+
+		pll10: pll10 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x0a>;
+			rate_reg_offset = <0x46a0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll10";
+		};
+
+		pll11: pll11 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x318000>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x0b>;
+			rate_reg_offset = <0x46e0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll11";
+		};
+
+		pll12: pll12 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x3d70a3>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x0c>;
+			rate_reg_offset = <0x4720>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll12";
+		};
+
+		pll13: pll13 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x3a5555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x0d>;
+			rate_reg_offset = <0x4760>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll13";
+		};
+
+		pll14: pll14 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x3f5555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x0e>;
+			rate_reg_offset = <0x47a0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll14";
+		};
+
+		pll15: pll15 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x535555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x0f>;
+			rate_reg_offset = <0x47e0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll15";
+		};
+
+		pll16 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x10>;
+			rate_reg_offset = <0x4820>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll16";
+		};
+
+		pll17 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x11>;
+			rate_reg_offset = <0x4860>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll17";
+		};
+
+		pll18: pll18 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x3a5555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x12>;
+			rate_reg_offset = <0x48a0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll18";
+		};
+
+		pll19: pll19 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x4b0000>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x13>;
+			rate_reg_offset = <0x48e0>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll19";
+		};
+
+		pll20: pll20 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-pll";
+			clocks = <&osc_in>;
+			default_value = <0x20000>;
+			pll_ratio = <0x535555>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x14>;
+			rate_reg_offset = <0x4920>;
+			rate_bit_idx = <0x00>;
+			rate_bit_width = <0x08>;
+			clock-output-names = "pll20";
+		};
+
+		clk_uart0: clk_uart0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix480m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x44>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x14>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0280000.uart";
+			max_rate = <0x3938700>;
+		};
+
+		clk_uart1: clk_uart1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix480m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x44>;
+			div_bit_idx = <0x08>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x15>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x01>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0290000.uart";
+			max_rate = <0x3938700>;
+		};
+
+		clk_uart2: clk_uart2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix480m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x44>;
+			div_bit_idx = <0x10>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x16>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x02>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f02a0000.uart";
+			max_rate = <0x3938700>;
+		};
+
+		clk_uart3: clk_uart3 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix480m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x44>;
+			div_bit_idx = <0x18>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x17>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x03>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f02b0000.uart";
+			max_rate = <0x3938700>;
+		};
+
+		clk_usb20_0: clk_usb20_0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix48m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x18>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x0f>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0480000.usb20";
+		};
+
+		clk_usb20_1: clk_usb20_1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix48m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x19>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x10>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0490000.usb20";
+		};
+
+		clk_wdt: clk_wdt {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&osc_in>;
+			current_rate = <0xb71b00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x04>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x0c>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0060000.wdt";
+			max_rate = <0xb71b00>;
+		};
+
+		clk_rtc: clk_rtc {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&osc_rtc>;
+			current_rate = <0x8000>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x18>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0620000.rtc";
+			max_rate = <0x8000>;
+		};
+
+		clk_thmal: clk_thmal {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&osc_in>;
+			current_rate = <0xb71b00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x1b>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x07>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0890000.thmal";
+			max_rate = <0xb71b00>;
+		};
+
+		clk_timer {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix3m>;
+			current_rate = <0x2dc6c0>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x1a>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x06>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0100000.timer";
+			max_rate = <0x2dc6c0>;
+		};
+
+		clk_timer2: clk_timer2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix120m>;
+			current_rate = <0x7270e00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x18>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x18>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+		};
+
+		clk_timer3: clk_timer3 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix120m>;
+			current_rate = <0x7270e00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x19>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x19>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+		};
+
+		clk_eth0: clk_eth0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pll7>;
+			current_rate = <0xee6b280>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x1b>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x10>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x08>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0440000.eth0";
+			max_rate = <0xee6b280>;
+		};
+
+		clk_eth1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pll7>;
+			current_rate = <0xee6b280>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x1c>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x12>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x09>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0450000.eth1";
+			max_rate = <0xee6b280>;
+		};
+
+		eth0_extphy_clk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll7 &reserved &reserved>;
+			current_rate = <0xee6b280>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x07>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "eth0_extphy_clk";
+		};
+
+		eth1_extphy_clk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll7 &reserved &reserved>;
+			current_rate = <0xee6b280>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x02>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x08>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "eth1_extphy_clk";
+		};
+
+		cnn_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x02>;
+			do_autogating = <0x00>;
+			clock-output-names = "cnn_pclk";
+		};
+
+		gpdec_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x05>;
+			do_autogating = <0x00>;
+			clock-output-names = "gpdec_pclk";
+		};
+
+		gpenc_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x06>;
+			do_autogating = <0x00>;
+			clock-output-names = "gpenc_pclk";
+		};
+
+		gpenc2_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x07>;
+			do_autogating = <0x00>;
+			clock-output-names = "gpenc2_pclk";
+		};
+
+		jpeg_pclk: jpeg_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x08>;
+			do_autogating = <0x00>;
+			clock-output-names = "jpeg_pclk";
+		};
+
+		lcd310_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x0a>;
+			do_autogating = <0x00>;
+			clock-output-names = "lcd310_pclk";
+		};
+
+		lcd210_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x0c>;
+			do_autogating = <0x00>;
+			clock-output-names = "lcd210_pclk";
+		};
+
+		venc_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x0d>;
+			do_autogating = <0x00>;
+			clock-output-names = "venc_pclk";
+		};
+
+		h264d_pclk: h264d_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix150m>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x0f>;
+			do_autogating = <0x00>;
+			clock-output-names = "h264d_pclk";
+		};
+
+		osg_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x11>;
+			do_autogating = <0x00>;
+			clock-output-names = "osg_pclk";
+		};
+
+		hdmi_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x12>;
+			do_autogating = <0x00>;
+			clock-output-names = "hdmi_pclk";
+		};
+
+		ssca_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x13>;
+			do_autogating = <0x00>;
+			clock-output-names = "ssca_pclk";
+		};
+
+		age_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x14>;
+			do_autogating = <0x00>;
+			clock-output-names = "age_pclk";
+		};
+
+		hwcp_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x15>;
+			do_autogating = <0x00>;
+			clock-output-names = "hwcp_pclk";
+		};
+
+		nand_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x16>;
+			do_autogating = <0x01>;
+			clock-output-names = "nand_pclk";
+		};
+
+		sdio_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x17>;
+			do_autogating = <0x01>;
+			clock-output-names = "sdio_pclk";
+		};
+
+		crypto_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x19>;
+			do_autogating = <0x00>;
+			clock-output-names = "crypto_pclk";
+		};
+
+		hash_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x1a>;
+			do_autogating = <0x00>;
+			clock-output-names = "hash_pclk";
+		};
+
+		nue_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x1b>;
+			do_autogating = <0x01>;
+			clock-output-names = "nue_pclk";
+		};
+
+		nue2_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd0>;
+			autogating_bit_idx = <0x1c>;
+			do_autogating = <0x01>;
+			clock-output-names = "nue2_pclk";
+		};
+
+		dei_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x04>;
+			do_autogating = <0x00>;
+			clock-output-names = "dei_pclk";
+		};
+
+		vpe_mclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x06>;
+			do_autogating = <0x00>;
+			clock-output-names = "vpe_mclk";
+		};
+
+		i2c_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x10>;
+			do_autogating = <0x01>;
+			clock-output-names = "i2c_pclk";
+		};
+
+		i2c2_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x11>;
+			do_autogating = <0x01>;
+			clock-output-names = "i2c2_pclk";
+		};
+
+		i2c3_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x12>;
+			do_autogating = <0x01>;
+			clock-output-names = "i2c3_pclk";
+		};
+
+		i2c4_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x13>;
+			do_autogating = <0x01>;
+			clock-output-names = "i2c4_pclk";
+		};
+
+		uart_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x14>;
+			do_autogating = <0x01>;
+			clock-output-names = "uart_pclk";
+		};
+
+		uart2_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x15>;
+			do_autogating = <0x01>;
+			clock-output-names = "uart2_pclk";
+		};
+
+		uart3_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x16>;
+			do_autogating = <0x01>;
+			clock-output-names = "uart3_pclk";
+		};
+
+		uart4_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x17>;
+			do_autogating = <0x01>;
+			clock-output-names = "uart4_pclk";
+		};
+
+		remote_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x19>;
+			do_autogating = <0x01>;
+			clock-output-names = "remote_pclk";
+		};
+
+		timer_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x1a>;
+			do_autogating = <0x00>;
+			clock-output-names = "timer_pclk";
+		};
+
+		thmal_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x1b>;
+			do_autogating = <0x01>;
+			clock-output-names = "thmal_pclk";
+		};
+
+		pwm_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x1c>;
+			do_autogating = <0x01>;
+			clock-output-names = "pwm_pclk";
+		};
+
+		clk_pwm0: clk_pwm0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix120m>;
+			current_rate = <0x1c9c380>;
+			div_reg_offset = <0x34>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x0e>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x09>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0120000.pwm0";
+			max_rate = <0x1c9c380>;
+		};
+
+		clk_pwm1: clk_pwm1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix120m>;
+			current_rate = <0x1c9c380>;
+			div_reg_offset = <0x34>;
+			div_bit_idx = <0x10>;
+			div_bit_width = <0x0e>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x01>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x09>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0120000.pwm1";
+			max_rate = <0x1c9c380>;
+		};
+
+		clk_pwm2: clk_pwm2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix120m>;
+			current_rate = <0x1c9c380>;
+			div_reg_offset = <0x38>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x0e>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x02>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x09>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0120000.pwm2";
+			max_rate = <0x1c9c380>;
+		};
+
+		wdt_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x1d>;
+			do_autogating = <0x00>;
+			clock-output-names = "wdt_pclk";
+		};
+
+		gpio_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x14>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x0f>;
+			do_autogating = <0x00>;
+			clock-output-names = "gpio_pclk";
+		};
+
+		dai_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd8>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "dai_pclk";
+		};
+
+		dai2_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd8>;
+			autogating_bit_idx = <0x01>;
+			do_autogating = <0x00>;
+			clock-output-names = "dai2_pclk";
+		};
+
+		dai3_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd8>;
+			autogating_bit_idx = <0x02>;
+			do_autogating = <0x00>;
+			clock-output-names = "dai3_pclk";
+		};
+
+		dai4_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd8>;
+			autogating_bit_idx = <0x03>;
+			do_autogating = <0x00>;
+			clock-output-names = "dai4_pclk";
+		};
+
+		dai5_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd8>;
+			autogating_bit_idx = <0x04>;
+			do_autogating = <0x00>;
+			clock-output-names = "dai5_pclk";
+		};
+
+		clk_nand: clk_nand {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix480m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x48>;
+			div_bit_idx = <0x10>;
+			div_bit_width = <0x06>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x0a>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x01>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x19>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0180000.nand";
+			max_rate = <0x7270e00>;
+		};
+
+		clk_i2c0: clk_i2c0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix48m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x10>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x1c>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f01c0000.i2c";
+			max_rate = <0x2dc6c00>;
+		};
+
+		clk_i2c1: clk_i2c1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix48m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x11>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x1d>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f01d0000.i2c2";
+			max_rate = <0x2dc6c00>;
+		};
+
+		clk_i2c2: clk_i2c2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix48m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x12>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x1e>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			k-output-names = "2f01e0000.i2c3";
+			max_rate = <0x2dc6c00>;
+		};
+
+		clk_i2c3: clk_i2c3 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix48m>;
+			current_rate = <0x2dc6c00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x13>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x1f>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f01f0000.i2c4";
+			max_rate = <0x2dc6c00>;
+		};
+
+		vcap_aclk0: vcap_aclk0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pll0>;
+			current_rate = <0x1dcd6500>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "vcap_aclk_m0";
+			max_rate = <0x1dcd6500>;
+		};
+
+		vcap_aclk1: vcap_aclk1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pll0>;
+			current_rate = <0x1dcd6500>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x01>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "vcap_aclk_m1";
+			max_rate = <0x1dcd6500>;
+		};
+
+		vcap_aclk2: vcap_aclk2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pll0>;
+			current_rate = <0x1dcd6500>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x02>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "vcap_aclk_m2";
+			max_rate = <0x1dcd6500>;
+		};
+
+		clk_spi0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&fix192m>;
+			current_rate = <0xb71b00>;
+			div_reg_offset = <0x60>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x0b>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x1a>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x19>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x0a>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0270000.spi";
+			max_rate = <0x2dc6c00>;
+		};
+
+		spi0_pclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-gate";
+			clocks = <&pautogating>;
+			current_rate = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xd4>;
+			autogating_bit_idx = <0x0a>;
+			do_autogating = <0x01>;
+			clock-output-names = "spi0_pclk";
+		};
+
+		clk_ai0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll8 &pll15>;
+			current_rate = <0x23c34600>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x0c>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x0f>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x06>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x1e>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0420000.ai";
+			max_rate = <0x23c34600>;
+		};
+
+		clk_ai1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll8 &pll15>;
+			current_rate = <0x23c34600>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x0e>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x10>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x07>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x1f>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0430000.ai";
+			max_rate = <0x23c34600>;
+		};
+
+		clk_ai2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll8 &pll15>;
+			current_rate = <0x23c34600>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x06>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x10>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x04>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0400000.ai";
+			max_rate = <0x23c34600>;
+		};
+
+		clk_mmc0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&fix192m &fix480m &pll6>;
+			current_rate = <0x4c4b4>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x20>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x40>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x0b>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x0b>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x02>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x1a>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0190000.mmc";
+			max_rate = <0x2dc6c00>;
+		};
+
+		clk_ssca: clk_ssca {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll4 &pll2>;
+			current_rate = <0x11e1a300>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x04>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x05>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x1e>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x16>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0310000.ssca";
+			max_rate = <0x11e1a300>;
+		};
+
+		clk_age: clk_age {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll4>;
+			current_rate = <0x11e1a300>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x06>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x1f>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x17>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f03a0000.age";
+			max_rate = <0x11e1a300>;
+		};
+
+		remote_clk: remote_clk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&fix32768 &fix32k &reserved &fix3m>;
+			current_rate = <0x7d00>;
+			parent_idx = <0x01>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x10>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x19>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x05>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "remote_clk";
+			max_rate = <0x2dc6c0>;
+		};
+
+		clk_sata1: clk_sata1 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll4>;
+			current_rate = <0x11e1a300>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x13>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x0a>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0680000.sata";
+			max_rate = <0x14dc9380>;
+		};
+
+		clk_sata2: clk_sata2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll4>;
+			current_rate = <0x11e1a300>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x14>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x0b>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0690000.sata";
+			max_rate = <0x14dc9380>;
+		};
+
+		clk_hdmi: clk_hdmi {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&osc_in>;
+			current_rate = <0x318000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x0e>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x05>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			keep_rate = <0x01>;
+			clock-output-names = "2f0880000.hdmi";
+			max_rate = <0x11b3dc40>;
+		};
+
+		clk_tve: clk_tve {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&osc_in>;
+			current_rate = <0x318000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x0d>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x04>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			keep_rate = <0x01>;
+			clock-output-names = "2f0840000.tve";
+		};
+
+		clk_lcd3 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll9 &pll10 &pll11 &pll15>;
+			current_rate = <0x11b3dc40>;
+			parent_idx = <0x01>;
+			mux_reg_offset = <0x20>;
+			mux_bit_idx = <0x0c>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x4c>;
+			div_bit_idx = <0x08>;
+			div_bit_width = <0x06>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x18>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x0c>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0800000.lcd3";
+			keep_rate = <0x01>;
+			max_rate = <0x11b3dc40>;
+		};
+
+		clk_lcd2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll9 &pll10 &pll11>;
+			current_rate = <0x19bfcc0>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x20>;
+			mux_bit_idx = <0x08>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x4c>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x06>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x1a>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x0e>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			keep_rate = <0x01>;
+			clock-output-names = "2f0820000.lcd2";
+			max_rate = <0x8d9ee20>;
+		};
+
+		clk_gpd {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&osc_in>;
+			current_rate = <0x320000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x13>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x07>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0830000.gpd";
+			max_rate = <0x13d92d40>;
+		};
+
+		clk_gpe {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&osc_in>;
+			current_rate = <0x320000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x14>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x08>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0340000.gpe";
+			max_rate = <0x13d92d40>;
+		};
+
+		clk_gpe2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&osc_in>;
+			current_rate = <0x320000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x15>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x09>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0350000.gpe";
+			max_rate = <0x13d92d40>;
+		};
+
+		clk_vpe: clk_vpe {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &fix320m &pll15 &pll0>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x18>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x1e>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x15>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc4>;
+			autogating_bit_idx = <0x08>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0410000.vpe";
+			max_rate = <0x17d78400>;
+		};
+
+		clk_dei: clk_dei {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &fix320m &pll15 &pll0>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x1c>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x1c>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x13>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc4>;
+			autogating_bit_idx = <0x06>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0610000.dei";
+			max_rate = <0x17d78400>;
+		};
+
+		clk_venc0 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll14 &pll15>;
+			current_rate = <0x243d580>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x04>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x18>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x10>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0500000.venc";
+			max_rate = <0x16a65700>;
+		};
+
+		vcap_mclk: vcap_mclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll19 &pll0>;
+			current_rate = <0x1ad27480>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x14>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x03>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x18>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "vcap_mclk";
+			max_rate = <0x1ad27480>;
+		};
+
+		vcap_ptclk: vcap_ptclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll9 &pll6 &pll11>;
+			current_rate = <0x46cf710>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x14>;
+			mux_bit_idx = <0x10>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x30>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x06>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x04>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "vcap_patclk";
+			max_rate = <0x8d9ee20>;
+		};
+
+		clk_crypt: clk_crypt {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &pll13>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x0a>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x1f>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x16>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0640000.crypt";
+			max_rate = <0x17d78400>;
+		};
+
+		clk_hash: clk_hash {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &pll13>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x08>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x1d>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x14>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0650000.hash";
+			max_rate = <0x17d78400>;
+		};
+
+		clk_rsa: clk_rsa {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &pll13>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x09>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x1e>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x15>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0660000.rsa";
+			max_rate = <0x17d78400>;
+		};
+
+		clk_jpeg: clk_jpeg {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&fix480m &fix320m &pll15 &reserved>;
+			current_rate = <0x2dc6c00>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x70>;
+			gate_bit_idx = <0x16>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x0a>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x06>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0320000.jpeg";
+			max_rate = <0x1c9c3800>;
+		};
+
+		extclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll9 &pll7 &pll12 &osc_in>;
+			current_rate = <0x19bfcc0>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x54>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x05>;
+			gate_reg_offset = <0x80>;
+			gate_bit_idx = <0x0c>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "extclk";
+			max_rate = <0x11b3dc40>;
+		};
+
+		extclk2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll9 &pll7 &pll12 &osc_in>;
+			current_rate = <0x19bfcc0>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x24>;
+			mux_bit_idx = <0x02>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x54>;
+			div_bit_idx = <0x08>;
+			div_bit_width = <0x05>;
+			gate_reg_offset = <0x80>;
+			gate_bit_idx = <0x0d>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "extclk2";
+			max_rate = <0x11b3dc40>;
+		};
+
+		extclk_from {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&ext &ext2>;
+			current_rate = <0x00>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0xf0>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "extclk_from";
+		};
+
+		extclk2_from {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&ext2 &ext>;
+			current_rate = <0x00>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0xf0>;
+			mux_bit_idx = <0x02>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "extclk2_from";
+		};
+
+		cnn_shared_sram {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&cnn_sram_cpu &cnn_sram_cnn>;
+			current_rate = <0x00>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x10>;
+			mux_bit_idx = <0x04>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "cnn_shared_sram";
+		};
+
+		clk_dai {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll12>;
+			current_rate = <0xbb8000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x58>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x10>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0850000.dai";
+			max_rate = <0xea6000>;
+		};
+
+		clk_dai2 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll12>;
+			current_rate = <0xbb8000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x58>;
+			div_bit_idx = <0x08>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x11>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0860000.dai2";
+			max_rate = <0xea6000>;
+		};
+
+		clk_dai3 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll12>;
+			current_rate = <0xbb8000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x58>;
+			div_bit_idx = <0x10>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x12>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0220000.dai3";
+			max_rate = <0xea6000>;
+		};
+
+		clk_dai4 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll12>;
+			current_rate = <0xbb8000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x58>;
+			div_bit_idx = <0x18>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x13>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0230000.dai4";
+			max_rate = <0xea6000>;
+		};
+
+		clk_dai5 {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll12>;
+			current_rate = <0xbb8000>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x5c>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x7c>;
+			gate_bit_idx = <0x14>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0870000.dai5";
+			max_rate = <0xea6000>;
+		};
+
+		clk_rng {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&fix160m &fix240m>;
+			current_rate = <0x9896800>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x50>;
+			div_bit_idx = <0x18>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x1c>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x9c>;
+			reset_bit_idx = <0x08>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0150000.rng";
+			max_rate = <0xe4e1c00>;
+		};
+
+		clk_rngro {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&osc_in &pll11>;
+			current_rate = <0x16e3600>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x00>;
+			mux_bit_idx = <0x00>;
+			mux_bit_width = <0x00>;
+			div_reg_offset = <0x50>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x08>;
+			gate_reg_offset = <0x78>;
+			gate_bit_idx = <0x1d>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0150000.rngro";
+			max_rate = <0x1c9c3800>;
+		};
+
+		h264d_mclk: h264d_mclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll20 &pll0>;
+			current_rate = <0x1dcd6500>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x0c>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x02>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x1a>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x12>;
+			do_autogating = <0x00>;
+			clock-output-names = "h264d_mclk";
+			max_rate = <0x1dcd6500>;
+		};
+
+		h264d_aclk: h264d_aclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll20 &pll13 &pll0>;
+			current_rate = <0x1dcd6500>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x08>;
+			mux_bit_width = <0x02>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "h264d_aclk";
+			max_rate = <0x1dcd6500>;
+		};
+
+		h265d_mclk: h265d_mclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll18 &pll0>;
+			current_rate = <0x14dc9380>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x0e>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x03>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x13>;
+			do_autogating = <0x00>;
+			clock-output-names = "h265d_mclk";
+			max_rate = <0x14dc9380>;
+		};
+
+		h265d_aclk: h265d_aclk {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll13 &pll2>;
+			current_rate = <0x14dc9380>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x0a>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x00>;
+			gate_bit_idx = <0x00>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x00>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0x00>;
+			autogating_bit_idx = <0x00>;
+			do_autogating = <0x00>;
+			clock-output-names = "h265d_aclk";
+			max_rate = <0x14dc9380>;
+		};
+
+		clk_hwcp: clk_hwcp {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &fix240m>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x04>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x09>;
+			do_enable = <0x01>;
+			reset_reg_offset = <0x98>;
+			reset_bit_idx = <0x00>;
+			do_reset = <0x00>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x18>;
+			do_autogating = <0x01>;
+			clock-output-names = "2f0330000.hwcp";
+			max_rate = <0x17d78400>;
+		};
+
+		clk_osg: clk_osg {
+			#clock-cells = <0x00>;
+			compatible = "nvt,nvt-clk-mux";
+			clocks = <&pll2 &pll13>;
+			current_rate = <0x17d78400>;
+			parent_idx = <0x00>;
+			mux_reg_offset = <0x1c>;
+			mux_bit_idx = <0x10>;
+			mux_bit_width = <0x01>;
+			div_reg_offset = <0x00>;
+			div_bit_idx = <0x00>;
+			div_bit_width = <0x00>;
+			gate_reg_offset = <0x74>;
+			gate_bit_idx = <0x04>;
+			do_enable = <0x00>;
+			reset_reg_offset = <0x94>;
+			reset_bit_idx = <0x1c>;
+			do_reset = <0x01>;
+			autogating_reg_offset = <0xc0>;
+			autogating_bit_idx = <0x14>;
+			do_autogating = <0x00>;
+			clock-output-names = "2f0300000.osg";
+			max_rate = <0x17d78400>;
+		};
+	};
+};
