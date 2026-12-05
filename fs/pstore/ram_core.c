@@ -413,6 +413,9 @@ static void *persistent_ram_iomap(phys_addr_t start, size_t size,
 static int persistent_ram_buffer_map(phys_addr_t start, phys_addr_t size,
 		struct persistent_ram_zone *prz, int memtype)
 {
+	if (size <= sizeof(struct persistent_ram_buffer))
+		return -EINVAL;
+
 	prz->paddr = start;
 	prz->size = size;
 

@@ -470,6 +470,29 @@ int of_platform_default_populate(struct device_node *root,
 }
 EXPORT_SYMBOL_GPL(of_platform_default_populate);
 
+static const struct of_device_id reserved_mem_matches[] = {
+	{ .compatible = "ramoops" },
+	{}
+};
+
+static int __init of_platform_reserved_mem_populate(void)
+{
+	struct device_node *root, *child;
+
+	root = of_find_node_by_path("/reserved-memory");
+	if (!root)
+		return 0;
+
+	for_each_available_child_of_node(root, child) {
+		if (of_match_node(reserved_mem_matches, child))
+			of_platform_device_create(child, NULL, NULL);
+	}
+	of_node_put(root);
+
+	return 0;
+}
+arch_initcall(of_platform_reserved_mem_populate);
+
 static int of_platform_device_destroy(struct device *dev, void *data)
 {
 	/* Do not touch devices not populated from the device tree */
