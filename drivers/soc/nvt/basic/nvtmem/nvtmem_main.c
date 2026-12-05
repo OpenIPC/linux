@@ -27,6 +27,7 @@
 #include <linux/of_device.h>
 #include <linux/of_fdt.h>
 #include <linux/cdev.h>
+#include <linux/compat.h>
 #include <asm/io.h>
 #include <asm/uaccess.h>
 #include <linux/uaccess.h>
@@ -1027,6 +1028,82 @@ static long nvtmem_mem_ioctl(struct file *filp, unsigned int cmd, unsigned long 
 	return (long)ret;
 }
 
+#ifdef CONFIG_COMPAT
+/*
+ * 32-bit callers on the 64-bit kernel (an ARMv7 HDAL library or App): the
+ * commands carry uintptr_t / unsigned long fields, which are 32 bits there,
+ * so the AArch32 numbers and layouts are translated here.
+ */
+struct nvtmem_vaddr_info32 {
+	compat_uptr_t vaddr;
+	compat_ulong_t length;
+	enum dma_data_dir dir;
+};
+
+struct nvtmem_hdal_base32 {
+	compat_ulong_t ddr_id[MAX_DDR_NR];
+	compat_ulong_t base[MAX_DDR_NR];
+	compat_ulong_t size[MAX_DDR_NR];
+};
+
+#define NVTMEM_ALLOC_TYPE32		_IOW(NVTMEM_IOC_MAGIC, 4, compat_uptr_t)
+#define NVTMEM_ADDR_V2P32		_IOWR(NVTMEM_IOC_MAGIC, 5, compat_uptr_t)
+#define NVTMEM_MEMORY_SYNC32		_IOWR(NVTMEM_IOC_MAGIC, 6, struct nvtmem_vaddr_info32)
+#define NVTMEM_GET_DDR_MAP_ALL32	_IOWR(NVTMEM_IOC_MAGIC, 7, struct { unsigned int nr; \
+						compat_ulong_t b[MAX_DDR_NR * 3]; })
+#define NVTMEM_GET_DTS_HDAL_BASE32	_IOR(NVTMEM_IOC_MAGIC, 8, struct nvtmem_hdal_base32)
+
+static long nvtmem_mem_compat_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+{
+	void __user *uarg = compat_ptr(arg);
+
+	switch (cmd) {
+	case NVTMEM_GIVE_FREEPAGES:
+	case NVTMEM_FORCE_FREEPAGES:
+		return nvtmem_mem_ioctl(filp, cmd, (unsigned long)uarg);
+	case NVTMEM_ALLOC_TYPE32:	/* the handler reads an int */
+		return nvtmem_mem_ioctl(filp, NVTMEM_ALLOC_TYPE, (unsigned long)uarg);
+	case NVTMEM_ADDR_V2P32: {
+		compat_uptr_t va;
+		phys_addr_t pa;
+		u32 pa32;
+
+		if (get_user(va, (compat_uptr_t __user *)uarg))
+			return -EFAULT;
+		pa = fmem_lookup_pa((uintptr_t)va);
+		if (pa == (phys_addr_t)-1 || pa > U32_MAX)
+			return -EFAULT;
+		pa32 = pa;
+		return put_user(pa32, (u32 __user *)uarg) ? -EFAULT : 0;
+	}
+	case NVTMEM_MEMORY_SYNC32: {
+		struct nvtmem_vaddr_info32 v;
+
+		if (copy_from_user(&v, uarg, sizeof(v)))
+			return 0;	/* as the native command */
+		fmem_dcache_sync((void *)(uintptr_t)v.vaddr, v.length, (enum dma_data_direction)v.dir);
+		return 0;
+	}
+	case NVTMEM_GET_DDR_MAP_ALL32:	/* the native command copies nothing back either */
+		return 0;
+	case NVTMEM_GET_DTS_HDAL_BASE32: {
+		struct nvtmem_hdal_base32 h;
+		int i;
+
+		for (i = 0; i < MAX_DDR_NR; i++) {
+			h.ddr_id[i] = hdal_base.ddr_id[i];
+			h.base[i] = hdal_base.base[i];
+			h.size[i] = hdal_base.size[i];
+		}
+		return copy_to_user(uarg, &h, sizeof(h)) ? -EFAULT : 0;
+	}
+	default:
+		pr_err("%s, unknown cmd: 0x%x\n", __func__, cmd);
+		return -ENOTTY;
+	}
+}
+#endif
+
 static int nvtmem_mem_open(struct inode *inode, struct file *filp)
 {
 	int ret = 0;
@@ -1332,6 +1409,9 @@ static int __init nvtmem_mem_init(void)
 
 	nvtmem_mem_dev_ptr->nvtmem_mem_fops.owner		= THIS_MODULE;
 	nvtmem_mem_dev_ptr->nvtmem_mem_fops.unlocked_ioctl	= nvtmem_mem_ioctl;
+#ifdef CONFIG_COMPAT
+	nvtmem_mem_dev_ptr->nvtmem_mem_fops.compat_ioctl	= nvtmem_mem_compat_ioctl;
+#endif
 	nvtmem_mem_dev_ptr->nvtmem_mem_fops.mmap		= nvtmem_mem_mmap;
 	nvtmem_mem_dev_ptr->nvtmem_mem_fops.open		= nvtmem_mem_open;
 	nvtmem_mem_dev_ptr->nvtmem_mem_fops.release		= nvtmem_mem_release;
