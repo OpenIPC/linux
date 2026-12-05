@@ -96,6 +96,7 @@ struct snd_akpcm {
 #endif
 
 	struct delayed_work ds_work; //delay start work
+	spinlock_t capture_lock;
 };
 
 struct captureSync{
@@ -462,12 +463,21 @@ void akpcm_capture_interrupt(unsigned long data)
 {
 	struct snd_akpcm *akpcm = (struct snd_akpcm *)data;
 	struct snd_pcm_substream *substream = akpcm->capturesubstrm;
-	struct snd_pcm_runtime *runtime = substream->runtime;
-	dma_addr_t paddr = runtime->dma_addr;
+	struct snd_pcm_runtime *runtime;
+	dma_addr_t paddr;
+	unsigned long flags;
 	u8 id = akpcm->L2BufID_For_ADC23;
 	
 	unsigned long period_bytes = 0;
 	unsigned long buffer_bytes = 0;
+
+	if (!substream || !substream->runtime || id == BUF_NULL) {
+		clear_bit(1, &akpcm->captureStrmDMARunning);
+		complete(&(akpcm->captureHWDMA_completion));
+		return;
+	}
+	runtime = substream->runtime;
+	paddr = runtime->dma_addr;
 
 	period_bytes = frames_to_bytes(runtime,runtime->period_size);
 	buffer_bytes = frames_to_bytes(runtime,runtime->buffer_size);
@@ -481,21 +491,23 @@ void akpcm_capture_interrupt(unsigned long data)
 
 	snd_pcm_period_elapsed(substream);
 
-	if(test_bit(0,&akpcm->captureStrmDMARunning)) //input stream is running
-	{
-		l2_combuf_dma(paddr+akpcm->CaptureCurrPos, id, akpcm_capture_period_bytes_min,
-		(l2_dma_transfer_direction_t)BUF2MEM,1);
+	spin_lock_irqsave(&akpcm->capture_lock, flags);
+	if (test_bit(0, &akpcm->captureStrmDMARunning) &&
+	    l2_combuf_dma(paddr + akpcm->CaptureCurrPos, id,
+			  akpcm_capture_period_bytes_min,
+			  (l2_dma_transfer_direction_t)BUF2MEM, 1) == 0) {
+		spin_unlock_irqrestore(&akpcm->capture_lock, flags);
+		return;
 	}
-	else  //input stream has been stopped
-	{
-		printk("input stream stopped\n");
-		clear_bit(1,&akpcm->captureStrmDMARunning);
-		complete(&(akpcm->captureHWDMA_completion));
+	clear_bit(0, &akpcm->captureStrmDMARunning);
+	spin_unlock_irqrestore(&akpcm->capture_lock, flags);
 
-		/* FIXME */
-		if (akpcm->ops->adc_exit)
-			akpcm->ops->adc_exit(akpcm->dai);
-	}
+	printk("input stream stopped\n");
+	/* FIXME */
+	if (akpcm->ops->adc_exit)
+		akpcm->ops->adc_exit(akpcm->dai);
+	clear_bit(1, &akpcm->captureStrmDMARunning);
+	complete(&(akpcm->captureHWDMA_completion));
 }
 
 /**
@@ -600,41 +612,77 @@ static int akpcm_playback_trigger(struct snd_pcm_substream *substream, int cmd)
  * @date   
  * @return void
  */
+static void akpcm_capture_stop_sync(struct snd_akpcm *akpcm)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&akpcm->capture_lock, flags);
+	clear_bit(0, &akpcm->captureStrmDMARunning);
+	clear_bit(2, &akpcm->captureStrmDMARunning);
+	spin_unlock_irqrestore(&akpcm->capture_lock, flags);
+
+	cancel_delayed_work_sync(&akpcm->ds_work);
+	if (test_bit(1, &akpcm->captureStrmDMARunning))
+		wait_for_completion(&(akpcm->captureHWDMA_completion));
+}
+
 static int akpcm_capture_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_akpcm *akpcm = snd_pcm_substream_chip(substream);
-	//struct snd_pcm_runtime *runtime = substream->runtime;
+	unsigned long flags;
 
+	spin_lock_irqsave(&akpcm->capture_lock, flags);
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
 	case SNDRV_PCM_TRIGGER_RESUME:
-	{
-		schedule_delayed_work(&akpcm->ds_work, msecs_to_jiffies(300));
-		return 0;	
-	}
+		set_bit(2, &akpcm->captureStrmDMARunning);
+		mod_delayed_work(system_wq, &akpcm->ds_work, msecs_to_jiffies(300));
+		spin_unlock_irqrestore(&akpcm->capture_lock, flags);
+		return 0;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_SUSPEND:
-		clear_bit(0,&akpcm->captureStrmDMARunning); //stop capture stream
-		return 0;		
+		clear_bit(0, &akpcm->captureStrmDMARunning);
+		clear_bit(2, &akpcm->captureStrmDMARunning);
+		cancel_delayed_work(&akpcm->ds_work);
+		spin_unlock_irqrestore(&akpcm->capture_lock, flags);
+		return 0;
 	}
+	spin_unlock_irqrestore(&akpcm->capture_lock, flags);
 	return -EINVAL;
 }
 
-static void delay_start_work(struct work_struct *work) 
+static void delay_start_work(struct work_struct *work)
 {
 	struct snd_akpcm *akpcm = container_of(work, struct snd_akpcm, ds_work.work);
-	struct snd_pcm_substream *substream = akpcm->capturesubstrm;
-	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct snd_pcm_substream *substream;
+	struct snd_pcm_runtime *runtime;
+	dma_addr_t paddr;
+	unsigned long flags;
+	u8 id;
 
-	dma_addr_t paddr = runtime->dma_addr;
-	u8 id = akpcm->L2BufID_For_ADC23;
-	set_bit(0,&akpcm->captureStrmDMARunning);  //set bit to inform that capture stream is running
-	set_bit(1,&akpcm->captureStrmDMARunning);  //set bit to inform that DMA is working
-	init_completion(&(akpcm->captureHWDMA_completion));
-	l2_clr_status(id);		
-	l2_combuf_dma(paddr, id, akpcm_capture_period_bytes_min, 
-			(l2_dma_transfer_direction_t)BUF2MEM,1); //start dma
+	spin_lock_irqsave(&akpcm->capture_lock, flags);
+	substream = akpcm->capturesubstrm;
+	id = akpcm->L2BufID_For_ADC23;
+	if (!test_and_clear_bit(2, &akpcm->captureStrmDMARunning) ||
+	    test_bit(1, &akpcm->captureStrmDMARunning) ||
+	    !substream || !substream->runtime || id == BUF_NULL) {
+		spin_unlock_irqrestore(&akpcm->capture_lock, flags);
+		return;
+	}
 
+	runtime = substream->runtime;
+	paddr = runtime->dma_addr;
+	reinit_completion(&(akpcm->captureHWDMA_completion));
+	set_bit(0, &akpcm->captureStrmDMARunning);
+	set_bit(1, &akpcm->captureStrmDMARunning);
+	l2_clr_status(id);
+	if (l2_combuf_dma(paddr, id, akpcm_capture_period_bytes_min,
+			  (l2_dma_transfer_direction_t)BUF2MEM, 1) < 0) {
+		clear_bit(0, &akpcm->captureStrmDMARunning);
+		clear_bit(1, &akpcm->captureStrmDMARunning);
+		complete(&(akpcm->captureHWDMA_completion));
+	}
+	spin_unlock_irqrestore(&akpcm->capture_lock, flags);
 }
 
 /**
@@ -722,6 +770,8 @@ static int akpcm_capture_prepare(struct snd_pcm_substream *substream)
 {
 	struct snd_akpcm *akpcm = snd_pcm_substream_chip(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
+
+	akpcm_capture_stop_sync(akpcm);
 
 	l2_set_dma_callback(akpcm->L2BufID_For_ADC23,akpcm_capture_interrupt,(unsigned long)akpcm);
 	do_gettimeofday(&capSync.tv);
@@ -905,11 +955,8 @@ static int akpcm_playback_hw_free(struct snd_pcm_substream *substream)
 static int akpcm_capture_hw_free(struct snd_pcm_substream *substream)
 {
 	struct snd_akpcm *akpcm = snd_pcm_substream_chip(substream);
-	
-	if(test_bit(1,&akpcm->captureStrmDMARunning))
-	{
-		wait_for_completion(&(akpcm->captureHWDMA_completion));
-	}
+
+	akpcm_capture_stop_sync(akpcm);
 	if(BUF_NULL!=akpcm->L2BufID_For_ADC23)
 	{
 		/* FIXME */
@@ -1008,6 +1055,7 @@ static int akpcm_playback_close(struct snd_pcm_substream *substream)
 static int akpcm_capture_close(struct snd_pcm_substream *substream)
 {
 	struct snd_akpcm *akpcm = snd_pcm_substream_chip(substream);
+	akpcm_capture_stop_sync(akpcm);
 	capSync.adcCapture_bytes = 0;
 	akpcm->capturesubstrm=NULL;
 	return 0;
@@ -1203,11 +1251,7 @@ static inline void akpcm_close(struct snd_akpcm *in_akpcm)
 	{
 		wait_for_completion(&(akpcm->playbackHWDMA_completion));
 	}
-	
-	if(test_bit(1,&akpcm->captureStrmDMARunning))
-	{
-		wait_for_completion(&(akpcm->captureHWDMA_completion));
-	}
+	akpcm_capture_stop_sync(akpcm);
 
 	//close analog module
 	/* FIXME */
@@ -1481,6 +1525,8 @@ static int snd_akpcm_probe(struct platform_device *devptr)
 	akpcm->close_dac.data = (unsigned long)akpcm;
 
 	INIT_DELAYED_WORK(&akpcm->ds_work, delay_start_work);	
+	spin_lock_init(&akpcm->capture_lock);
+	init_completion(&(akpcm->captureHWDMA_completion));
 
 	clear_bit(0,&playback_statu);
 	clear_bit(1,&akpcm->playbackStrmDMARunning);
