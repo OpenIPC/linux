@@ -1026,6 +1026,12 @@ static int ak_cam_bound_format(struct ak_cam_node *node,
 	    cropcap.bounds.height < AK_CAM_MIN_HEIGHT)
 		return -EINVAL;
 
+#ifdef AK_CAM_SUB_MAX_WIDTH
+	if (node->chan == AK_CAM_CHAN_SUB &&
+	    cropcap.bounds.width > AK_CAM_SUB_MAX_WIDTH)
+		cropcap.bounds.width = AK_CAM_SUB_MAX_WIDTH;
+#endif
+
 	if (pix->width < AK_CAM_MIN_WIDTH)
 		pix->width = AK_CAM_MIN_WIDTH;
 	if (pix->height < AK_CAM_MIN_HEIGHT)
