@@ -1765,15 +1765,12 @@ static void ak_gpio_set(struct gpio_chip *chip, unsigned offset, int value)
     }
 
     local_irq_save(flags);
-    if (AK_GPIO_OUT_LOW == value) {
-        regval = RAW_READL_DBG(reg);
-        regval &= ~(1 << bit);
-        RAW_WRITEL_DBG(regval, reg);
-    } else if (AK_GPIO_OUT_HIGH == value) {
-        regval = RAW_READL_DBG(reg);
+    regval = RAW_READL_DBG(reg);
+    if (value)
         regval |= (1 << bit);
-        RAW_WRITEL_DBG(regval, reg);
-    }
+    else
+        regval &= ~(1 << bit);
+    RAW_WRITEL_DBG(regval, reg);
     local_irq_restore(flags);
 
     ak_log_print("PIN_%d: OUT_VAL(%d) 0x%p:0x%x\n", offset, value, reg,
@@ -2105,11 +2102,14 @@ static void ak_pctl_pin_dbg_show(struct pinctrl_dev *pctldev,
 {
     struct ak_pinctrl *pc = pinctrl_dev_get_drvdata(pctldev);
     unsigned int fsel = ak_pinctrl_fsel_get(pc, offset);
-    const char *fname = ak_funcs[fsel];
+    const char *fname = fsel < ARRAY_SIZE(ak_funcs) ? ak_funcs[fsel] : "unclaimed";
+    unsigned int irq_type = pc->irq_type[offset];
+    const char *tname = (irq_type < ARRAY_SIZE(irq_type_names) &&
+                         irq_type_names[irq_type])
+        ? irq_type_names[irq_type] : "unknown";
     int irq = irq_find_mapping(pc->irq_domain, offset);
 
-    seq_printf(s, "function %s; irq %d (%s)",
-        fname, irq, irq_type_names[pc->irq_type[offset]]);
+    seq_printf(s, "function %s; irq %d (%s)", fname, irq, tname);
 }
 
 static void ak_pctl_dt_free_map(struct pinctrl_dev *pctldev,
