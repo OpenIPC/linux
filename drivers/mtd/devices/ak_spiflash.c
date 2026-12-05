@@ -1396,6 +1396,12 @@ static struct flash_info  ak_spiflash_supportlist [] = {
 	{ "is25wp064", 0x9d7017, 0, 64 * 1024, 128, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "is25wp128", 0x9d7018, 0, 64 * 1024, 256, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "is25wj128f", 0x9d7118, 0, 64 * 1024, 256, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
+	/*
+	 * Fudan Micro (FMSH), as Anyka's own 3.4.35 driver lists them; the SR
+	 * layout is the default one below.  A LookCam V3089-V2 AK3918EV200
+	 * board ships FM25Q64A13 (OpenIPC report r-4ndj4hfr).
+	 */
+	{ "fm25q64", 0xa14017, 0, 64 * 1024, 128, SFLAG_SECT_4K|SFLAG_COM_STATUS2, },
 	{ "sst25wf080", 0xbf2505, 0, 64 * 1024, 16, SFLAG_SECT_4K, },
 	{ "sst25vf064c", 0xbf254b, 0, 64 * 1024, 128, SFLAG_SECT_4K, },
 	{ "sst26wf032", 0xbf2622, 0, 64 * 1024, 64, SFLAG_SECT_4K, },
