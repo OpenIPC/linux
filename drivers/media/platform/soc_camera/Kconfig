@@ -224,6 +224,17 @@ config SENSOR_H63
 
 	  If unsure, say N.
 
+config SENSOR_H63P
+	bool "SOI JX-H63P sensor support"
+	depends on AK_ISP_CHAR
+	help
+	  SOI JX-H63P (DVP, 1280x720, chip ID 0x0848) on the ISP2 sensor
+	  framework, matching the vendor sensor_h63p.ko module shipped on
+	  AK3918EV200 cameras. The register init list is loaded from
+	  /etc/sensor/jxh63p.conf.
+
+	  If unsure, say N.
+
 config SENSOR_H65
 	bool "SOI JX-H65 sensor support"
 	depends on AK_ISP_CHAR
