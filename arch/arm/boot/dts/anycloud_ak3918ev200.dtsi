@@ -51,3 +51,8 @@
 &gpio {
     compatible = "anyka,ak3918ev200-gpio";
 };
+
+/* EV200 SAR-ADC1 uses the same 12-bit 3.0 V started/polled converter as EV300. */
+&saradc {
+    compatible = "anyka,ak3918ev300-sar-adc";
+};
