@@ -14,6 +14,8 @@
 #include <linux/ioctl.h>
 #include <linux/uaccess.h>
 #include <linux/fs.h>
+#include <linux/bitmap.h>
+#include <linux/slab.h>
 
 #define INIT_CMD_MAGIC  0xdc
 #define RESET_CMD_MAGIC 0xdd
@@ -38,6 +40,38 @@ struct gpio_ioctl_data{
 	int value;
 };
 
+/* The pins this open file has requested; they are freed when it is closed. */
+struct gpio_ctrl_file {
+	DECLARE_BITMAP(claimed, ARCH_NR_GPIOS);
+};
+
+static void gpio_ctrl_request(struct file *filp, int gpio)
+{
+	struct gpio_ctrl_file *f = filp->private_data;
+
+	if (!gpio_is_valid(gpio) || test_bit(gpio, f->claimed))
+		return;
+	if (!gpio_request(gpio, "GPIOCTRL"))
+		set_bit(gpio, f->claimed);
+}
+
+static int gpio_ctrl_open(struct inode *inode, struct file *filp)
+{
+	filp->private_data = kzalloc(sizeof(struct gpio_ctrl_file), GFP_KERNEL);
+	return filp->private_data ? 0 : -ENOMEM;
+}
+
+static int gpio_ctrl_release(struct inode *inode, struct file *filp)
+{
+	struct gpio_ctrl_file *f = filp->private_data;
+	int gpio;
+
+	for_each_set_bit(gpio, f->claimed, ARCH_NR_GPIOS)
+		gpio_free(gpio);
+	kfree(f);
+	return 0;
+}
+
 static long gpio_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	struct gpio_ioctl_data val;
@@ -47,7 +81,7 @@ static long gpio_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				sizeof(struct gpio_ioctl_data)))
 				return -EFAULT;
 
-			gpio_request(val.gpio_num, "GPIOCTRL");
+			gpio_ctrl_request(filp, val.gpio_num);
 			gpio_direction_output(val.gpio_num, val.value);
 			break;
 		case GET_CMD:
@@ -65,7 +99,7 @@ static long gpio_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				sizeof(struct gpio_ioctl_data)))
 				return -EFAULT;
 
-			gpio_request(val.gpio_num, "GPIOCTRL");
+			gpio_ctrl_request(filp, val.gpio_num);
 			break;
 		case RESET_CMD:
 			if (copy_from_user(&val, (struct gpio_ioctl_data *)arg, \
@@ -79,7 +113,7 @@ static long gpio_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				sizeof(struct gpio_ioctl_data)))
 				return -EFAULT;
 
-			gpio_request(val.gpio_num, "GPIOCTRL");
+			gpio_ctrl_request(filp, val.gpio_num);
 			if (val.value)
 				gpio_direction_output(val.gpio_num, val.value);
 			else
@@ -100,6 +134,8 @@ static long gpio_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 static const struct file_operations gpio_fops = {
 	.owner          = THIS_MODULE,
+	.open           = gpio_ctrl_open,
+	.release        = gpio_ctrl_release,
 	.unlocked_ioctl	= gpio_ioctl,
 };
 
