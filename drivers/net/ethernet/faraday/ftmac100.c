@@ -1048,8 +1048,12 @@ static void ftmac110_find_phy(struct ftmac100 *priv)
 {
 	int addr, id;
 
+	/*
+	 * By its status, not its ID: the GM8126's internal PHY, at
+	 * address 1, reads 0 in both ID registers.
+	 */
 	for (addr = 0; addr < 32; addr++) {
-		id = ftmac100_mdio_read(priv->netdev, addr, MII_PHYSID1);
+		id = ftmac100_mdio_read(priv->netdev, addr, MII_BMSR);
 		if (id && id != 0xffff) {
 			priv->mii.phy_id = addr;
 			return;
