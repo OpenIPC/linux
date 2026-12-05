@@ -68,7 +68,7 @@ void wdt_enable(void)
 {
     u32 regval;
     
-	unsigned int cfg_val = (unsigned int)def_heartbeat;
+	unsigned int cfg_val = (unsigned int)now_heartbeat;
 	spin_lock(&wdt_lock);	
 	/* configure the watchdog time*/
 	regval = __raw_readl(MODULE_WDT_CFG1);
@@ -152,6 +152,7 @@ static long ak_wdt_ioctl(struct file *file, unsigned int cmd,
 		return put_user(0, p);
 
 	case WDIOC_KEEPALIVE:
+		atomic_set(&in_write, 1);
 		wdt_keepalive(now_heartbeat);
 		return 0;
 
@@ -169,12 +170,13 @@ static long ak_wdt_ioctl(struct file *file, unsigned int cmd,
 			return 0;
 		}
 		
-		if (time > MAX_FEED_DOG){
+		if (time <= 0 || time > MAX_FEED_DOG){
             pr_debug("\n[Beyond the limits of feeddog time.]\n");
 			return -EINVAL;
         }
 
 		now_heartbeat = time * WATCH_DOG_1_SECOND_SET;
+		atomic_set(&in_write, 1);
 		wdt_keepalive(now_heartbeat);
 		return 0;
 
@@ -205,7 +207,7 @@ static ssize_t ak_wdt_write(struct file *file, const char *data, size_t len, lof
 				atomic_set(&in_write, 0);
 			}
 		}
-		wdt_keepalive(def_heartbeat);
+		wdt_keepalive(now_heartbeat);
 	}
 
 	return len;
@@ -219,6 +221,7 @@ static int ak_wdt_open(struct inode *inode, struct file *file)
 	if (nowayout)
 		__module_get(THIS_MODULE);
 
+	atomic_set(&in_write, 1);
 	wdt_enable();
 
 	return nonseekable_open(inode, file);
@@ -234,6 +237,7 @@ static int ak_wdt_release(struct inode *inode, struct file *file)
 							"timer will not stop\n");
 	else
 		wdt_disable();
+	atomic_set(&in_write, 0);
 	clear_bit(0, &in_use);
 
 	return 0;
