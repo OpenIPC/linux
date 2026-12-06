@@ -34,6 +34,22 @@
 			console-size = <0x8000>;
 			pmsg-size = <0x10000>;
 		};
+
+		/*
+		 * U-Boot's boot counter (CONFIG_SYS_BOOTCOUNT_ADDR, one word,
+		 * bootlimit=2): openipc-failsafe's bootcount-clear zeroes it
+		 * through devmem after a healthy boot, which CONFIG_STRICT_DEVMEM
+		 * allows only for memory that is not System RAM -- hence no-map,
+		 * as on gk7205v200. The hole it leaves inside a 2 MiB section
+		 * needs the lowmem bounds recomputed after the reservations
+		 * (setup_arch()), or map_lowmem() faults allocating its page
+		 * table. It survives a warm reset (counting a boot loop) and is
+		 * lost on power-off.
+		 */
+		bootcount@81f20000 {
+			reg = <0x81f20000 0x1000>;
+			no-map;
+		};
 	};
 };
 
