@@ -63,11 +63,13 @@ config XM530_SATA_NONE
 
 config XM530_SATA_XM8520D
 	bool "XM8520D: two ports, with their PHY set-up"
-	depends on SATA_AHCI_PLATFORM
+	depends on SATA_AHCI_PLATFORM=y
 	help
 	  Controllers at 0x50500000 (IRQ 93) and 0x50600000 (IRQ 94), each
 	  set up as the vendor kernel's xm_sata0_init / xm_sata1_init do:
-	  its clock and reset, its PHY, then CAP and PI.
+	  its clock and reset, its PHY, then CAP and PI. Each COMRESET also
+	  holds the port's reset step, as the vendor's libata does; without
+	  it a 1.5 Gbps-only disk never links.
 
 config XM530_SATA_XM8521DV200
 	bool "XM8521DV200: one port"
