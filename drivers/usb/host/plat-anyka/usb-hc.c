@@ -1142,48 +1142,49 @@ int akotg_usbhc_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 	hep = urb->hcpriv;
 	ep = hep->hcpriv;
 	if (ep) {
-		/* finish right away if this urb can't be active ...
-		 * note that some drivers wrongly expect delays
+		bool was_active = false;
+		int epfifo = ep->epfifo;
+
+		/* Always cancel and give back the URB immediately. Deferring an
+		 * active IN/bulk URB to a future IRQ hangs usb_kill_urb() forever
+		 * whenever the device keeps NAKing (e.g. RTL8188FTV entering IPS
+		 * or closing wlan0), since Anyka's OTG HCD raises no IRQ on NAK.
 		 */
 		if (ep->hep->urb_list.next != &urb->urb_list) {
 			/* not front of queue?  never active */
-
-		/* for active transfers, we expect an IRQ */
 		} else if (akotghc->active_ep0 == ep) {
-			if (time_before_eq(akotghc->jiffies_ep0, jiffies)) {
-				hc_index_writeb(0, 0, USB_REG_TXCSR1);
-				hc_index_writeb(0, 1 << 0, USB_REG_TXCSR2);
-				akotghc->active_ep0 = NULL;
-			} else
-				urb = NULL;
-			
+			hc_index_writeb(0, 0, USB_REG_TXCSR1);
+			hc_index_writeb(0, USB_CSR02_FLUSHFIFO, USB_REG_TXCSR2);
+			akotghc->active_ep0 = NULL;
+			was_active = true;
 		} else {
-			for(i=0; i<MAX_EP_NUM; i++) {
-				if(akotghc->active_epx[i] == ep) {
-					if(time_before_eq(akotghc->jiffies_epx[i], jiffies)) {
-						//if(!epnum_to_epfifo(&akotg_epfifo_mapping, ep->epnum, is_out, &epfifo))
-						//	BUG();
-						if (is_out) {
-							hc_index_writeb(ep->epfifo, USB_TXCSR1_FLUSHFIFO, USB_REG_TXCSR1);
-						} else {
-							hc_index_writeb(ep->epfifo, USB_RXCSR1_FLUSHFIFO, USB_REG_RXCSR1);
-						}
-						akotghc->active_epx[i] = NULL;
-					} else
-						urb = NULL;
-					
+			for (i = 0; i < MAX_EP_NUM; i++) {
+				if (akotghc->active_epx[i] == ep) {
+#ifdef CONFIG_USB_AKOTG_DMA
+					if (ep->bdma) {
+						akotg_dma_clear(akotghc, epfifo);
+						ep->bdma = false;
+					}
+#endif
+					if (is_out)
+						hc_index_writeb(epfifo, USB_TXCSR1_FLUSHFIFO, USB_REG_TXCSR1);
+					else
+						hc_index_writeb(epfifo, USB_RXCSR1_FLUSHFIFO, USB_REG_RXCSR1);
+					akotghc->active_epx[i] = NULL;
+					was_active = true;
+					break;
 				}
 			}
-			/* front of queue for inactive endpoint */
 		}
 
-		if (urb) {
-			if (akotghc->active_ep0 == ep)
-				finish_request_ep0(akotghc, ep, urb, 0);
-			else
-				finish_request_epx(akotghc, ep, urb, 0);
+		if (ep->epnum == 0) {
+			finish_request_ep0(akotghc, ep, urb, status);
+			if (was_active && (akotghc->port_status & (1 << USB_PORT_FEAT_ENABLE)))
+				start_transfer_ep0(akotghc);
 		} else {
-			HDBG("dequeue, urb %p active, wait for irq.\n", urb);
+			finish_request_epx(akotghc, ep, urb, status);
+			if (was_active && (akotghc->port_status & (1 << USB_PORT_FEAT_ENABLE)))
+				start_transfer_epx(akotghc, epfifo);
 		}
 	} else
 		retval = -EINVAL;
