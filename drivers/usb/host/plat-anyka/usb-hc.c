@@ -431,7 +431,7 @@ static struct akotghc_ep *start_epx(struct akotg_usbhc *akotghc, int epfifo)
 
 	
 	/* use endpoint at schedule head */
-	if (akotghc->next_periodic) {
+	if (akotghc->next_periodic && akotghc->next_periodic->epfifo == epfifo) {
 		ep = akotghc->next_periodic;
 		akotghc->next_periodic = ep->next;
 	} else {
@@ -844,7 +844,11 @@ static bool handle_dma_irq(struct akotg_usbhc *akotghc,  struct akotg_dma *dma)
     struct akotghc_ep *ep;
 	struct urb		*urb;
 
-    if(!akotghc || !dma)
+    if (!akotghc || !dma || dma->status == USB_DMA_CHANNEL_IDLE || !epfifo)
+        return false;
+
+    ep = akotghc->active_epx[epfifo - 1];
+    if (!ep || !ep->bdma || list_empty(&ep->hep->urb_list))
         return false;
     
     if(USB_DIRECTION_RX == dma->dir){
@@ -877,8 +881,6 @@ static bool handle_dma_irq(struct akotg_usbhc *akotghc,  struct akotg_dma *dma)
     dma->status = USB_DMA_CHANNEL_IDLE;
 
     //get urb
-    ep = akotghc->active_epx[epfifo-1];
-
     ep->bdma = false;
 	urb = container_of(ep->hep->urb_list.next, struct urb, urb_list);
 
@@ -1163,6 +1165,10 @@ int akotg_usbhc_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 #ifdef CONFIG_USB_AKOTG_DMA
 					if (ep->bdma) {
 						akotg_dma_clear(akotghc, epfifo);
+						if (is_out)
+							hc_index_writeb(epfifo, USB_TXCSR2_MODE, USB_REG_TXCSR2);
+						else
+							hc_index_writeb(epfifo, 0, USB_REG_RXCSR2);
 						ep->bdma = false;
 					}
 #endif
