@@ -32,7 +32,7 @@ Branch | Devices
 [ingenic-t40](https://github.com/OpenIPC/linux/tree/ingenic-t40) | t40
 [novatek-nt9856x](https://github.com/OpenIPC/linux/tree/novatek-nt9856x) | nt98562, nt98566
 [rockchip-rv1106](https://github.com/OpenIPC/linux/tree/rockchip-rv1106) | rv1103, rv1106
-[rockchip-rv11xx](https://github.com/OpenIPC/linux/tree/rockchip-rv11xx) | rv1109, rv1126
+[rockchip-rv1126](https://github.com/OpenIPC/linux/tree/rockchip-rv1126) | rv1109, rv1126
 [sigmastar-infinity3](https://github.com/OpenIPC/linux/tree/sigmastar-infinity3) | msc313e, msc316dc, msc316dm
 [sigmastar-infinity6](https://github.com/OpenIPC/linux/tree/sigmastar-infinity6) | ssc325
 [sigmastar-infinity6b0](https://github.com/OpenIPC/linux/tree/sigmastar-infinity6b0) | ssc333, ssc335, ssc335de, ssc337, ssc337de
