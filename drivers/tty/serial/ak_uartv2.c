@@ -23,6 +23,10 @@
 #include <linux/of_irq.h>
 #include <linux/of_platform.h>
 
+#if defined(CONFIG_SERIAL_AK_CONSOLE) && defined(CONFIG_MAGIC_SYSRQ)
+#define SUPPORT_SYSRQ
+#endif
+
 #include <linux/console.h>
 #include <linux/tty.h>
 #include <linux/tty_flip.h>
@@ -54,7 +58,8 @@ struct ak_uart_port {
     unsigned int        timeout_cnt;
 
     unsigned char       claimed;
-    unsigned char       unused[2];
+    unsigned char       brk_ignore_nul;
+    unsigned char       unused[1];
     struct clk      *clk;
 
     unsigned char baud_default; /* first open port, vaule==1, else value==0 */
@@ -556,32 +561,67 @@ static void ak_serial_start_tx(struct uart_port *port)
     }
 }
 
+static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char ch)
+{
+    struct uart_port *port = &ourport->port;
+
+    if (ourport->brk_ignore_nul) {
+        ourport->brk_ignore_nul = 0;
+        if (ch == 0)
+            return;
+    }
+    if (uart_handle_sysrq_char(port, ch))
+        return;
+    uart_insert_char(port, 0, 0, ch, TTY_NORMAL);
+}
+
+static void ak_uart_rx_drain(struct ak_uart_port *ourport,
+                             bool drop_trailing_nul,
+                             bool *saw_break_nul)
+{
+    unsigned int l2_offset = ourport->rxfifo_offset;
+    unsigned int nbr = ourport->nbr_to_read;
+    unsigned int total = (nbr > l2_offset) ? (nbr - l2_offset) :
+                         (UART_RX_FIFO_SIZE - l2_offset + nbr);
+    unsigned int pos = l2_offset;
+    unsigned int i;
+
+    for (i = 0; i < total; i++) {
+        unsigned char ch = __raw_readb(ourport->rxfifo_base + pos);
+        pos = (pos + 1) & (UART_RX_FIFO_SIZE - 1);
+        if (drop_trailing_nul && i + 1 == total && ch == 0) {
+            *saw_break_nul = true;
+            continue;
+        }
+        ak_uart_rx_char(ourport, ch);
+    }
+    ourport->rxfifo_offset = nbr;
+}
+
 static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 {
     struct ak_uart_port *ourport = dev_id;
     struct uart_port *port = &ourport->port;
-
-    struct tty_port *tty = &(port->state->port);    //port->info->tty;
-
-    unsigned int flag= TTY_NORMAL;
-
-    unsigned char __iomem   *pbuf;
+    struct tty_port *tty = &(port->state->port);
     unsigned long uart_status, clear;
     unsigned long uart_en_status;
     unsigned long uart_timeout_status;
-    unsigned int rxcount, i;
-    unsigned char ch = 0;
-//    unsigned int reg;
-    unsigned int l2_offset = 0;
+    unsigned int rxcount = 0;
     unsigned int hdl_receive = 0;
+    bool brk_int = false;
+    bool saw_break_nul = false;
 
-    port->icount.brk++;
     uart_status = __raw_readl(ourport->port.membase + UART_STATUS);
     uart_en_status = __raw_readl(ourport->port.membase + UART_INT_CTRL);
     uart_timeout_status = __raw_readl(ourport->port.membase + UART_RECEIVE_TIMEOUT);
 
-    /* clear rx error*/
+    /* clear rx error */
     clear = uart_status & (RX_FIFO_OVER_ERR | RX_NOISE_ERR | RX_FRAME_ERR | RX_PAR_ERR | RX_START_ERR | BREAK_ERR);
+
+    if (uart_intevent_decode(uart_en_status, uart_status, CFG_BREAK_EN, BREAK_ERR)) {
+        clear |= BREAK_ERR;
+        brk_int = true;
+    }
 
     /* clear R_err interrupt */
     if ( uart_intevent_decode(uart_en_status, uart_status, CFG_FE_EN, RX_FRAME_ERR) )
@@ -617,48 +657,17 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
     {
         ourport->nbr_to_read = rxcount + ourport->rx_th_int_cnt * ourport->rx_th;
 
-        if (ourport->nbr_to_read  != ourport->rxfifo_offset) {
-            l2_offset = ourport->rxfifo_offset;
-            pbuf = ourport->rxfifo_base + l2_offset;
+        if (ourport->nbr_to_read != ourport->rxfifo_offset)
+            ak_uart_rx_drain(ourport, brk_int, &saw_break_nul);
 
-            /* copy data */
-            if (ourport->nbr_to_read > l2_offset) {
-                rxcount = ourport->nbr_to_read - l2_offset;
-                for (i=0; i<rxcount; i++) {
-                    ch = __raw_readb(pbuf + i);
-                    uart_insert_char(port, 0, 0, ch, flag);
-                }
-            } else {
-                rxcount = (UART_RX_FIFO_SIZE - l2_offset);
-                for (i=0; i<rxcount; i++) {
-                    ch = __raw_readb(pbuf + i);
-                    uart_insert_char(port, 0, 0, ch, flag);
-                }
-
-                pbuf = ourport->rxfifo_base;
-                for (i=0; i < ourport->nbr_to_read; i++) {
-                    ch = __raw_readb(pbuf + i);
-                    uart_insert_char(port, 0, 0, ch, flag);
-                }
-            }
-            ourport->rxfifo_offset = ourport->nbr_to_read;
-        }
-            tty_flip_buffer_push(tty);
-    }
-    #if 0
-    else if (uart_intevent_decode(uart_en_status, uart_status, RX_FIFO_NRDY_EN, RX_FIFO_NRDY))
-    {
-        rxcount = peri_hub_get_fifo_datalen(PERI_HUB_UART0_RX + port->line*2);
-        for(i=0; i<rxcount; i++)
-        {
-            pbuf= (unsigned char*)AK_SSRAM_VA_ADDR(peri_hub_get_raddr(PERI_HUB_UART0_RX + port->line*2));
-            ch = __raw_readb(pbuf);
-            uart_insert_char(port, 0, 0, ch, flag);
-            port->icount.rx += 1;
-        }
         tty_flip_buffer_push(tty);
     }
-    #endif
+
+    if (brk_int) {
+        port->icount.brk++;
+        if (uart_handle_break(port))
+            ourport->brk_ignore_nul = !saw_break_nul;
+    }
 
     return IRQ_HANDLED;
 }/* end of func */
@@ -683,6 +692,9 @@ static void ak_serial_shutdown(struct uart_port *port)
     clear_reg_bit(25,ourport->port.membase + UART_CFG);
 
     free_irq(port->irq, ourport);
+
+    port->sysrq = 0;
+    ourport->brk_ignore_nul = 0;
 
     clk_disable_unprepare(ourport->clk);
 
@@ -819,6 +831,8 @@ static int ak_serial_startup(struct uart_port *port)
 
     /* ourport->rxfifo_offset = 0; */
     ourport->rxfifo_offset = 0;
+    port->sysrq = 0;
+    ourport->brk_ignore_nul = 0;
 
     /* to clear  RX_th count interrupt */
     uart_reg = __raw_readl(ourport->port.membase + UART_STATUS);
@@ -837,7 +851,7 @@ static int ak_serial_startup(struct uart_port *port)
      *  enable timeout, rx mem_rdy and rx_th tx_end interrupt
      */
     uart_reg = __raw_readl(ourport->port.membase + UART_INT_CTRL);
-    uart_reg = (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN);
+    uart_reg = (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN | CFG_BREAK_EN);
     __raw_writel(uart_reg, ourport->port.membase + UART_INT_CTRL);
 
     uart_reg = __raw_readl(ourport->port.membase + UART_CFG);
@@ -1387,6 +1401,8 @@ static int ak_uart_mem_resume(struct uart_port *port)
 
     /* ourport->rxfifo_offset = 0; */
     ourport->rxfifo_offset = 0;
+    port->sysrq = 0;
+    ourport->brk_ignore_nul = 0;
 
     /* to clear  RX_th count interrupt */
     uart_reg = __raw_readl(ourport->port.membase + UART_STATUS);
@@ -1405,7 +1421,7 @@ static int ak_uart_mem_resume(struct uart_port *port)
      *  enable timeout, rx mem_rdy and rx_th tx_end interrupt
      */
     uart_reg = __raw_readl(ourport->port.membase + UART_INT_CTRL);
-    uart_reg = (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN);
+    uart_reg = (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN | CFG_BREAK_EN);
     __raw_writel(uart_reg, ourport->port.membase + UART_INT_CTRL);
 
     uart_reg = __raw_readl(ourport->port.membase + UART_CFG);
