@@ -154,15 +154,13 @@ void nvt_trigger_manual_reset(void)
 static int nvt_wdt_settimeout(struct nvt_wdt_device *nvt_wdt, int new_time)
 {
 	uint32_t clk_value;
+	unsigned int hw_time;
 	union WDT_CTRL_REG ctrl_reg;
 
-	clk_value = (new_time * WDT_SOURCE_CLOCK) >> 12;
-	if (clk_value > WDT_MSB_MAX) {
-		pr_err("Invalid value (%d)\n", new_time);
+	hw_time = min_t(unsigned int, new_time, NVT_WDT_MAX_TIME);
+	clk_value = (hw_time * WDT_SOURCE_CLOCK) >> 12;
+	if (clk_value > WDT_MSB_MAX)
 		clk_value = WDT_MSB_MAX;
-		nvt_wdt->wdd.timeout = wdt_time;
-		return -EINVAL;
-	}
 
 	/*Enter critical section*/
 	spin_lock_irqsave(&nvt_wdt->wdt_lock, lock_flags);
@@ -304,11 +302,15 @@ static unsigned int nvt_wdt_get_timeleft(struct watchdog_device *wdd)
 
 static int nvt_wdt_set_timeout(struct watchdog_device *wdd, unsigned int timeout)
 {
+	struct nvt_wdt_device *nvt_wdt = watchdog_get_drvdata(wdd);
+
 	wdd->timeout = timeout;
-
-	nvt_wdt_stop(wdd);
-
-	nvt_wdt_start(wdd);
+	if (watchdog_active(wdd)) {
+		nvt_wdt_stop(wdd);
+		nvt_wdt_start(wdd);
+	} else {
+		nvt_wdt_settimeout(nvt_wdt, timeout);
+	}
 
 	return 0;
 }
@@ -384,8 +386,8 @@ static int nvt_wdt_probe(struct platform_device *pdev)
 	nvt_wdt->wdd.info = &nvt_wdt_info;
 	nvt_wdt->wdd.ops = &nvt_wdt_ops;
 	nvt_wdt->wdd.min_timeout = 1;
-	nvt_wdt->wdd.max_timeout = NVT_WDT_MAX_TIME;
-	nvt_wdt->wdd.timeout = wdt_time;
+	nvt_wdt->wdd.max_hw_heartbeat_ms = NVT_WDT_MAX_TIME * 1000;
+	nvt_wdt->wdd.timeout = NVT_WDT_DEFAULT_TIME;
 	nvt_wdt->wdd.parent = &pdev->dev;
 
 	spin_lock_init(&nvt_wdt->wdt_lock);
