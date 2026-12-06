@@ -2030,3 +2030,4 @@ module_platform_driver(hisi_jpge_driver);
 
 MODULE_DESCRIPTION("HiSilicon JPEG encoder (JPGE) V4L2 mem2mem driver");
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("DMA_BUF");
