@@ -156,6 +156,73 @@ int __init setup_mma_info(char *cmdline)
 
 early_param("mma_heap", setup_mma_info);
 
+/*
+ * mma_heap_size=<size>: the size of mma_heap_name0, in place of the sz= the
+ * boot loader passed. The boot loader sets that from a table by DDR size at
+ * every boot, and on most cameras it is a vendor U-Boot that is never
+ * updated; this lets the system, from Linux, give the video pipeline more of
+ * the DDR, or Linux more, for the next boot (fw_setenv extras ...).
+ *
+ * Taken only within bounds, so that no value can leave the camera without a
+ * heap or Linux without memory: 1 MiB aligned, at least MMA_SIZE_MIN, and
+ * Linux (LX_MEM) keeping at least MMA_LINUX_FLOOR. Anything else is logged
+ * and the boot loader's size kept. A kernel without this ignores it.
+ */
+#define MMA_SIZE_MIN    (16UL << 20)
+#define MMA_LINUX_FLOOR (40UL << 20)
+#define MMA_OVERRIDE_HEAP "mma_heap_name0"
+
+extern phys_addr_t lx_mem_size;
+static unsigned long mma_size_override;
+static bool mma_size_given;
+
+static int __init setup_mma_heap_size(char *str)
+{
+    char *end = str;
+
+    if (!str || !*str)
+        return 0;
+    mma_size_override = (unsigned long)memparse(str, &end);
+    mma_size_given = true;
+    if (end == str || *end)
+        mma_size_override = 0; /* not a size: refused below */
+    return 0;
+}
+early_param("mma_heap_size", setup_mma_heap_size);
+
+static void __init apply_mma_heap_size(void)
+{
+    struct MMA_BootArgs_Config *heap = NULL;
+    const char *why = NULL;
+    int i;
+
+    if (!mma_size_given)
+        return;
+    for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
+        if (!strcmp(mma_config[i].name, MMA_OVERRIDE_HEAP))
+            heap = &mma_config[i];
+
+    if (!heap)
+        why = "no " MMA_OVERRIDE_HEAP " to resize";
+    else if (!mma_size_override)
+        why = "not a size";
+    else if (mma_size_override & ((1UL << 20) - 1))
+        why = "not 1 MiB aligned";
+    else if (mma_size_override < MMA_SIZE_MIN)
+        why = "under 16 MiB";
+    else if ((phys_addr_t)mma_size_override + MMA_LINUX_FLOOR > lx_mem_size)
+        why = "would leave Linux under 40 MiB";
+
+    if (why) {
+        printk(KERN_WARNING "mma heap: mma_heap_size=0x%lx ignored, %s; keeping 0x%lx\n",
+               mma_size_override, why, heap ? heap->size : 0UL);
+        return;
+    }
+    printk(KERN_INFO "mma heap: 0x%lx from mma_heap_size (boot loader gave 0x%lx)\n",
+           mma_size_override, heap->size);
+    heap->size = mma_size_override;
+}
+
 int __init setup_mmap_reserved_info(char *cmdline)
 {
     if (!parse_mmaheap_config(cmdline, &mmap_reserved_config[mstar_driver_boot_mmap_reserved_buffer_num]))
@@ -280,6 +347,7 @@ void __init deal_with_reserve_mma_heap(void)
     phys_addr_t end;
     phys_addr_t size;
     deal_with_reserved_mmap();
+    apply_mma_heap_size();
     if (mstar_driver_boot_mma_buffer_num == 0)
     {
         // need do nothing
