@@ -197,6 +197,30 @@ static void ak_venc_stop_core(struct ak_venc_dev *dev)
 	writel(v & ~1u, dev->regs + AKCAM_H8290_ENABLE_REG * 4);
 }
 
+static unsigned ak_venc_h8290_rotation(unsigned deg)
+{
+	switch (deg) {
+	case 90:
+		return AKCAM_H8290_ROTATE_90;
+	case 270:
+		return AKCAM_H8290_ROTATE_270;
+	default:
+		return AKCAM_H8290_ROTATE_0;
+	}
+}
+
+static void ak_venc_coded_size(const struct ak_venc_ctx *ctx,
+			       unsigned *width, unsigned *height)
+{
+	if (ctx->rotate == 90 || ctx->rotate == 270) {
+		*width = ctx->out_q.height;
+		*height = ctx->out_q.width;
+	} else {
+		*width = ctx->out_q.width;
+		*height = ctx->out_q.height;
+	}
+}
+
 /* -------------------------------------------------------------------------
  * Per-context DMA: the two frame stores, the NAL length table and the CABAC
  * context tables, in one coherent allocation.
@@ -204,7 +228,7 @@ static void ak_venc_stop_core(struct ak_venc_dev *dev)
 
 static int ak_venc_alloc_priv(struct ak_venc_ctx *ctx)
 {
-	struct ak_venc_q_data *q = &ctx->out_q;
+	unsigned width, height;
 	size_t frames, nal;
 
 	/*
@@ -216,15 +240,16 @@ static int ak_venc_alloc_priv(struct ak_venc_ctx *ctx)
 	if (ak_venc_cap_is_jpeg(ctx))
 		return ctx->priv_cpu ? -EINVAL : 0;
 
-	frames = akcam_h8290_frames_bytes(q->width, q->height);
+	ak_venc_coded_size(ctx, &width, &height);
+	frames = akcam_h8290_frames_bytes(width, height);
 	if (!frames)
 		return -EINVAL;
 
-	nal = (ALIGN(q->height, 16) / 16 + AK_VENC_NAL_SPARE) * sizeof(u32);
+	nal = (ALIGN(height, 16) / 16 + AK_VENC_NAL_SPARE) * sizeof(u32);
 	nal = ALIGN(nal, 8);
 	if (ctx->priv_cpu)
-		return ctx->priv_width == q->width &&
-		       ctx->priv_height == q->height &&
+		return ctx->priv_width == width &&
+		       ctx->priv_height == height &&
 		       ctx->priv_size == frames + nal + AK_VENC_CABAC_BYTES ?
 		       0 : -EINVAL;
 
@@ -237,12 +262,12 @@ static int ak_venc_alloc_priv(struct ak_venc_ctx *ctx)
 					   &ctx->priv_dma, GFP_KERNEL);
 	if (!ctx->priv_cpu)
 		return -ENOMEM;
-	ctx->priv_width = q->width;
-	ctx->priv_height = q->height;
+	ctx->priv_width = width;
+	ctx->priv_height = height;
 
 	memset(ctx->priv_cpu, 0, ctx->priv_size);
 	akcam_h8290_frames_init(&ctx->frames, (u32)ctx->priv_dma,
-				q->width, q->height);
+				width, height);
 	return 0;
 }
 
@@ -350,10 +375,13 @@ static int ak_venc_write_headers(struct ak_venc_ctx *ctx,
 	struct ak_venc_buffer *dbuf = to_ak_buf(dst);
 	struct akcam_h264_sps sps;
 	struct akcam_h264_pps pps;
+	unsigned width, height;
 	u8 hdr[AK_VENC_HDR_MAX];
 
+	ak_venc_coded_size(ctx, &width, &height);
 	ak_venc_build_sps(ctx, &sps);
-	if (akcam_h264_sps_geometry(&sps, ctx->out_q.width, ctx->out_q.height))
+	if (akcam_h264_sps_geometry(&sps, width, height,
+				    ak_venc_h8290_rotation(ctx->rotate)))
 		return -EINVAL;
 	akcam_h264_pps_defaults(&pps);
 	pps.pic_init_qp_minus26 = (int)qp - 26;
@@ -406,8 +434,7 @@ static int ak_venc_program_jpeg(struct ak_venc_ctx *ctx, struct vb2_buffer *src,
 				ctx->jpeg_quality);
 
 	memset(&hc, 0, sizeof(hc));
-	hc.width = ctx->out_q.width;
-	hc.height = ctx->out_q.height;
+	ak_venc_coded_size(ctx, &hc.width, &hc.height);
 	hc.luma = ctx->jpeg_luma;
 	hc.chroma = ctx->jpeg_chroma;
 
@@ -425,6 +452,7 @@ static int ak_venc_program_jpeg(struct ak_venc_ctx *ctx, struct vb2_buffer *src,
 	cfg.width = ctx->out_q.width;
 	cfg.height = ctx->out_q.height;
 	cfg.input_row_length = ctx->out_q.bytesperline;
+	cfg.rotation = ak_venc_h8290_rotation(ctx->rotate);
 	cfg.restart_mb_rows = 0;
 
 	if (akcam_h8290_config_jpeg(&ctx->regs, &cfg))
@@ -493,6 +521,7 @@ static int ak_venc_program(struct ak_venc_ctx *ctx, struct vb2_buffer *src,
 	cfg.width = ctx->out_q.width;
 	cfg.height = ctx->out_q.height;
 	cfg.input_row_length = ctx->out_q.bytesperline;
+	cfg.rotation = ak_venc_h8290_rotation(ctx->rotate);
 	cfg.intra = intra;
 	cfg.pps_qp = ctx->pps_qp;
 	cfg.initial_qp = ctx->rc_frame.qp;
@@ -849,8 +878,7 @@ static int ak_venc_start_streaming(struct vb2_queue *vq, unsigned int count)
 	if (ret)
 		goto fail;
 
-	ctx->rc_cfg.width = ctx->out_q.width;
-	ctx->rc_cfg.height = ctx->out_q.height;
+	ak_venc_coded_size(ctx, &ctx->rc_cfg.width, &ctx->rc_cfg.height);
 	ret = ak_venc_rc_reset(&ctx->rc, &ctx->rc_cfg);
 	if (ret) {
 		ret = -EINVAL;
@@ -1059,7 +1087,9 @@ static int vidioc_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 static int vidioc_try_fmt_vid_out(struct file *file, void *priv,
 				  struct v4l2_format *f)
 {
+	struct ak_venc_ctx *ctx = fh_to_ctx(priv);
 	struct v4l2_pix_format *pix = &f->fmt.pix;
+	unsigned min_h = ctx->rotate ? AK_VENC_MIN_WIDTH : AK_VENC_MIN_HEIGHT;
 
 	if (!find_format(pix->pixelformat, AK_VENC_OUTPUT))
 		pix->pixelformat = V4L2_PIX_FMT_YUV420;
@@ -1068,8 +1098,8 @@ static int vidioc_try_fmt_vid_out(struct file *file, void *priv,
 		pix->width = AK_VENC_MIN_WIDTH;
 	if (pix->width > AK_VENC_MAX_WIDTH)
 		pix->width = AK_VENC_MAX_WIDTH;
-	if (pix->height < AK_VENC_MIN_HEIGHT)
-		pix->height = AK_VENC_MIN_HEIGHT;
+	if (pix->height < min_h)
+		pix->height = min_h;
 	if (pix->height > AK_VENC_MAX_HEIGHT)
 		pix->height = AK_VENC_MAX_HEIGHT;
 
@@ -1126,8 +1156,7 @@ static int vidioc_try_fmt_vid_cap(struct file *file, void *priv,
 
 	if (!find_format(pix->pixelformat, AK_VENC_CAPTURE))
 		pix->pixelformat = V4L2_PIX_FMT_H264;
-	pix->width = ctx->out_q.width;
-	pix->height = ctx->out_q.height;
+	ak_venc_coded_size(ctx, &pix->width, &pix->height);
 	pix->field = V4L2_FIELD_NONE;
 	pix->bytesperline = 0;
 	pix->colorspace = V4L2_COLORSPACE_SMPTE170M;
@@ -1142,11 +1171,25 @@ static int vidioc_try_fmt_vid_cap(struct file *file, void *priv,
 
 static bool ak_venc_queues_busy(struct ak_venc_ctx *ctx)
 {
+	if (!ctx->m2m_ctx)
+		return false;
+
 	return ctx->streaming ||
 		vb2_is_busy(v4l2_m2m_get_vq(ctx->m2m_ctx,
 					 V4L2_BUF_TYPE_VIDEO_OUTPUT)) ||
 		vb2_is_busy(v4l2_m2m_get_vq(ctx->m2m_ctx,
 					 V4L2_BUF_TYPE_VIDEO_CAPTURE));
+}
+
+static void ak_venc_update_cap_size(struct ak_venc_ctx *ctx)
+{
+	unsigned min;
+
+	ak_venc_coded_size(ctx, &ctx->cap_q.width, &ctx->cap_q.height);
+	min = ak_venc_cap_size(ctx->cap_q.fmt->fourcc,
+			       ctx->cap_q.width, ctx->cap_q.height);
+	if (ctx->cap_q.sizeimage < min)
+		ctx->cap_q.sizeimage = min;
 }
 
 static int vidioc_s_fmt_vid_out(struct file *file, void *priv,
@@ -1168,17 +1211,8 @@ static int vidioc_s_fmt_vid_out(struct file *file, void *priv,
 	ctx->out_q.bytesperline = f->fmt.pix.bytesperline;
 	ctx->out_q.sizeimage = f->fmt.pix.sizeimage;
 
-	/* The coded size follows the raw one. */
-	ctx->cap_q.width = ctx->out_q.width;
-	ctx->cap_q.height = ctx->out_q.height;
-	{
-		unsigned min = ak_venc_cap_size(ctx->cap_q.fmt->fourcc,
-						ctx->cap_q.width,
-						ctx->cap_q.height);
-
-		if (ctx->cap_q.sizeimage < min)
-			ctx->cap_q.sizeimage = min;
-	}
+	/* The coded size follows the raw one (swapped on 90/270 rotation). */
+	ak_venc_update_cap_size(ctx);
 	return 0;
 }
 
@@ -1343,6 +1377,8 @@ static int ak_venc_try_ctrl(struct v4l2_ctrl *ctrl)
 	if (ctrl->id == V4L2_CID_MPEG_VIDEO_H264_MIN_QP &&
 	    ctx->qp_limits[0]->val > ctx->qp_limits[1]->val)
 		return -ERANGE;
+	if (ctrl->id == V4L2_CID_ROTATE && ctrl->val == 180)
+		return -EINVAL;
 	return 0;
 }
 
@@ -1417,6 +1453,18 @@ static int ak_venc_s_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 	case AK_VENC_CID_MAD_ADAPT:
 		ctx->rc_cfg.mad_adapt = ctrl->val;
+		break;
+	case V4L2_CID_ROTATE:
+		if (ctrl->val == 180)
+			return -EINVAL;
+		if ((unsigned)ctrl->val != ctx->rotate) {
+			if (ak_venc_queues_busy(ctx))
+				return -EBUSY;
+			if (ctrl->val && ctx->out_q.height < AK_VENC_MIN_WIDTH)
+				return -EINVAL;
+			ctx->rotate = ctrl->val;
+			ak_venc_update_cap_size(ctx);
+		}
 		break;
 	case V4L2_CID_JPEG_COMPRESSION_QUALITY:
 		/*
@@ -1510,7 +1558,10 @@ static int ak_venc_init_ctrls(struct ak_venc_ctx *ctx)
 	struct v4l2_ctrl_handler *hdl = &ctx->ctrl_handler;
 	unsigned i;
 
-	v4l2_ctrl_handler_init(hdl, 20);
+	v4l2_ctrl_handler_init(hdl, 21);
+
+	v4l2_ctrl_new_std(hdl, &ak_venc_ctrl_ops, V4L2_CID_ROTATE,
+			  0, 270, 90, 0);
 
 	v4l2_ctrl_new_std(hdl, &ak_venc_ctrl_ops,
 			  V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP,

@@ -162,9 +162,10 @@ void akcam_h264_pps_defaults(struct akcam_h264_pps *p)
 }
 
 int akcam_h264_sps_geometry(struct akcam_h264_sps *s,
-			    unsigned width, unsigned height)
+			    unsigned width, unsigned height,
+			    unsigned rotation)
 {
-	unsigned mbw, mbh;
+	unsigned mbw, mbh, pad_w, pad_h;
 
 	/* The crop offsets count two luma samples for 4:2:0, so an odd size has
 	 * no expressible cropping window. */
@@ -180,11 +181,30 @@ int akcam_h264_sps_geometry(struct akcam_h264_sps *s,
 	s->width_mbs_minus1 = mbw - 1;
 	s->height_map_units_minus1 = mbh - 1;
 
+	/* The core pads right/bottom before rotating, so 90 CW moves bottom
+	 * overfill to the left edge and 270 CW moves right overfill to top. */
+	pad_w = (mbw * 16 - width) / 2;
+	pad_h = (mbh * 16 - height) / 2;
 	s->crop_left = 0;
+	s->crop_right = 0;
 	s->crop_top = 0;
-	s->crop_right = (mbw * 16 - width) / 2;
-	s->crop_bottom = (mbh * 16 - height) / 2;
-	s->crop = (s->crop_right || s->crop_bottom) ? 1 : 0;
+	s->crop_bottom = 0;
+	switch (rotation) {
+	case AKCAM_H8290_ROTATE_90:
+		s->crop_left = pad_w;
+		s->crop_bottom = pad_h;
+		break;
+	case AKCAM_H8290_ROTATE_270:
+		s->crop_right = pad_w;
+		s->crop_top = pad_h;
+		break;
+	default:
+		s->crop_right = pad_w;
+		s->crop_bottom = pad_h;
+		break;
+	}
+	s->crop = (s->crop_left || s->crop_right ||
+		   s->crop_top || s->crop_bottom) ? 1 : 0;
 	return 0;
 }
 

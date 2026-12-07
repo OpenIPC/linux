@@ -303,13 +303,16 @@ int akcam_h8290_config_jpeg(struct akcam_h8290 *h,
 		return -1;
 	if (c->width & 3)		/* the right-edge overfill counts by 4 */
 		return -1;
+	if (c->rotation > AKCAM_H8290_ROTATE_270)
+		return -1;
 	if (c->restart_mb_rows > 255)
 		return -1;
 	/* "Encoded width. lumWidth (macroblocks) JPEG:[6..511]", and the
 	 * height's own range is [2..511]. */
 	if ((c->width + 15) / 16 < 6 || (c->width + 15) / 16 > 511)
 		return -1;
-	if ((c->height + 15) / 16 < 2 || (c->height + 15) / 16 > 511)
+	if ((c->height + 15) / 16 < (c->rotation ? 6u : 2u) ||
+	    (c->height + 15) / 16 > 511)
 		return -1;
 
 	row = c->input_row_length ? c->input_row_length : c->width;
@@ -342,7 +345,7 @@ int akcam_h8290_config_jpeg(struct akcam_h8290 *h,
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_BOTTOM_EDGE_OF_IMAGE,
 			ALIGN(c->height, 16) - c->height);
 	akcam_h8290_set(h, H8290_INPUT_IMAGE_FORMAT, 0);	/* I420 */
-	akcam_h8290_set(h, H8290_INPUT_IMAGE_ROTATION, 0);
+	akcam_h8290_set(h, H8290_INPUT_IMAGE_ROTATION, c->rotation);
 
 	/* "JPEG mode. 0=4:2:0 (4lum+2chr blocks/MCU). 1=4:2:2" - the input is
 	 * I420 and SOF0 says 2x2 luma sampling, so 0 is what agrees with both. */
