@@ -87,3 +87,10 @@
  */
 &cam_ircut0 { status = "disabled"; };
 &flash_ir { status = "disabled"; };
+
+/*
+ * This board has 512 MiB of DRAM. The vendor DTB reserves 184 MiB for the
+ * ISP; 512 MiB cannot be satisfied here and rkisp then fails on its CMA
+ * allocation. Keep the override on the RV1109 board, not on the RV1126 EVB.
+ */
+&isp_reserved { size = <0xb800000>; };
