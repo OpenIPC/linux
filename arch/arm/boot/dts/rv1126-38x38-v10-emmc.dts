@@ -297,11 +297,7 @@
 };
 
 &isp_reserved {
-	/* The vendor DTB reserves 184 MiB for this block on the same board;
-	 * 512 MiB cannot be satisfied on its 512 MiB of DRAM, and rkisp
-	 * then falls back to the 8 MiB CMA pool and cannot allocate its
-	 * buffers. */
-	size = <0xb800000>;
+	size = <0x20000000>;
 };
 
 &mdio {
