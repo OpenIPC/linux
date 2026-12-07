@@ -664,6 +664,16 @@ int  ak_isp_vp_set_ae_attr( AK_ISP_AE_ATTR *p_ae)
 	if(isp->ae_para.exp_step<1)
 		isp->ae_para.exp_step=1;
 
+	/*
+	 * _calc_aec_para() takes the longest exposure down to whole exp_steps
+	 * and divides by the result: a maximum under one step is a division by
+	 * zero that leaves AE stopped at no exposure. Hold both ends to a step.
+	 */
+	if (isp->ae_para.exp_time_max < isp->ae_para.exp_step)
+		isp->ae_para.exp_time_max = isp->ae_para.exp_step;
+	if (isp->ae_para.exp_time_min > isp->ae_para.exp_time_max)
+		isp->ae_para.exp_time_min = isp->ae_para.exp_time_max;
+
 	return 0;   
 }
 
