@@ -305,6 +305,9 @@ int akcam_h8290_config_jpeg(struct akcam_h8290 *h,
 		return -1;
 	if (c->rotation > AKCAM_H8290_ROTATE_270)
 		return -1;
+	/* 90 CW moves bottom overfill to the left edge, which SOF0 cannot crop. */
+	if (c->rotation == AKCAM_H8290_ROTATE_90 && (c->height & 15))
+		return -1;
 	if (c->restart_mb_rows > 255)
 		return -1;
 	/* "Encoded width. lumWidth (macroblocks) JPEG:[6..511]", and the
@@ -339,7 +342,7 @@ int akcam_h8290_config_jpeg(struct akcam_h8290 *h,
 	akcam_h8290_set(h, H8290_ENCODED_WIDTH, (c->width + 15) / 16);
 	akcam_h8290_set(h, H8290_ENCODED_HEIGHT, (c->height + 15) / 16);
 	akcam_h8290_set(h, H8290_INPUT_LUMINANCE_ROW_LENGTH, row);
-	/* The overfill has to agree with SOF0, which carries the real size. */
+	/* Pre-rotation overfill (the 8290 pads before rotating); matches SOF0. */
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_RIGHT_EDGE_OF_IMAGE_DIV4_0,
 			(ALIGN(c->width, 16) - c->width) / 4);
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_BOTTOM_EDGE_OF_IMAGE,

@@ -1106,10 +1106,15 @@ static int vidioc_try_fmt_vid_out(struct file *file, void *priv,
 	/*
 	 * The width is a whole number of macroblocks; the height is not
 	 * rounded up, because the core codes ALIGN(height,16) rows and says so
-	 * in the bottom-edge overfill field. 640x360 stays 640x360 here.
+	 * in the bottom-edge overfill field. 640x360 stays 640x360 here,
+	 * except for 90 CW JPEG where bottom overfill rotates to the left edge
+	 * and SOF0 has no left-crop field.
 	 */
 	pix->width &= ~15u;
-	pix->height &= ~1u;
+	if (ctx->rotate == 90 && ak_venc_cap_is_jpeg(ctx))
+		pix->height &= ~15u;
+	else
+		pix->height &= ~1u;
 
 	pix->field = V4L2_FIELD_NONE;
 	pix->bytesperline = pix->width;
@@ -1228,6 +1233,10 @@ static int vidioc_s_fmt_vid_cap(struct file *file, void *priv,
 	ret = vidioc_try_fmt_vid_cap(file, priv, f);
 	if (ret)
 		return ret;
+
+	if (f->fmt.pix.pixelformat == V4L2_PIX_FMT_JPEG &&
+	    ctx->rotate == 90 && (ctx->out_q.height & 15))
+		return -EINVAL;
 
 	ctx->cap_q.fmt = find_format(f->fmt.pix.pixelformat, AK_VENC_CAPTURE);
 	ctx->cap_q.width = f->fmt.pix.width;
@@ -1369,6 +1378,17 @@ static void ak_venc_apply_mb_rc(struct ak_venc_ctx *ctx)
 		ctx->rc_cfg.mb_rc = AK_VENC_MB_RC_MAD;
 }
 
+static int ak_venc_validate_rotate(const struct ak_venc_ctx *ctx, int val)
+{
+	if (val != 0 && val != 90 && val != 270)
+		return -EINVAL;
+	if (val && ctx->out_q.height < AK_VENC_MIN_WIDTH)
+		return -EINVAL;
+	if (val == 90 && ak_venc_cap_is_jpeg(ctx) && (ctx->out_q.height & 15))
+		return -EINVAL;
+	return 0;
+}
+
 static int ak_venc_try_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct ak_venc_ctx *ctx =
@@ -1377,8 +1397,8 @@ static int ak_venc_try_ctrl(struct v4l2_ctrl *ctrl)
 	if (ctrl->id == V4L2_CID_MPEG_VIDEO_H264_MIN_QP &&
 	    ctx->qp_limits[0]->val > ctx->qp_limits[1]->val)
 		return -ERANGE;
-	if (ctrl->id == V4L2_CID_ROTATE && ctrl->val == 180)
-		return -EINVAL;
+	if (ctrl->id == V4L2_CID_ROTATE)
+		return ak_venc_validate_rotate(ctx, ctrl->val);
 	return 0;
 }
 
@@ -1455,13 +1475,11 @@ static int ak_venc_s_ctrl(struct v4l2_ctrl *ctrl)
 		ctx->rc_cfg.mad_adapt = ctrl->val;
 		break;
 	case V4L2_CID_ROTATE:
-		if (ctrl->val == 180)
+		if (ak_venc_validate_rotate(ctx, ctrl->val))
 			return -EINVAL;
 		if ((unsigned)ctrl->val != ctx->rotate) {
 			if (ak_venc_queues_busy(ctx))
 				return -EBUSY;
-			if (ctrl->val && ctx->out_q.height < AK_VENC_MIN_WIDTH)
-				return -EINVAL;
 			ctx->rotate = ctrl->val;
 			ak_venc_update_cap_size(ctx);
 		}

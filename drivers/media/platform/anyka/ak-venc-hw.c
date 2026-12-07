@@ -270,8 +270,12 @@ int akcam_h8290_config_h264(struct akcam_h8290 *h,
 	/* --- geometry ----------------------------------------------------- */
 
 	akcam_h8290_set(h, H8290_INPUT_LUMINANCE_ROW_LENGTH, row);
-	/* This has to agree with the SPS cropping window, which counts in
-	 * chroma units: 360 rows overfill by 8 here and crop by 4 there. */
+	/*
+	 * The 8290 preprocessor reads and pads in pre-rotation (OUTPUT)
+	 * geometry before applying H8290_INPUT_IMAGE_ROTATION, so ENCODED_WIDTH,
+	 * ENCODED_HEIGHT and right/bottom overfill stay in source dimensions
+	 * while the SPS crop window follows the rotated edges.
+	 */
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_RIGHT_EDGE_OF_IMAGE_DIV4_0,
 			(mbw * 16 - c->width) / 4);
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_BOTTOM_EDGE_OF_IMAGE,
