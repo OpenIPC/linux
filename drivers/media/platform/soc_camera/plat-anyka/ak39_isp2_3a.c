@@ -1,5 +1,6 @@
 /* See the note at the head of ak39_isp2.c. */
 #include <linux/kernel.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
 #include <plat-anyka/ak_isp_drv.h>
 #include "ak39_isp2.h"
@@ -28,6 +29,7 @@
 #define DROP_FRAMES_MAX 3
 #define UNSTABLE_FRAMES_MAX 10
 static int unstable_count =0;
+static DEFINE_SPINLOCK(mae_lock);
 
 /**
  * @brief: set auto focus param
@@ -504,8 +506,14 @@ int  _ae_compensation(void)
  */
 int  ak_isp_vp_set_exp_type(AK_ISP_EXP_TYPE* p_exp_type)
 {
+    unsigned long flags;
+
     isp_dbg("%s enter.\n", __func__);
-    memcpy(&(isp->exp_type_para),p_exp_type,sizeof(AK_ISP_EXP_TYPE));
+    spin_lock_irqsave(&mae_lock, flags);
+    memcpy(&(isp->exp_type_para), p_exp_type, sizeof(AK_ISP_EXP_TYPE));
+    if (isp->exp_type_para.exp_type == 0)
+        isp->mae_para_update_flag = 1;
+    spin_unlock_irqrestore(&mae_lock, flags);
 
     return 0;
 }
@@ -518,9 +526,13 @@ int  ak_isp_vp_set_exp_type(AK_ISP_EXP_TYPE* p_exp_type)
  */
 int  ak_isp_vp_get_exp_type( AK_ISP_EXP_TYPE* p_exp_type)
 {
+    unsigned long flags;
+
     isp_dbg("%s enter.\n", __func__);
-    memcpy(p_exp_type,&(isp->exp_type_para),sizeof(AK_ISP_EXP_TYPE));
-    
+    spin_lock_irqsave(&mae_lock, flags);
+    memcpy(p_exp_type, &(isp->exp_type_para), sizeof(AK_ISP_EXP_TYPE));
+    spin_unlock_irqrestore(&mae_lock, flags);
+
     return 0;
 }
 
@@ -560,27 +572,40 @@ int  ak_isp_vp_get_frame_rate( AK_ISP_FRAME_RATE_ATTR* p_frame_rate)
  */
 int ak_isp_vp_set_mae_attr( AK_ISP_MAE_ATTR *p_mae)
 {
+	unsigned long flags;
+	AK_ISP_MAE_ATTR mae;
+	bool has_values = p_mae->a_gain != 0 || p_mae->d_gain != 0 ||
+			  p_mae->isp_d_gain != 0 || p_mae->exp_time != 0;
+
 	isp_dbg("%s enter.\n", __func__);
-	if(p_mae->a_gain != 0 
-	   || p_mae->d_gain != 0
-	   || p_mae->isp_d_gain != 0
-	   || p_mae->exp_time != 0
-		)
-	memcpy(&(isp->mae_para),p_mae,sizeof(AK_ISP_MAE_ATTR));	
-	
-	if(isp->mae_para.a_gain <256)
-		isp->mae_para.a_gain= 256;
+	if (has_values) {
+		mae = *p_mae;
+		if (mae.a_gain < 256)
+			mae.a_gain = 256;
+		if (mae.d_gain < 256)
+			mae.d_gain = 256;
+		if (mae.isp_d_gain < 256)
+			mae.isp_d_gain = 256;
+		if (mae.exp_time < 1)
+			mae.exp_time = 1;
+	}
 
-	if(isp->mae_para.d_gain <256)
-		isp->mae_para.d_gain= 256;
-
-	if(isp->mae_para.isp_d_gain <256)
-		isp->mae_para.isp_d_gain= 256;
-
-	if(isp->mae_para.exp_time<1)
-		isp->mae_para.exp_time= 1;
-	
+	spin_lock_irqsave(&mae_lock, flags);
+	if (has_values) {
+		isp->mae_para = mae;
+		isp->mae_configured = 1;
+	} else {
+		if (isp->mae_para.a_gain < 256)
+			isp->mae_para.a_gain = 256;
+		if (isp->mae_para.d_gain < 256)
+			isp->mae_para.d_gain = 256;
+		if (isp->mae_para.isp_d_gain < 256)
+			isp->mae_para.isp_d_gain = 256;
+		if (isp->mae_para.exp_time < 1)
+			isp->mae_para.exp_time = 1;
+	}
 	isp->mae_para_update_flag = 1;
+	spin_unlock_irqrestore(&mae_lock, flags);
 
 	return 0;
 }
@@ -593,8 +618,12 @@ int ak_isp_vp_set_mae_attr( AK_ISP_MAE_ATTR *p_mae)
  */
 int  ak_isp_vp_get_mae_attr(AK_ISP_MAE_ATTR *p_mae)
 {
+	unsigned long flags;
+
 	isp_dbg("%s enter.\n", __func__);
-	memcpy(p_mae,&(isp->mae_para),sizeof(AK_ISP_MAE_ATTR));
+	spin_lock_irqsave(&mae_lock, flags);
+	memcpy(p_mae, &(isp->mae_para), sizeof(AK_ISP_MAE_ATTR));
+	spin_unlock_irqrestore(&mae_lock, flags);
 	return 0;
 }
 
@@ -916,7 +945,8 @@ int  ak_isp_vp_set_zone_weight(AK_ISP_WEIGHT_ATTR *p_weight)
     }
     cmd = (cmd << ZONE_WEIGHT_C15);
     isp->reg_blkaddr2[18]= cmd;
-    
+    ak_isp_vo_update_setting();
+
     return 0;
 }
 
@@ -2910,11 +2940,25 @@ static int _calc_wdr_step(void)
 int ak_isp_ae_work(void)
 {
 	int curr_envi_flag = 0;
+	unsigned long flags;
+	T_U16 exp_type;
+	T_U8 mae_update = 0, mae_configured = 0;
+	AK_ISP_MAE_ATTR mae = { 0 };
 
 	if(isp==0)
 		return 0;
 
-	if(isp->ae_exp_time_effect_frame>0)
+	spin_lock_irqsave(&mae_lock, flags);
+	exp_type = isp->exp_type_para.exp_type;
+	if (exp_type == 0) {
+		mae_update = isp->mae_para_update_flag;
+		isp->mae_para_update_flag = 0;
+		mae_configured = isp->mae_configured;
+		mae = isp->mae_para;
+	}
+	spin_unlock_irqrestore(&mae_lock, flags);
+
+	if(!(exp_type == 0 && mae_update) && isp->ae_exp_time_effect_frame>0)
 	{
 		isp->ae_exp_time_effect_frame--;
 		if(isp->ae_exp_time_effect_frame <= 1&&isp->ae_algo.isp_d_gain_need_updata==AK_TRUE)
@@ -2924,10 +2968,48 @@ int ak_isp_ae_work(void)
 			isp->ae_algo.isp_d_gain_need_updata=AK_FALSE;
 		}
 
-		if(isp->ae_exp_time_effect_frame>0&&isp->ae_drop_count <0)
+		if(exp_type != 0 && isp->ae_exp_time_effect_frame>0&&isp->ae_drop_count <0)
 		{
 			isp->ae_drop_count=0;//dont calc ae this frame
 		}
+	}
+
+	if (exp_type == 0) {
+		/* Clear any auto-AE drop window so manual frames keep valid timestamps. */
+		isp->ae_drop_count = -1;
+		_get_raw_hist();
+		_get_rgb_hist();
+		isp->ae_run_info_para.current_calc_avg_compensation_lumi =
+			_isp_compensation_all_weight_with_ae();
+
+		if (mae_update) {
+			isp->ae_algo.exp_time_need_updata = AK_FALSE;
+			isp->ae_algo.a_gain_need_updata = AK_FALSE;
+			isp->ae_algo.d_gain_need_updata = AK_FALSE;
+			isp->ae_algo.isp_d_gain_need_updata = AK_FALSE;
+			isp->ae_exp_time_effect_frame = 0;
+
+			if (mae_configured) {
+				isp->ae_run_info_para.current_exp_time = mae.exp_time;
+				isp->ae_exp_time_effect_frame =
+					_cmos_updata_exp_time(mae.exp_time) + 1;
+
+				isp->ae_run_info_para.current_a_gain = mae.a_gain;
+				_cmos_updata_a_gain(mae.a_gain);
+
+				isp->ae_run_info_para.current_d_gain = mae.d_gain;
+				_cmos_updata_d_gain(mae.d_gain);
+
+				isp->ae_run_info_para.current_isp_d_gain = mae.isp_d_gain;
+				if (isp->ae_exp_time_effect_frame <= 1) {
+					_isp_update_isp_d_gain(mae.isp_d_gain);
+					isp->ae_exp_time_effect_frame = 1;
+				} else {
+					isp->ae_algo.isp_d_gain_need_updata = AK_TRUE;
+				}
+			}
+		}
+		goto post_ae;
 	}
 
     
@@ -3001,6 +3083,7 @@ int ak_isp_ae_work(void)
 		isp->ae_algo.d_gain_need_updata=AK_FALSE;
 	}
 
+post_ae:
 	if(isp->frame_cnt%AE_WORK_PERIOD!=0)
 		return 0;
 

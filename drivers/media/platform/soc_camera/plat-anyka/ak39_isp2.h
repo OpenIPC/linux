@@ -200,6 +200,7 @@ typedef struct isp2_struct {
     AK_ISP_AE_ATTR              ae_para;
     T_U8					ae_para_update_flag;
 	T_U8					mae_para_update_flag;
+	T_U8					mae_configured;
     int					ae_drop_count;
     int					ae_drop_flag;
     int					ae_last_lumi;

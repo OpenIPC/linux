@@ -1,5 +1,6 @@
 #include <linux/kernel.h>
 #include <linux/errno.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
 #include <plat-anyka/ak_isp_drv.h>
 #include "ak39_isp2.h"
@@ -525,21 +526,33 @@ int ak_isp_vo_update_regtable( enum  reg_updata_mode  mode)
    return 0;    
 }
 
+static DEFINE_SPINLOCK(reg_update_lock);
+
 int ak_isp_vo_update_setting(void)
 {
-	if(!isp)
+	unsigned long flags;
+
+	if (!isp)
 		return 0;
-	
+
+	spin_lock_irqsave(&reg_update_lock, flags);
 	isp->reg_update_flag = MODE_ALL;
+	spin_unlock_irqrestore(&reg_update_lock, flags);
 	return 0;
 }
 
 int ak_isp_vo_update_setting_most(void)
 {
-	if(!isp)
+	unsigned long flags;
+
+	if (!isp)
 		return 0;
-	
-	isp->reg_update_flag = MODE_MOST;
+
+	/* Never downgrade a pending full-table latch (e.g. zone weights). */
+	spin_lock_irqsave(&reg_update_lock, flags);
+	if (isp->reg_update_flag != MODE_ALL)
+		isp->reg_update_flag = MODE_MOST;
+	spin_unlock_irqrestore(&reg_update_lock, flags);
 	return 0;
 }
 
@@ -4822,8 +4835,16 @@ int ak_isp_irq_work(void)
 	for(i = 0; i < 50;i++)
 		isp2_print_reg_table();
 	#endif
-	ak_isp_vo_update_regtable(isp->reg_update_flag);
-	isp->reg_update_flag = MODE_LEAST;
+	{
+		unsigned long flags;
+		enum reg_updata_mode mode;
+
+		spin_lock_irqsave(&reg_update_lock, flags);
+		mode = isp->reg_update_flag;
+		isp->reg_update_flag = MODE_LEAST;
+		spin_unlock_irqrestore(&reg_update_lock, flags);
+		ak_isp_vo_update_regtable(mode);
+	}
 
 	_get_3dnr_stat();
 	
