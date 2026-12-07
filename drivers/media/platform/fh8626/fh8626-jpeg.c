@@ -76,15 +76,28 @@ static void fh8626_jpeg_free_dma(struct fh8626_jpeg_dev *dev)
 	dev->dst_cpu = NULL;
 }
 
+/*
+ * A buffer of at least @want bytes in *cpu, or NULL. The buffers are shared
+ * by every context: a larger one replaces the old one only once it has been
+ * allocated, so a failure leaves the old buffer, its address and size as
+ * they were for the contexts that fit in it.
+ */
 static void *fh8626_jpeg_get_dma(struct fh8626_jpeg_dev *dev, void **cpu,
 				 dma_addr_t *dma, u32 *size, u32 want)
 {
+	dma_addr_t new_dma;
+	void *new_cpu;
+
 	if (*cpu && *size >= want)
 		return *cpu;
+	new_cpu = dma_alloc_coherent(dev->dev, want, &new_dma, GFP_KERNEL);
+	if (!new_cpu)
+		return NULL;
 	if (*cpu)
 		dma_free_coherent(dev->dev, *size, *cpu, *dma);
-	*cpu = dma_alloc_coherent(dev->dev, want, dma, GFP_KERNEL);
-	*size = *cpu ? want : 0;
+	*cpu = new_cpu;
+	*dma = new_dma;
+	*size = want;
 	return *cpu;
 }
 
