@@ -76,16 +76,36 @@ static void fh8626_jpeg_free_dma(struct fh8626_jpeg_dev *dev)
 	dev->dst_cpu = NULL;
 }
 
+/*
+ * A buffer of at least @want bytes in *cpu, or NULL. The buffers are shared
+ * by every context: a larger one replaces the old one only once it has been
+ * allocated, so a failure leaves the old buffer, its address and size as
+ * they were for the contexts that fit in it.
+ */
 static void *fh8626_jpeg_get_dma(struct fh8626_jpeg_dev *dev, void **cpu,
 				 dma_addr_t *dma, u32 *size, u32 want)
 {
+	dma_addr_t new_dma;
+	void *new_cpu;
+
 	if (*cpu && *size >= want)
 		return *cpu;
+	new_cpu = dma_alloc_coherent(dev->dev, want, &new_dma, GFP_KERNEL);
+	if (!new_cpu)
+		return NULL;
 	if (*cpu)
 		dma_free_coherent(dev->dev, *size, *cpu, *dma);
-	*cpu = dma_alloc_coherent(dev->dev, want, dma, GFP_KERNEL);
-	*size = *cpu ? want : 0;
+	*cpu = new_cpu;
+	*dma = new_dma;
+	*size = want;
 	return *cpu;
+}
+
+/* The bitstream buffer a job of this context encodes into */
+static u32 fh8626_jpeg_cap_size(struct fh8626_jpeg_ctx *ctx)
+{
+	return min_t(u32, ctx->cap_q.sizeimage,
+		     FH8626_JPEG_MAX_STREAM_SIZE) & ~15U;
 }
 
 static inline struct fh8626_jpeg_ctx *fh_to_ctx(struct v4l2_fh *fh)
@@ -435,10 +455,20 @@ static void fh8626_jpeg_queue_error_all(struct fh8626_jpeg_dev *dev)
 	spin_unlock_irqrestore(&dev->vfd.fh_lock, flags);
 }
 
+static void fh8626_jpeg_job(struct fh8626_jpeg_ctx *ctx);
+
 static void fh8626_jpeg_worker(struct work_struct *work)
 {
 	struct fh8626_jpeg_ctx *ctx =
 		container_of(work, struct fh8626_jpeg_ctx, work);
+
+	mutex_lock(&ctx->dev->buf_lock);
+	fh8626_jpeg_job(ctx);
+	mutex_unlock(&ctx->dev->buf_lock);
+}
+
+static void fh8626_jpeg_job(struct fh8626_jpeg_ctx *ctx)
+{
 	struct fh8626_jpeg_dev *dev = ctx->dev;
 	struct vb2_v4l2_buffer *src_buf, *dst_buf;
 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
@@ -460,9 +490,7 @@ static void fh8626_jpeg_worker(struct work_struct *work)
 	    READ_ONCE(ctx->aborting))
 		goto done;
 
-	cap_size = min_t(u32, ctx->cap_q.sizeimage,
-			 FH8626_JPEG_MAX_STREAM_SIZE);
-	cap_size &= ~15U;
+	cap_size = fh8626_jpeg_cap_size(ctx);
 
 	width = ctx->out_q.width;
 	height = ctx->out_q.height;
@@ -852,6 +880,24 @@ static int fh8626_jpeg_start_streaming(struct vb2_queue *q,
 					    FH8626_JPEG_RC_MAX_QUALITY);
 		ctx->rc_error = 0;
 		ctx->rc_valid = false;
+
+		/*
+		 * The encoder writes into a coherent bitstream buffer of the
+		 * capture size, physically contiguous (2 MiB at 1080p). Take
+		 * it now rather than in the first job: later the CMA area is
+		 * fragmented by the other media buffers, and a snapshot
+		 * would then fail long after its stream started.
+		 */
+		mutex_lock(&ctx->dev->buf_lock);
+		if (!fh8626_jpeg_get_dma(ctx->dev, &ctx->dev->dst_cpu,
+					 &ctx->dev->dst_dma, &ctx->dev->dst_size,
+					 fh8626_jpeg_cap_size(ctx))) {
+			mutex_unlock(&ctx->dev->buf_lock);
+			while ((buf = v4l2_m2m_dst_buf_remove(ctx->m2m_ctx)))
+				v4l2_m2m_buf_done(buf, VB2_BUF_STATE_QUEUED);
+			return -ENOMEM;
+		}
+		mutex_unlock(&ctx->dev->buf_lock);
 	}
 
 	return 0;
@@ -1417,6 +1463,7 @@ static int fh8626_jpeg_probe(struct platform_device *pdev)
 
 	dev->dev = get_device(&pdev->dev);
 	mutex_init(&dev->dev_mutex);
+	mutex_init(&dev->buf_lock);
 	spin_lock_init(&dev->slock);
 	init_completion(&dev->done);
 	INIT_LIST_HEAD(&dev->contexts);
