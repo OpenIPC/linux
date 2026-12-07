@@ -98,6 +98,11 @@
 #define AKCAM_H8290_MODE_JPEG		2u
 #define AKCAM_H8290_MODE_H264		3u
 
+/* "Input image rotation. 0=disabled. 1=90degrees right. 2=90 degrees left" */
+#define AKCAM_H8290_ROTATE_0		0u
+#define AKCAM_H8290_ROTATE_90		1u
+#define AKCAM_H8290_ROTATE_270		2u
+
 struct akcam_h8290 {
 	u32 reg[AKCAM_H8290_REGISTERS];
 };
@@ -105,6 +110,7 @@ struct akcam_h8290 {
 struct akcam_h8290_h264 {
 	unsigned width, height;
 	unsigned input_row_length;
+	unsigned rotation;		/* AKCAM_H8290_ROTATE_* */
 	unsigned intra;
 	unsigned pps_qp;		/* what the emitted PPS carries */
 	unsigned initial_qp, qp_min, qp_max;
@@ -197,6 +203,7 @@ void akcam_h8290_write_frame(const struct akcam_h8290 *h,
 struct akcam_h8290_jpeg {
 	unsigned width, height;
 	unsigned input_row_length;
+	unsigned rotation;		/* AKCAM_H8290_ROTATE_* */
 	unsigned restart_mb_rows;	/* RST every N macroblock rows, 0 = none */
 };
 
@@ -296,7 +303,8 @@ struct akcam_h264_pps {
 void akcam_h264_sps_defaults(struct akcam_h264_sps *s);
 void akcam_h264_pps_defaults(struct akcam_h264_pps *p);
 int  akcam_h264_sps_geometry(struct akcam_h264_sps *s,
-			     unsigned width, unsigned height);
+			     unsigned width, unsigned height,
+			     unsigned rotation);
 void akcam_h264_write_sps(struct akcam_bits *b, const struct akcam_h264_sps *s);
 void akcam_h264_write_pps(struct akcam_bits *b, const struct akcam_h264_pps *p);
 size_t akcam_h264_nal(u8 *out, size_t out_cap, unsigned ref_idc, unsigned type,
@@ -400,6 +408,7 @@ struct ak_venc_ctx {
 	unsigned		level_idc;
 	unsigned		mb_rc_enable;
 	unsigned		mb_rc_mode;
+	unsigned		rotate;		/* 0, 90, or 270 degrees CW */
 
 	unsigned		pps_qp;		/* the GOP's PPS, not the frame's QP */
 	unsigned		frame_num;

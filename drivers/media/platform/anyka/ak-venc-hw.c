@@ -221,11 +221,13 @@ static void config_checkpoints(struct akcam_h8290 *h,
 int akcam_h8290_config_h264(struct akcam_h8290 *h,
 			    const struct akcam_h8290_h264 *c)
 {
-	unsigned mbw, mbh, row, penalty;
+	unsigned mbw, mbh, roi_w, roi_h, row, penalty;
 
 	if (!h || !c || !c->width || !c->height)
 		return -1;
 	if (c->width & 3)		/* the right-edge overfill counts by 4 */
+		return -1;
+	if (c->rotation > AKCAM_H8290_ROTATE_270)
 		return -1;
 	if (c->initial_qp > 51 || c->pps_qp > 51)
 		return -1;
@@ -268,14 +270,18 @@ int akcam_h8290_config_h264(struct akcam_h8290 *h,
 	/* --- geometry ----------------------------------------------------- */
 
 	akcam_h8290_set(h, H8290_INPUT_LUMINANCE_ROW_LENGTH, row);
-	/* This has to agree with the SPS cropping window, which counts in
-	 * chroma units: 360 rows overfill by 8 here and crop by 4 there. */
+	/*
+	 * The 8290 preprocessor reads and pads in pre-rotation (OUTPUT)
+	 * geometry before applying H8290_INPUT_IMAGE_ROTATION, so ENCODED_WIDTH,
+	 * ENCODED_HEIGHT and right/bottom overfill stay in source dimensions
+	 * while the SPS crop window follows the rotated edges.
+	 */
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_RIGHT_EDGE_OF_IMAGE_DIV4_0,
 			(mbw * 16 - c->width) / 4);
 	akcam_h8290_set(h, H8290_OVERFILL_PIXELS_ON_BOTTOM_EDGE_OF_IMAGE,
 			mbh * 16 - c->height);
 	akcam_h8290_set(h, H8290_INPUT_IMAGE_FORMAT, 0);	/* I420 */
-	akcam_h8290_set(h, H8290_INPUT_IMAGE_ROTATION, 0);
+	akcam_h8290_set(h, H8290_INPUT_IMAGE_ROTATION, c->rotation);
 
 	/* --- picture and slice parameters ---------------------------------- */
 
@@ -339,15 +345,17 @@ int akcam_h8290_config_h264(struct akcam_h8290 *h,
 
 	/* Empty rather than flagged off: the right column and bottom row are
 	 * exclusive bounds, so left == right encloses nothing. */
-	akcam_h8290_set(h, H8290_INTRA_AREA_LEFT_MB_COLUMN_INSIDE_AREA_0, mbw);
-	akcam_h8290_set(h, H8290_INTRA_AREA_RIGHT_MB_COLUMN_OUTSIDE_AREA_0, mbw);
-	akcam_h8290_set(h, H8290_INTRA_AREA_TOP_MB_ROW_INSIDE_AREA_0, mbh);
-	akcam_h8290_set(h, H8290_INTRA_AREA_BOTTOM_MB_ROW_OUTSIDE_AREA_0, mbh);
+	roi_w = c->rotation ? mbh : mbw;
+	roi_h = c->rotation ? mbw : mbh;
+	akcam_h8290_set(h, H8290_INTRA_AREA_LEFT_MB_COLUMN_INSIDE_AREA_0, roi_w);
+	akcam_h8290_set(h, H8290_INTRA_AREA_RIGHT_MB_COLUMN_OUTSIDE_AREA_0, roi_w);
+	akcam_h8290_set(h, H8290_INTRA_AREA_TOP_MB_ROW_INSIDE_AREA_0, roi_h);
+	akcam_h8290_set(h, H8290_INTRA_AREA_BOTTOM_MB_ROW_OUTSIDE_AREA_0, roi_h);
 
-	akcam_h8290_set(h, H8290_2ND_ROI_AREA_LEFT_MB_COLUMN_INSIDE_AREA, mbw);
-	akcam_h8290_set(h, H8290_2ND_ROI_AREA_RIGHT_MB_COLUMN_INSIDE_AREA, mbw);
-	akcam_h8290_set(h, H8290_2ND_ROI_AREA_TOP_MB_ROW_INSIDE_AREA, mbh);
-	akcam_h8290_set(h, H8290_2ND_ROI_AREA_BOTTOM_MB_ROW_INSIDE_AREA, mbh);
+	akcam_h8290_set(h, H8290_2ND_ROI_AREA_LEFT_MB_COLUMN_INSIDE_AREA, roi_w);
+	akcam_h8290_set(h, H8290_2ND_ROI_AREA_RIGHT_MB_COLUMN_INSIDE_AREA, roi_w);
+	akcam_h8290_set(h, H8290_2ND_ROI_AREA_TOP_MB_ROW_INSIDE_AREA, roi_h);
+	akcam_h8290_set(h, H8290_2ND_ROI_AREA_BOTTOM_MB_ROW_INSIDE_AREA, roi_h);
 
 	akcam_h8290_set(h, H8290_1ST_ROI_AREA_DELTA_QP, 0);
 	akcam_h8290_set(h, H8290_2ND_ROI_AREA_DELTA_QP, 0);
