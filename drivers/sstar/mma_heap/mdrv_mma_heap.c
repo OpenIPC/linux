@@ -173,7 +173,7 @@ early_param("mma_heap", setup_mma_info);
 #define MMA_OVERRIDE_HEAP "mma_heap_name0"
 
 extern phys_addr_t lx_mem_size;
-static unsigned long mma_size_override;
+static unsigned long long mma_size_override;
 static bool mma_size_given;
 
 static int __init setup_mma_heap_size(char *str)
@@ -182,7 +182,7 @@ static int __init setup_mma_heap_size(char *str)
 
     if (!str || !*str)
         return 0;
-    mma_size_override = (unsigned long)memparse(str, &end);
+    mma_size_override = memparse(str, &end);
     mma_size_given = true;
     if (end == str || *end)
         mma_size_override = 0; /* not a size: refused below */
@@ -210,17 +210,28 @@ static void __init apply_mma_heap_size(void)
         why = "not 1 MiB aligned";
     else if (mma_size_override < MMA_SIZE_MIN)
         why = "under 16 MiB";
-    else if ((phys_addr_t)mma_size_override + MMA_LINUX_FLOOR > lx_mem_size)
+    else if (mma_size_override > ULONG_MAX)
+        why = "larger than the heap's size can hold";
+    /* compared as subtraction, after checking it cannot wrap */
+    else if ((unsigned long long)lx_mem_size < MMA_LINUX_FLOOR ||
+             mma_size_override > (unsigned long long)lx_mem_size - MMA_LINUX_FLOOR)
         why = "would leave Linux under 40 MiB";
+    /* a heap the boot loader placed in a window must still fit it, or the
+     * reservation below finds no room and the camera has no heap at all */
+    else if (heap->max_start_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
+             heap->max_end_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
+             mma_size_override > (unsigned long long)(heap->max_end_offset_to_curr_bus_base -
+                                                      heap->max_start_offset_to_curr_bus_base))
+        why = "larger than the window the boot loader placed it in";
 
     if (why) {
-        printk(KERN_WARNING "mma heap: mma_heap_size=0x%lx ignored, %s; keeping 0x%lx\n",
+        printk(KERN_WARNING "mma heap: mma_heap_size=0x%llx ignored, %s; keeping 0x%lx\n",
                mma_size_override, why, heap ? heap->size : 0UL);
         return;
     }
-    printk(KERN_INFO "mma heap: 0x%lx from mma_heap_size (boot loader gave 0x%lx)\n",
+    printk(KERN_INFO "mma heap: 0x%llx from mma_heap_size (boot loader gave 0x%lx)\n",
            mma_size_override, heap->size);
-    heap->size = mma_size_override;
+    heap->size = (unsigned long)mma_size_override;
 }
 
 int __init setup_mmap_reserved_info(char *cmdline)
