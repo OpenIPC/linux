@@ -58,8 +58,8 @@ struct ak_uart_port {
     unsigned int        timeout_cnt;
 
     unsigned char       claimed;
-    unsigned char       brk_ignore_nul;
-    unsigned char       unused[1];
+    unsigned char       unused[2];
+    unsigned long       brk_ignore_until;
     struct clk      *clk;
 
     unsigned char baud_default; /* first open port, vaule==1, else value==0 */
@@ -348,12 +348,19 @@ static inline void clear_Int_status(struct ak_uart_port *ourport,
 
 #define AK_UART_RX_INT_MASK (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN | CFG_BREAK_EN)
 
+static inline unsigned long ak_uart_break_deadline(void)
+{
+    unsigned long until = jiffies + max_t(unsigned long, 2, msecs_to_jiffies(100));
+
+    return until ? until : 1;
+}
+
 static inline void ak_uart_reset_break_state(struct ak_uart_port *ourport)
 {
 #ifdef SUPPORT_SYSRQ
     ourport->port.sysrq = 0;
 #endif
-    ourport->brk_ignore_nul = 0;
+    ourport->brk_ignore_until = 0;
 }
 
 /* enable/disable RX interrupts */
@@ -576,13 +583,13 @@ static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char c
 {
     struct uart_port *port = &ourport->port;
 
-#ifdef SUPPORT_SYSRQ
-    if (ourport->brk_ignore_nul) {
-        ourport->brk_ignore_nul = 0;
-        if (ch == 0 && port->sysrq && time_before(jiffies, port->sysrq))
+    if (ourport->brk_ignore_until) {
+        unsigned long until = ourport->brk_ignore_until;
+
+        ourport->brk_ignore_until = 0;
+        if (ch == 0 && time_before(jiffies, until))
             return;
     }
-#endif
     if (uart_handle_sysrq_char(port, ch))
         return;
     uart_insert_char(port, 0, 0, ch, TTY_NORMAL);
@@ -684,11 +691,9 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 
     if (brk_int) {
         port->icount.brk++;
-        if (uart_handle_break(port)) {
-            ourport->brk_ignore_nul = !saw_break_nul;
-        } else {
-            ourport->brk_ignore_nul = 0;
-            uart_insert_char(port, 0, 0, 0, TTY_BREAK);
+        ourport->brk_ignore_until = saw_break_nul ? 0 : ak_uart_break_deadline();
+        if (!uart_handle_break(port)) {
+            uart_insert_char(port, BREAK_ERR, 0, 0, TTY_BREAK);
             need_push = true;
         }
     }
@@ -1136,6 +1141,8 @@ l_set_baud_end:
      * Which character status flags should we ignore?
      */
     port->ignore_status_mask = 0;
+    if (termios->c_iflag & IGNBRK)
+        port->ignore_status_mask |= BREAK_ERR;
     memcpy(&ourport->termios, termios, sizeof(struct ktermios));
     spin_unlock_irqrestore(&port->lock, flags);
 } /* end of func */
