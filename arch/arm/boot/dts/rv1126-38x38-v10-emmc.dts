@@ -114,8 +114,14 @@
 		};
 	};
 
+	/* The IR-cut filter and the IR lamp belong to majestic, which drives
+	 * them through nightMode.irCutPin1/2 and irLightPwmChannel. The
+	 * rockchip,ircut and led,rgb13h drivers claim the same GPIOs and PWM,
+	 * so leave the nodes disabled (the sensor phandles below stay valid)
+	 * and let userspace own the pins.
+	 */
 	cam_ircut0: cam_ircut {
-		status = "okay";
+		status = "disabled";
 		compatible = "rockchip,ircut";
 		ircut-open-gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_HIGH>;
 		ircut-close-gpios  = <&gpio3 RK_PB0 GPIO_ACTIVE_HIGH>;
@@ -124,7 +130,7 @@
 	};
 
 	flash_ir: flash-ir {
-		status = "okay";
+		status = "disabled";
 		compatible = "led,rgb13h";
 		label = "pwm-flash-ir";
 		led-max-microamp = <20000>;
