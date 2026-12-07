@@ -505,6 +505,17 @@ int  _ae_compensation(void)
 int  ak_isp_vp_set_exp_type(AK_ISP_EXP_TYPE* p_exp_type)
 {
     isp_dbg("%s enter.\n", __func__);
+    if (p_exp_type->exp_type == 0) {
+        /* Hold current exposure/gain if manual AE was not seeded yet. */
+        if (isp->mae_para.exp_time == 0 &&
+            isp->ae_run_info_para.current_exp_time >= 1) {
+            isp->mae_para.exp_time = isp->ae_run_info_para.current_exp_time;
+            isp->mae_para.a_gain = max_t(T_U32, isp->ae_run_info_para.current_a_gain, 256);
+            isp->mae_para.d_gain = max_t(T_U32, isp->ae_run_info_para.current_d_gain, 256);
+            isp->mae_para.isp_d_gain = max_t(T_U32, isp->ae_run_info_para.current_isp_d_gain, 256);
+        }
+        isp->mae_para_update_flag = 1;
+    }
     memcpy(&(isp->exp_type_para),p_exp_type,sizeof(AK_ISP_EXP_TYPE));
 
     return 0;
@@ -916,7 +927,8 @@ int  ak_isp_vp_set_zone_weight(AK_ISP_WEIGHT_ATTR *p_weight)
     }
     cmd = (cmd << ZONE_WEIGHT_C15);
     isp->reg_blkaddr2[18]= cmd;
-    
+    ak_isp_vo_update_setting();
+
     return 0;
 }
 
@@ -2914,6 +2926,44 @@ int ak_isp_ae_work(void)
 	if(isp==0)
 		return 0;
 
+	if (isp->exp_type_para.exp_type == 0) {
+		_get_raw_hist();
+		_get_rgb_hist();
+		isp->ae_run_info_para.current_calc_avg_compensation_lumi =
+			_isp_compensation_all_weight_with_ae();
+
+		if (isp->mae_para_update_flag) {
+			isp->mae_para_update_flag = 0;
+			isp->ae_exp_time_effect_frame = 0;
+			isp->ae_algo.exp_time_need_updata = AK_FALSE;
+			isp->ae_algo.a_gain_need_updata = AK_FALSE;
+			isp->ae_algo.d_gain_need_updata = AK_FALSE;
+			isp->ae_algo.isp_d_gain_need_updata = AK_FALSE;
+
+			if (isp->mae_para.exp_time >= 1) {
+				isp->ae_run_info_para.current_exp_time =
+					isp->mae_para.exp_time;
+				_cmos_updata_exp_time(isp->mae_para.exp_time);
+			}
+			if (isp->mae_para.a_gain >= 256) {
+				isp->ae_run_info_para.current_a_gain =
+					isp->mae_para.a_gain;
+				_cmos_updata_a_gain(isp->mae_para.a_gain);
+			}
+			if (isp->mae_para.d_gain >= 256) {
+				isp->ae_run_info_para.current_d_gain =
+					isp->mae_para.d_gain;
+				_cmos_updata_d_gain(isp->mae_para.d_gain);
+			}
+			if (isp->mae_para.isp_d_gain >= 256) {
+				isp->ae_run_info_para.current_isp_d_gain =
+					isp->mae_para.isp_d_gain;
+				_isp_update_isp_d_gain(isp->mae_para.isp_d_gain);
+			}
+		}
+		goto post_ae;
+	}
+
 	if(isp->ae_exp_time_effect_frame>0)
 	{
 		isp->ae_exp_time_effect_frame--;
@@ -3001,6 +3051,7 @@ int ak_isp_ae_work(void)
 		isp->ae_algo.d_gain_need_updata=AK_FALSE;
 	}
 
+post_ae:
 	if(isp->frame_cnt%AE_WORK_PERIOD!=0)
 		return 0;
 
