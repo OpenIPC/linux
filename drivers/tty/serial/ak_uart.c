@@ -24,6 +24,10 @@
 #include <linux/of_irq.h>
 #include <linux/of_platform.h>
 
+#if defined(CONFIG_SERIAL_AK_CONSOLE) && defined(CONFIG_MAGIC_SYSRQ)
+#define SUPPORT_SYSRQ
+#endif
+
 #include <linux/console.h>
 #include <linux/tty.h>
 #include <linux/tty_flip.h>
@@ -51,6 +55,7 @@ struct ak_uart_port {
 	unsigned int		timeout_cnt;
 
 	unsigned char		claimed;
+	unsigned char		brk_ignore_nul;
 	struct clk		*clk;
 };
 
@@ -431,28 +436,60 @@ static void ak_serial_start_tx(struct uart_port *port)
 
 }
 
+static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char ch)
+{
+	struct uart_port *port = &ourport->port;
+
+	if (ourport->brk_ignore_nul) {
+		ourport->brk_ignore_nul = 0;
+		if (ch == 0)
+			return;
+	}
+	if (uart_handle_sysrq_char(port, ch))
+		return;
+	uart_insert_char(port, 0, 0, ch, TTY_NORMAL);
+}
+
+static unsigned int ak_uart_rx_drain(struct ak_uart_port *ourport,
+				     bool drop_trailing_nul,
+				     bool *saw_break_nul)
+{
+	unsigned int l2_offset = ourport->rxfifo_offset;
+	unsigned int nbr = ourport->nbr_to_read;
+	unsigned int total = (nbr > l2_offset) ? (nbr - l2_offset) :
+			     (UART_RX_FIFO_SIZE - l2_offset + nbr);
+	unsigned int pos = l2_offset;
+	unsigned int i;
+
+	for (i = 0; i < total; i++) {
+		unsigned char ch = __raw_readb(ourport->rxfifo_base + pos);
+		pos = (pos + 1) & (UART_RX_FIFO_SIZE - 1);
+		if (drop_trailing_nul && i + 1 == total && ch == 0) {
+			*saw_break_nul = true;
+			continue;
+		}
+		ak_uart_rx_char(ourport, ch);
+	}
+	ourport->rxfifo_offset = nbr;
+	return total;
+}
+
 static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 {
 	struct ak_uart_port	*ourport = dev_id;
 	struct uart_port *port = &ourport->port;
-	
-	struct tty_port *tty = &(port->state->port);	//port->info->tty;
-
-	unsigned int flag= TTY_NORMAL;
-
-	unsigned char __iomem   *pbuf;
+	struct tty_port *tty = &(port->state->port);
 	unsigned long uart_status;
-	unsigned int rxcount = 0;
-	unsigned char ch = 0;
-	unsigned int i;
-	unsigned int l2_offset = 0;
+	bool rx_err = false;
+	bool saw_break_nul = false;
+	unsigned int drained = 0;
 
 	uart_status = __raw_readl(ourport->port.membase + UART_CONF2);
 
-	/* clear R_err interrupt */
-	if ( uart_intevent_decode(uart_status, RECVDATA_ERR_INT_ENABLE, RECVDATA_ERR_INT) )
-	{
+	/* clear R_err interrupt; handle after draining buffered RX bytes */
+	if ( uart_intevent_decode(uart_status, RECVDATA_ERR_INT_ENABLE, RECVDATA_ERR_INT) ) {
 		uart_subint_clear(ourport, RECVDATA_ERR_INT);
+		rx_err = true;
 	}
 
 	if ( uart_intevent_decode(uart_status, TX_END_INTERRUPT, TX_END_STATUS) )
@@ -464,74 +501,35 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	{
 		if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT))
 			uart_subint_clear(ourport, RX_THR_INT);
-		else {
+		else
 			uart_subint_clear(ourport, RX_TIMEOUT);
-		}
 
-		//while(__raw_readl(ourport->port.membase + UART_CONF2) & (UARTN_CONFIG2_MEM_RDY));
-		
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 
-		if (ourport->nbr_to_read  != ourport->rxfifo_offset) {
-			l2_offset = ourport->rxfifo_offset; 
-			pbuf = ourport->rxfifo_base + l2_offset;
-
-			/* copy data */
-			if (ourport->nbr_to_read > l2_offset) {
-            			rxcount = ourport->nbr_to_read - l2_offset;
-				for (i=0; i<rxcount; i++) {
-					ch = __raw_readb(pbuf + i);
-					uart_insert_char(port, 0, 0, ch, flag);
-				}	
-		        } else {
-				rxcount = (UART_RX_FIFO_SIZE - l2_offset);
-				for (i=0; i<rxcount; i++) {
-					ch = __raw_readb(pbuf + i);
-					uart_insert_char(port, 0, 0, ch, flag);
-				}
-			
-				pbuf = ourport->rxfifo_base;
-				for (i=0; i < ourport->nbr_to_read; i++) {
-					ch = __raw_readb(pbuf + i);
-					uart_insert_char(port, 0, 0, ch, flag);
-				}
-			}
-			ourport->rxfifo_offset = ourport->nbr_to_read;
-		}
+		if (ourport->nbr_to_read != ourport->rxfifo_offset)
+			drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
 
 		tty_flip_buffer_push(tty);
 	} else if (uart_intevent_decode(uart_status, MEM_RDY_INT_ENABLE, MEM_RDY_INT)) {
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
-
-		l2_offset = ourport->rxfifo_offset;
-		pbuf = ourport->rxfifo_base + l2_offset;
-
-		//printk(KERN_ERR"NOTICE:UART%d 0x%lx %u/%u\n", ourport->port.line, uart_status, ourport->nbr_to_read, ourport->rxfifo_offset);
-		/* copy data */
-		if (ourport->nbr_to_read > l2_offset) {
-			rxcount = ourport->nbr_to_read - l2_offset;
-			for (i=0; i<rxcount; i++) {
-				ch = __raw_readb(pbuf + i);
-				uart_insert_char(port, 0, 0, ch, flag);
-			}
-		} else {
-			rxcount = (UART_RX_FIFO_SIZE - l2_offset);
-			for (i=0; i<rxcount; i++) {
-				ch = __raw_readb(pbuf + i);
-				uart_insert_char(port, 0, 0, ch, flag);
-			}
-			pbuf = ourport->rxfifo_base;
-			for (i=0; i < ourport->nbr_to_read; i++) {
-				ch = __raw_readb(pbuf + i);
-				uart_insert_char(port, 0, 0, ch, flag);
-			}
-		}
-		ourport->rxfifo_offset = ourport->nbr_to_read;
+		drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
 		tty_flip_buffer_push(tty);
 	}
 
-	return IRQ_HANDLED;
+	if (rx_err) {
+		/* Anyka UART exposes only a single R_ERR bit (no separate LSR_BI);
+		 * treat it as BREAK unless a non-zero data byte was just received.
+		 */
+		if (drained == 0 || saw_break_nul) {
+			port->icount.brk++;
+			if (uart_handle_break(port))
+				ourport->brk_ignore_nul = !saw_break_nul;
+		} else {
+			port->icount.frame++;
+		}
+	}
 
+	return IRQ_HANDLED;
 }
 
 static void ak_serial_shutdown(struct uart_port *port)
@@ -573,7 +571,10 @@ static void ak_serial_shutdown(struct uart_port *port)
 			break;
 	}	
 
-	free_irq(port->irq, ourport);	
+	free_irq(port->irq, ourport);
+
+	port->sysrq = 0;
+	ourport->brk_ignore_nul = 0;
 
 	clk_disable_unprepare(ourport->clk);
 
@@ -681,6 +682,8 @@ static int ak_serial_startup(struct uart_port *port)
 
 	/* ourport->rxfifo_offset = 0; */
 	ourport->rxfifo_offset = 0;
+	port->sysrq = 0;
+	ourport->brk_ignore_nul = 0;
 
    	/* to clear  RX_th count interrupt */
 	uart_reg = __raw_readl(ourport->port.membase + BUF_THRESHOLD);
