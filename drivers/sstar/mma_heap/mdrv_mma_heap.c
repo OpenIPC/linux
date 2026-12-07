@@ -144,17 +144,122 @@ int __init get_mma_memblock_remove(char *cmdline)
 
 early_param("mma_memblock_remove", get_mma_memblock_remove);
 
+/* want= of each heap, beside mma_config[] (see apply_mma_want()) */
+static unsigned long long mma_want[MAX_MMA_AREAS];
+static bool mma_want_given[MAX_MMA_AREAS];
+static void __init parse_mma_want(const char *cmdline, int i);
+
 int __init setup_mma_info(char *cmdline)
 {
-    if (!parse_mmaheap_config(cmdline, &mma_config[mstar_driver_boot_mma_buffer_num]))
+    const int i = mstar_driver_boot_mma_buffer_num;
+
+    if (i >= MAX_MMA_AREAS)
+        return 0;
+    if (cmdline)
+        parse_mma_want(cmdline, i);
+    if (!parse_mmaheap_config(cmdline, &mma_config[i])) {
         printk(KERN_ERR "error: mma_heap args invalid\n");
-    else
+        mma_want_given[i] = false; /* the slot goes to the next heap */
+    } else
         mstar_driver_boot_mma_buffer_num++;
 
     return 0;
 }
 
 early_param("mma_heap", setup_mma_info);
+
+/*
+ * want=<size> in an mma_heap= argument: the size that heap should have, in
+ * place of the sz= the boot loader wrote there.
+ *
+ *   mma_heap=mma_heap_name0,miu=0,sz=${memsz},want=0x5000000
+ *
+ * The boot loader sets sz= from a table by DDR size at every boot, and on
+ * most cameras it is a vendor U-Boot that is never updated; want= lets the
+ * system, from Linux, give the video pipeline more of the DDR, or Linux more,
+ * for the next boot. It is a field of the heap's own argument, not an
+ * argument of its own: OpenIPC's U-Boot sets bootargs with one command of at
+ * most 16 arguments, the stock command line takes 15 of them, and one word
+ * more breaks its FAILSAFE boot (two, the normal one). A kernel without this
+ * reads sz= and ignores the rest.
+ *
+ * Taken only within bounds, so that no value can leave the camera without a
+ * heap or Linux without memory: 1 MiB aligned, at least MMA_SIZE_MIN, Linux
+ * (LX_MEM less every heap) keeping at least MMA_LINUX_FLOOR, and inside the
+ * window the boot loader placed the heap in, if any. Anything else is logged
+ * and the boot loader's size kept. Kept beside mma_config[], whose layout
+ * the vendor's modules were built against.
+ */
+#define MMA_SIZE_MIN    (16ULL << 20)
+#define MMA_LINUX_FLOOR (40ULL << 20)
+
+extern phys_addr_t lx_mem_size;
+
+/* want= in one mma_heap= argument, into slot i; 0 when it is not a size */
+static void __init parse_mma_want(const char *cmdline, int i)
+{
+    const char *w;
+    char *end;
+
+    if (i < 0 || i >= MAX_MMA_AREAS)
+        return;
+    w = strstr(cmdline, ",want=");
+    if (!w)
+        return;
+    w += strlen(",want=");
+    mma_want_given[i] = true;
+    mma_want[i] = memparse(w, &end);
+    if (end == w || (*end && *end != ','))
+        mma_want[i] = 0; /* not a size: refused below */
+}
+
+static void __init apply_mma_want(void)
+{
+    unsigned long long heaps = 0;
+    int i;
+
+    for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
+        heaps += mma_config[i].size;
+
+    for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
+    {
+        struct MMA_BootArgs_Config *heap = &mma_config[i];
+        unsigned long long want = mma_want[i], others = heaps - heap->size;
+        const char *why = NULL;
+
+        if (!mma_want_given[i])
+            continue;
+        if (!want)
+            why = "not a size";
+        else if (want & ((1ULL << 20) - 1))
+            why = "not 1 MiB aligned";
+        else if (want < MMA_SIZE_MIN)
+            why = "under 16 MiB";
+        else if (want > ULONG_MAX)
+            why = "larger than the heap's size can hold";
+        /* compared by subtraction, after checking it cannot wrap */
+        else if ((unsigned long long)lx_mem_size < MMA_LINUX_FLOOR + others ||
+                 want > (unsigned long long)lx_mem_size - MMA_LINUX_FLOOR - others)
+            why = "would leave Linux under 40 MiB";
+        /* a heap placed in a window must still fit it, or the reservation
+         * below finds no room and the camera has no heap at all */
+        else if (heap->max_start_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
+                 heap->max_end_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
+                 want > (unsigned long long)(heap->max_end_offset_to_curr_bus_base -
+                                             heap->max_start_offset_to_curr_bus_base))
+            why = "larger than the window the boot loader placed it in";
+
+        if (why) {
+            printk(KERN_WARNING "mma heap %s: want=0x%llx ignored, %s; keeping 0x%lx\n",
+                   heap->name, want, why, heap->size);
+            continue;
+        }
+        printk(KERN_INFO "mma heap %s: 0x%llx from want= (boot loader gave 0x%lx)\n",
+               heap->name, want, heap->size);
+        heaps = others + want;
+        heap->size = (unsigned long)want;
+    }
+}
 
 int __init setup_mmap_reserved_info(char *cmdline)
 {
@@ -280,6 +385,7 @@ void __init deal_with_reserve_mma_heap(void)
     phys_addr_t end;
     phys_addr_t size;
     deal_with_reserved_mmap();
+    apply_mma_want();
     if (mstar_driver_boot_mma_buffer_num == 0)
     {
         // need do nothing
