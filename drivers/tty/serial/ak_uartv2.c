@@ -641,7 +641,6 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 
     if (rx_enabled(port)) {
         if (uart_intevent_decode(uart_en_status, uart_status, CFG_BREAK_EN, BREAK_ERR)) {
-            clear |= BREAK_ERR;
             brk_int = true;
             /* Drain buffered pre-BREAK bytes before arming SysRq */
             hdl_receive = 1;
@@ -880,9 +879,7 @@ static int ak_serial_startup(struct uart_port *port)
     /*
      *  enable timeout, rx mem_rdy and rx_th tx_end interrupt
      */
-    uart_reg = __raw_readl(ourport->port.membase + UART_INT_CTRL);
-    uart_reg = AK_UART_RX_INT_MASK;
-    __raw_writel(uart_reg, ourport->port.membase + UART_INT_CTRL);
+    __raw_writel(AK_UART_RX_INT_MASK, ourport->port.membase + UART_INT_CTRL);
 
     uart_reg = __raw_readl(ourport->port.membase + UART_CFG);
     uart_reg |= (CFG_TX_EN | CFG_RX_EN | CFG_UART_EN);

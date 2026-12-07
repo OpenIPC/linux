@@ -457,16 +457,13 @@ static void ak_serial_start_tx(struct uart_port *port)
 
 }
 
-static bool ak_uart_handle_break(struct ak_uart_port *ourport)
+static void ak_uart_handle_break(struct ak_uart_port *ourport)
 {
 	struct uart_port *port = &ourport->port;
 
 	port->icount.brk++;
-	if (uart_handle_break(port))
-		return false;
-
-	uart_insert_char(port, UARTN_CONFIG2_R_ERR, 0, 0, TTY_BREAK);
-	return true;
+	if (!uart_handle_break(port))
+		uart_insert_char(port, UARTN_CONFIG2_R_ERR, 0, 0, TTY_BREAK);
 }
 
 static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char ch)
@@ -521,7 +518,7 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	struct tty_port *tty = &(port->state->port);
 	unsigned long uart_status;
 	bool rx_err = false;
-	bool rx_data_irq = false;
+	bool rx_timeout_irq = false;
 	bool saw_break_nul = false;
 	bool need_push = false;
 	unsigned int drained = 0;
@@ -541,12 +538,13 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT) ||
 		uart_intevent_decode(uart_status, RX_TIMEOUT_INT_ENABLE, RX_TIMEOUT))
 	{
-		if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT))
+		if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT)) {
 			uart_subint_clear(ourport, RX_THR_INT);
-		else
+		} else {
 			uart_subint_clear(ourport, RX_TIMEOUT);
+			rx_timeout_irq = true;
+		}
 
-		rx_data_irq = true;
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 
 		if (ourport->nbr_to_read != ourport->rxfifo_offset) {
@@ -554,7 +552,6 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 			need_push = true;
 		}
 	} else if (uart_intevent_decode(uart_status, MEM_RDY_INT_ENABLE, MEM_RDY_INT)) {
-		rx_data_irq = true;
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 		drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
 		need_push = true;
@@ -570,13 +567,13 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	if (rx_err) {
 		/* Anyka UART exposes only a single R_ERR bit (no separate LSR_BI)
 		 * and stages incoming bytes in a 4-byte BFIFO before flushing to L2.
-		 * If the errored byte is not yet in L2, classify it on the next byte.
+		 * Only RX_TIMEOUT guarantees BFIFO has flushed; otherwise classify
+		 * on the next byte.
 		 */
 		if (saw_break_nul) {
 			ourport->rx_err_pending_until = 0;
-			if (ak_uart_handle_break(ourport))
-				need_push = true;
-		} else if (rx_data_irq && drained > 0) {
+			ak_uart_handle_break(ourport);
+		} else if (rx_timeout_irq && drained > 0) {
 			port->icount.frame++;
 		} else {
 			ourport->rx_err_pending_until = ak_uart_break_deadline();
