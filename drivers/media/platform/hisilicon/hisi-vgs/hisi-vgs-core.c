@@ -1270,13 +1270,26 @@ static int hisi_vgs_runtime_suspend(struct device *dev)
 	return 0;
 }
 
+/*
+ * Keep further jobs from starting and wait for the running one. The wait is
+ * on the mem2mem context of that job, which the release of its file frees:
+ * the lock the release holds for that keeps the context alive until the wait
+ * is over. The interrupt and the watchdog finish a job without it.
+ */
+static void hisi_vgs_quiesce(struct hisi_vgs_dev *vgs)
+{
+	mutex_lock(&vgs->lock);
+	v4l2_m2m_suspend(vgs->m2m_dev);
+	mutex_unlock(&vgs->lock);
+}
+
 static int hisi_vgs_suspend(struct device *dev)
 {
 	struct hisi_vgs_dev *vgs = dev_get_drvdata(dev);
 
 	int ret;
 
-	v4l2_m2m_suspend(vgs->m2m_dev);
+	hisi_vgs_quiesce(vgs);
 
 	ret = pm_runtime_force_suspend(dev);
 	if (ret) {
@@ -1485,7 +1498,7 @@ static void hisi_vgs_remove(struct platform_device *pdev)
 	 * callback of the video device frees them), and when none is open
 	 * that happens inside video_unregister_device().
 	 */
-	v4l2_m2m_suspend(vgs->m2m_dev);
+	hisi_vgs_quiesce(vgs);
 	cancel_delayed_work_sync(&vgs->watchdog);
 
 	pm_runtime_dont_use_autosuspend(&pdev->dev);
