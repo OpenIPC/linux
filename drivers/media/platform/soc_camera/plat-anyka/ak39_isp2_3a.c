@@ -637,42 +637,44 @@ int  ak_isp_vp_get_mae_attr(AK_ISP_MAE_ATTR *p_mae)
  */
 int  ak_isp_vp_set_ae_attr( AK_ISP_AE_ATTR *p_ae)
 {
+	AK_ISP_AE_ATTR a = *p_ae;
+
 	isp_dbg("%s enter.\n", __func__);
 
-	if(p_ae->exp_time_max!=isp->ae_para.exp_time_max
-		||p_ae->exp_time_min!=isp->ae_para.exp_time_min
-		||p_ae->a_gain_max!=isp->ae_para.a_gain_max
-		||p_ae->a_gain_min!=isp->ae_para.a_gain_min
-		||p_ae->d_gain_max!=isp->ae_para.d_gain_max
-		||p_ae->d_gain_min!=isp->ae_para.d_gain_min
-		||p_ae->isp_d_gain_max!=isp->ae_para.isp_d_gain_max
-		||p_ae->isp_d_gain_min!=isp->ae_para.isp_d_gain_min
-		||p_ae->exp_step!=isp->ae_para.exp_step)
-		isp->ae_para_update_flag = 1;
-	isp->ae_last_lumi = isp->ae_run_info_para.current_calc_avg_lumi;
-		
-	memcpy(&(isp->ae_para),p_ae,sizeof(AK_ISP_AE_ATTR));
-	if(isp->ae_para.exp_time_min<1)
-		isp->ae_para.exp_time_min=1;
-
-	if(isp->ae_para.d_gain_min<256)
-		isp->ae_para.d_gain_min=256;
-
-	if(isp->ae_para.a_gain_min<256)
-		isp->ae_para.a_gain_min=256;
-
-	if(isp->ae_para.exp_step<1)
-		isp->ae_para.exp_step=1;
-
 	/*
-	 * _calc_aec_para() takes the longest exposure down to whole exp_steps
-	 * and divides by the result: a maximum under one step is a division by
-	 * zero that leaves AE stopped at no exposure. Hold both ends to a step.
+	 * Made whole here, before the AE work can see any of it: that work
+	 * runs on its own and divides by the step, by the ISP gain's floor and
+	 * by the exposure it settles on, so none of them may be zero even for
+	 * the moment between this copy and the next.
 	 */
-	if (isp->ae_para.exp_time_max < isp->ae_para.exp_step)
-		isp->ae_para.exp_time_max = isp->ae_para.exp_step;
-	if (isp->ae_para.exp_time_min > isp->ae_para.exp_time_max)
-		isp->ae_para.exp_time_min = isp->ae_para.exp_time_max;
+	if(a.exp_time_min<1)
+		a.exp_time_min=1;
+
+	if(a.d_gain_min<256)
+		a.d_gain_min=256;
+
+	if(a.a_gain_min<256)
+		a.a_gain_min=256;
+
+	if(a.isp_d_gain_min<1)
+		a.isp_d_gain_min=256;
+
+	if(a.exp_step<1)
+		a.exp_step=1;
+
+	/* an empty range is the maximum: the minimum is held under it */
+	if (a.exp_time_max < 1)
+		a.exp_time_max = 1;
+	if (a.exp_time_min > a.exp_time_max)
+		a.exp_time_min = a.exp_time_max;
+
+	isp->ae_last_lumi = isp->ae_run_info_para.current_calc_avg_lumi;
+	if (memcmp(&isp->ae_para, &a, sizeof(a))) {
+		memcpy(&(isp->ae_para), &a, sizeof(AK_ISP_AE_ATTR));
+		/* the limits are in place before the work is told of them */
+		smp_wmb();
+		isp->ae_para_update_flag = 1;
+	}
 
 	return 0;   
 }
@@ -2175,6 +2177,21 @@ int _isp_para_change_with_envi(enum  envi_flag envi_flag)
 	return 0;
 }
 
+/*
+ * The longest exposure AE may use, in whole exp_steps -- or, when the
+ * maximum is shorter than one step, the maximum itself, so a short ceiling
+ * is kept rather than rounded to zero (which was a division by zero that
+ * stopped AE at no exposure), and never under the minimum.
+ */
+static unsigned int ae_exp_top(void)
+{
+	unsigned int step = isp->ae_para.exp_step ? isp->ae_para.exp_step : 1;
+	unsigned int max = isp->ae_para.exp_time_max ? isp->ae_para.exp_time_max : 1;
+	unsigned int top = max >= step ? max / step * step : max;
+
+	return top < isp->ae_para.exp_time_min ? isp->ae_para.exp_time_min : top;
+}
+
 int  _calc_aec_para(void)
 {
 	unsigned int calc_lumi_average =isp->ae_run_info_para.current_calc_avg_compensation_lumi; ///isp->ae_run_info_para.current_calc_avg_lumi;
@@ -2186,7 +2203,7 @@ int  _calc_aec_para(void)
 	unsigned int low_hold  = 0; 
 	int hold_range = HOLD_RANGE; 
 	unsigned int gain_step;
-	int exp_step = isp->ae_para.exp_step;
+	int exp_step = isp->ae_para.exp_step ? isp->ae_para.exp_step : 1;
 	//int current_exposure_time = 0; //comment by xc
 	int tempvalue = 0;
 	int tmp_exp_time = isp->ae_run_info_para.current_exp_time;
@@ -2219,6 +2236,8 @@ int  _calc_aec_para(void)
 	{
 		int total_gain;
 		unsigned int target_exp_time;
+
+		smp_rmb();	/* pairs with ak_isp_vp_set_ae_attr() */
 		
 		isp->ae_run_info_para.current_a_gain = ONE_X_GAIN;
 		isp->ae_run_info_para.current_d_gain = ONE_X_GAIN;
@@ -2228,7 +2247,7 @@ int  _calc_aec_para(void)
 		target_exp_time = tmp_exp_time*total_gain;
 		if(target_exp_time/ONE_X_GAIN>isp->ae_para.exp_time_max)
 		{
-			isp->ae_run_info_para.current_exp_time = isp->ae_para.exp_time_max/exp_step*exp_step;
+			isp->ae_run_info_para.current_exp_time = ae_exp_top();
 			total_gain = target_exp_time/isp->ae_run_info_para.current_exp_time;
 			if(total_gain>isp->ae_para.a_gain_max)
 			{
@@ -2501,7 +2520,7 @@ int  _calc_aec_para(void)
 	{  
 		//printk("dark envi \n");
 		//printk("exp_time =%d\n",isp->ae_run_info_para.current_exp_time);    
-		if(isp->ae_run_info_para.current_exp_time<isp->ae_para.exp_time_max/exp_step*exp_step)
+		if(isp->ae_run_info_para.current_exp_time<ae_exp_top())
 		{
 			unsigned int target_exp_time;
 			unsigned int min_step;
@@ -2602,7 +2621,7 @@ int _get_iso(void)
 
 	if(isp->exp_type_para.exp_type != 0)
 	{
-		exp_time_max = exp_time_max/isp->ae_para.exp_step*isp->ae_para.exp_step;
+		exp_time_max = ae_exp_top();
 		exp_time = (exp_time*all_gain)>>GAIN_SHIFT;
 		if(exp_time<exp_time_max)
 			all_gain = 0;
