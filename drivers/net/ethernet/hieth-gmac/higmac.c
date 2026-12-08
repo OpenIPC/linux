@@ -219,11 +219,15 @@ __tagtable(CONFIG_HIETH_TAG, hieth_parse_tag);
  *  - IP101G: MII;
  *  - any other: its address, the configured interface.
  * The key is the Xiongmai code's: (ID1 << 16 | ID2) >> 10, the OUI bits
- * and the model's top bits. The MAC's TX clock pad (MAC_TXCKOUT,
- * muxctrl_reg77) follows the interface as both of theirs set it. With no
- * PHY on the bus nothing changes.
+ * and the model's top bits. On the Hi3521A die (Hi3521A, Hi3520DV300)
+ * the MAC's TX clock pad (MAC_TXCKOUT, muxctrl_reg77) follows the
+ * interface as both of theirs set it; the Hi3531A, built from this tree
+ * too, has an I2S pad at that address and is left alone. With no PHY on
+ * the bus nothing changes.
  */
+#ifdef CONFIG_ARCH_HI3521A
 #define HIGMAC_TXCKOUT_MUX	0x120F0134	/* 1 RGMII, 2 MII, 3 RMII */
+#endif
 
 static int higmac_phy_key(struct mii_bus *bus, int addr)
 {
@@ -239,7 +243,9 @@ static void higmac_phy_detect(struct higmac_netdev_local *ld,
 		struct higmac_board_info *bi)
 {
 	struct mii_bus *bus = ld->mii_bus_using;
+#ifdef HIGMAC_TXCKOUT_MUX
 	void __iomem *mux;
+#endif
 	int addr = -1, key = -1, k, v;
 
 	if (!bus)
@@ -274,12 +280,14 @@ static void higmac_phy_detect(struct higmac_netdev_local *ld,
 		break;
 	}
 
+#ifdef HIGMAC_TXCKOUT_MUX
 	mux = ioremap(HIGMAC_TXCKOUT_MUX, 4);
 	if (mux) {
 		writel(bi->phy_intf == PHY_INTERFACE_MODE_MII ? 2 :
 		       bi->phy_intf == PHY_INTERFACE_MODE_RMII ? 3 : 1, mux);
 		iounmap(mux);
 	}
+#endif
 	pr_info("higmac: PHY key 0x%04x at %d on %s: %s\n", key, addr,
 		bus->id, mii_to_str[bi->phy_intf]);
 }
