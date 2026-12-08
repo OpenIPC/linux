@@ -180,11 +180,33 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
+			/*
+			 * One input per camera address on i2c1 (the camera@
+			 * nodes below). The lane count is the sensor driver's
+			 * (g_mbus_config), not these.
+			 */
 			mipi_in_ucam0: endpoint@1 {
 				reg = <1>;
 				remote-endpoint = <&ucam_out0>;
-//				data-lanes = <1 2 3 4>;
-				data-lanes = <1 2>;    // only for GC2053
+				data-lanes = <1 2 3 4>;
+			};
+
+			mipi_in_ucam1: endpoint@2 {
+				reg = <2>;
+				remote-endpoint = <&ucam_out1>;
+				data-lanes = <1 2>;
+			};
+
+			mipi_in_ucam2: endpoint@3 {
+				reg = <3>;
+				remote-endpoint = <&ucam_out2>;
+				data-lanes = <1 2 3 4>;
+			};
+
+			mipi_in_ucam3: endpoint@4 {
+				reg = <4>;
+				remote-endpoint = <&ucam_out3>;
+				data-lanes = <1 2>;
 			};
 		};
 		port@1 {
@@ -225,42 +247,116 @@
 };
 
 
+/*
+ * The camera port, one firmware for whichever sensor the camera has: a node
+ * per I2C address, listing every sensor driver that can sit there. Each
+ * driver powers the sensor, reads its chip ID and gives up with -ENODEV on
+ * a mismatch, and the driver core then tries the next driver that matches
+ * (drivers/base/dd.c), so only the sensor that is fitted binds. The wiring
+ * (clock, reset, supplies) is the board's and the same for all of them.
+ * The module and lens names are OpenIPC's, not a module maker's: rkaiq
+ * looks for <sensor>_OPENIPC_DEFAULT.xml, one IQ file per sensor.
+ */
 &i2c1 {
-		status = "okay";
-		clock-frequency = <400000>;
+	status = "okay";
+	clock-frequency = <400000>;
 
-		gc2053: gc2053@37 {
-
-		compatible = "galaxycore,gc2053";
-		reg = <0x37>;
-
+	camera@1a {
+		compatible = "sony,imx415", "sony,imx335", "sony,imx378", "sony,imx307",
+			     "sony,imx347";
+		reg = <0x1a>;
 		clocks = <&cru CLK_MIPICSI_OUT>;
 		clock-names = "xvclk";
-
 		power-domains = <&power RV1126_PD_VI>;
 		pinctrl-names = "rockchip,camera_default";
 		pinctrl-0 = <&mipicsi_clk0>;
-		
-//		pwdn-gpios = <&gpio1 RK_PD4 GPIO_ACTIVE_HIGH>;
-		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
-		ir-cut = <&cam_ircut0>;
 		avdd-supply = <&vcc3v3_sys>;
 		dovdd-supply = <&vcc_1v8>;
 		dvdd-supply = <&vcc_dvdd>;
-
-	//GC2053 电压配置，现在硬件已经固定不是通过PMU来配置的，
-        //因此此处不需要配置电源输出，实际需要的电压就是2V8  1.8V  1.2V 
-//		avdd-supply = <&vcc2v8_avdd>;
-//		dovdd-supply = <&vcc_dovdd>;
-//		dvdd-supply = <&vcc1v2_dvdd>;
-//
+		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+		ir-cut = <&cam_ircut0>;
 		rockchip,camera-module-index = <1>;
 		rockchip,camera-module-facing = "front";
-		rockchip,camera-module-name = "CMK-OT1726-PG1";
-		rockchip,camera-module-lens-name = "29IR-2MP-F25";
+		rockchip,camera-module-name = "OPENIPC";
+		rockchip,camera-module-lens-name = "DEFAULT";
 		port {
 			ucam_out0: endpoint {
 				remote-endpoint = <&mipi_in_ucam0>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+	};
+
+	camera@37 {
+		compatible = "galaxycore,gc2053", "galaxycore,gc2093";
+		reg = <0x37>;
+		clocks = <&cru CLK_MIPICSI_OUT>;
+		clock-names = "xvclk";
+		power-domains = <&power RV1126_PD_VI>;
+		pinctrl-names = "rockchip,camera_default";
+		pinctrl-0 = <&mipicsi_clk0>;
+		avdd-supply = <&vcc3v3_sys>;
+		dovdd-supply = <&vcc_1v8>;
+		dvdd-supply = <&vcc_dvdd>;
+		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+		ir-cut = <&cam_ircut0>;
+		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-facing = "front";
+		rockchip,camera-module-name = "OPENIPC";
+		rockchip,camera-module-lens-name = "DEFAULT";
+		port {
+			ucam_out1: endpoint {
+				remote-endpoint = <&mipi_in_ucam1>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+
+	camera@36 {
+		compatible = "ovti,os04a10", "ovti,ov4689";
+		reg = <0x36>;
+		clocks = <&cru CLK_MIPICSI_OUT>;
+		clock-names = "xvclk";
+		power-domains = <&power RV1126_PD_VI>;
+		pinctrl-names = "rockchip,camera_default";
+		pinctrl-0 = <&mipicsi_clk0>;
+		avdd-supply = <&vcc3v3_sys>;
+		dovdd-supply = <&vcc_1v8>;
+		dvdd-supply = <&vcc_dvdd>;
+		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+		ir-cut = <&cam_ircut0>;
+		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-facing = "front";
+		rockchip,camera-module-name = "OPENIPC";
+		rockchip,camera-module-lens-name = "DEFAULT";
+		port {
+			ucam_out2: endpoint {
+				remote-endpoint = <&mipi_in_ucam2>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+	};
+
+	camera@29 {
+		compatible = "galaxycore,gc4c33";
+		reg = <0x29>;
+		clocks = <&cru CLK_MIPICSI_OUT>;
+		clock-names = "xvclk";
+		power-domains = <&power RV1126_PD_VI>;
+		pinctrl-names = "rockchip,camera_default";
+		pinctrl-0 = <&mipicsi_clk0>;
+		avdd-supply = <&vcc3v3_sys>;
+		dovdd-supply = <&vcc_1v8>;
+		dvdd-supply = <&vcc_dvdd>;
+		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+		ir-cut = <&cam_ircut0>;
+		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-facing = "front";
+		rockchip,camera-module-name = "OPENIPC";
+		rockchip,camera-module-lens-name = "DEFAULT";
+		port {
+			ucam_out3: endpoint {
+				remote-endpoint = <&mipi_in_ucam3>;
 				data-lanes = <1 2>;
 			};
 		};
@@ -300,71 +396,6 @@
 		     &i2s0m0_sdo0>;
 };
 
-/*
-&i2c1 {
-	status = "okay";
-	clock-frequency = <400000>;
-
-	imx335: imx335@1a {
-		compatible = "sony,imx335";
-		reg = <0x1a>;
-		clocks = <&cru CLK_MIPICSI_OUT>;
-		clock-names = "xvclk";
-		power-domains = <&power RV1126_PD_VI>;
-		pinctrl-names = "rockchip,camera_default";
-		pinctrl-0 = <&mipicsi_clk0>;
-		avdd-supply = <&vcc3v3_sys>;
-		dovdd-supply = <&vcc_1v8>;
-		dvdd-supply = <&vcc_dvdd>;
-		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
-		rockchip,camera-module-index = <1>;
-		rockchip,camera-module-facing = "front";
-		rockchip,camera-module-name = "MTV4-IR-E-P";
-		rockchip,camera-module-lens-name = "40IRC-4MP-F16";
-		ir-cut = <&cam_ircut0>;
-		port {
-			ucam_out0: endpoint {
-				remote-endpoint = <&mipi_in_ucam0>;
-				data-lanes = <1 2 3 4>;
-			};
-		};
-	};
-};
-*/
-
-/*
-&i2c1 {
-	status = "okay";
-	clock-frequency = <400000>;
-
-	imx415: imx415@1a {
-		   compatible = "sony,imx415";
-		   reg = <0x1a>;
-		   clocks = <&cru CLK_MIPICSI_OUT>;
-		   clock-names = "xvclk";
-		   power-domains = <&power RV1126_PD_VI>;
-		   pinctrl-names = "rockchip,camera_default";
-		   pinctrl-0 = <&mipicsi_clk0>;
-		   avdd-supply = <&vcc3v3_sys>;
-		   dovdd-supply = <&vcc_1v8>;
-		   dvdd-supply = <&vcc_dvdd>;
-		   reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
-		   rockchip,camera-module-index = <1>;
-		   rockchip,camera-module-facing = "front";
-		   rockchip,camera-module-name = "YT10092";
-		   rockchip,camera-module-lens-name = "IR0147-28IRC-8M-F20";
-		   ir-cut = <&cam_ircut0>;
-	//	   flash-leds = <&flash_ir>;
-		   port {
-				   ucam_out0: endpoint {
-						   remote-endpoint = <&mipi_in_ucam0>;
-						   data-lanes = <1 2 3 4>;
-				   };
-		   };
-	};
-
-};
-*/
 
 &mdio {
 	phy: phy@0 {
