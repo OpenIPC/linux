@@ -362,6 +362,12 @@
 		};
 	};
 
+	/*
+	 * The two timers below are also the clocksource and the PTP clock
+	 * nodes' (same registers and interrupts): one owner each, so these
+	 * nvt_hwtimer (NVT_TIMER) views are off. A configuration that uses
+	 * NVT_TIMER instead enables these and disables the others.
+	 */
 	nvt_hwtimer@2,f0140000 {
 		compatible = "nvt,nvt_hwtimer";
 		reg = <0x02 0xf0140000 0x00 0x30>;
@@ -369,6 +375,7 @@
 		clocks = <&clk_timer2>;
 		interrupts = <0x00 0x53 0x04>;
 		index = <0x00>;
+		status = "disabled";
 	};
 
 	nvt_hwtime@2,f0170000 {
@@ -378,6 +385,7 @@
 		clocks = <&clk_timer3>;
 		interrupts = <0x00 0x54 0x04>;
 		index = <0x01>;
+		status = "disabled";
 	};
 
 	clocksource@2,f0140000 {
