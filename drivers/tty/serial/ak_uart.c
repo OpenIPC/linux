@@ -56,6 +56,7 @@ struct ak_uart_port {
 
 	unsigned char		claimed;
 	unsigned long		rx_err_pending_until;
+	unsigned int		rx_err_undecided;	/* R_ERRs awaiting a NUL */
 	struct clk		*clk;
 };
 
@@ -264,6 +265,7 @@ static inline void ak_uart_reset_break_state(struct ak_uart_port *ourport)
 	ourport->port.sysrq = 0;
 #endif
 	ourport->rx_err_pending_until = 0;
+	ourport->rx_err_undecided = 0;
 }
 
 /* enable/disable RX interrupts */
@@ -470,26 +472,21 @@ static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char c
 {
 	struct uart_port *port = &ourport->port;
 
-	if (ourport->rx_err_pending_until) {
-		unsigned long until = ourport->rx_err_pending_until;
-
-		ourport->rx_err_pending_until = 0;
-		if (time_before(jiffies, until)) {
-			if (ch == 0) {
-				ak_uart_handle_break(ourport);
-				return;
-			}
-			port->icount.frame++;
-		}
-	}
 	if (uart_handle_sysrq_char(port, ch))
 		return;
 	uart_insert_char(port, 0, 0, ch, TTY_NORMAL);
 }
 
+/*
+ * Copy what the L2 ring holds into the tty. While R_ERRs are undecided
+ * (*@want of them), each NUL is taken as a BREAK's, one per R_ERR, and the
+ * BREAK is handled there, in its place in the stream: what came before it is
+ * input, and what follows (the SysRq key) comes after the BREAK, as it did on
+ * the line. The ring carries no per-byte status, so a data NUL that comes in
+ * while an R_ERR is undecided cannot be told from the BREAK's.
+ */
 static unsigned int ak_uart_rx_drain(struct ak_uart_port *ourport,
-				     bool drop_trailing_nul,
-				     bool *saw_break_nul)
+				     unsigned int *want)
 {
 	unsigned int l2_offset = ourport->rxfifo_offset;
 	unsigned int nbr = ourport->nbr_to_read;
@@ -501,8 +498,9 @@ static unsigned int ak_uart_rx_drain(struct ak_uart_port *ourport,
 	for (i = 0; i < total; i++) {
 		unsigned char ch = __raw_readb(ourport->rxfifo_base + pos);
 		pos = (pos + 1) & (UART_RX_FIFO_SIZE - 1);
-		if (drop_trailing_nul && i + 1 == total && ch == 0) {
-			*saw_break_nul = true;
+		if (*want && ch == 0) {
+			(*want)--;
+			ak_uart_handle_break(ourport);
 			continue;
 		}
 		ak_uart_rx_char(ourport, ch);
@@ -519,16 +517,33 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	unsigned long uart_status;
 	bool rx_err = false;
 	bool rx_timeout_irq = false;
-	bool saw_break_nul = false;
 	bool need_push = false;
+	unsigned int want = 0;		/* BREAK NULs this drain may carry */
 	unsigned int drained = 0;
 
 	uart_status = __raw_readl(ourport->port.membase + UART_CONF2);
+
+	/*
+	 * R_ERRs still undecided from earlier interrupts: if they were
+	 * BREAKs, their NULs come in behind whatever the BFIFO held when they
+	 * were raised, so they may be anywhere in what is drained now. Past
+	 * their deadline no NUL came: they were framing errors.
+	 */
+	if (ourport->rx_err_undecided) {
+		if (time_before(jiffies, ourport->rx_err_pending_until)) {
+			want = ourport->rx_err_undecided;
+		} else {
+			port->icount.frame += ourport->rx_err_undecided;
+			ourport->rx_err_undecided = 0;
+			ourport->rx_err_pending_until = 0;
+		}
+	}
 
 	/* clear R_err interrupt; handle after draining buffered RX bytes */
 	if ( uart_intevent_decode(uart_status, RECVDATA_ERR_INT_ENABLE, RECVDATA_ERR_INT) ) {
 		uart_subint_clear(ourport, RECVDATA_ERR_INT);
 		rx_err = true;
+		want++;
 	}
 
 	if ( uart_intevent_decode(uart_status, TX_END_INTERRUPT, TX_END_STATUS) )
@@ -548,35 +563,42 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 
 		if (ourport->nbr_to_read != ourport->rxfifo_offset) {
-			drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
+			drained = ak_uart_rx_drain(ourport, &want);
 			need_push = true;
 		}
 	} else if (uart_intevent_decode(uart_status, MEM_RDY_INT_ENABLE, MEM_RDY_INT)) {
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
-		drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
+		drained = ak_uart_rx_drain(ourport, &want);
 		need_push = true;
 	} else if (rx_err) {
 		/* Drain buffered pre-BREAK bytes before arming SysRq */
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 		if (ourport->nbr_to_read != ourport->rxfifo_offset) {
-			drained = ak_uart_rx_drain(ourport, true, &saw_break_nul);
+			drained = ak_uart_rx_drain(ourport, &want);
 			need_push = true;
 		}
 	}
 
-	if (rx_err) {
+	if (rx_err || ourport->rx_err_undecided) {
 		/* Anyka UART exposes only a single R_ERR bit (no separate LSR_BI)
 		 * and stages incoming bytes in a 4-byte BFIFO before flushing to L2.
-		 * Only RX_TIMEOUT guarantees BFIFO has flushed; otherwise classify
-		 * on the next byte.
+		 * A NUL among what is drained was a BREAK's, handled in place, one
+		 * per R_ERR. For an R_ERR still without one, an RX_TIMEOUT that
+		 * brought bytes says the BFIFO has flushed and it was a framing
+		 * error; until then it stays undecided, for a later drain, and is
+		 * counted as a framing error if its deadline passes first.
 		 */
-		if (saw_break_nul) {
+		if (!want) {
+			ourport->rx_err_undecided = 0;
 			ourport->rx_err_pending_until = 0;
-			ak_uart_handle_break(ourport);
 		} else if (rx_timeout_irq && drained > 0) {
-			port->icount.frame++;
+			port->icount.frame += want;
+			ourport->rx_err_undecided = 0;
+			ourport->rx_err_pending_until = 0;
 		} else {
-			ourport->rx_err_pending_until = ak_uart_break_deadline();
+			if (rx_err)
+				ourport->rx_err_pending_until = ak_uart_break_deadline();
+			ourport->rx_err_undecided = want;
 		}
 	}
 
