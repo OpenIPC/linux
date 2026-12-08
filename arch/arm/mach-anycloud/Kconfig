@@ -34,8 +34,10 @@ config MACH_AK3918AV100
 	# net_device ahead of netdev_ops. WIRELESS_EXT is selected, never set,
 	# so without this the layout is 8 bytes short and ak_eth's probe writes
 	# its ops where the core does not read them (an oops in
-	# register_netdevice).
-	select WIRELESS_EXT
+	# register_netdevice). WIRELESS_EXT sits inside WIRELESS, so both, as
+	# the wireless drivers select them; without NET there is no net_device.
+	select WIRELESS if NET
+	select WIRELESS_EXT if NET
 	help
 		Support for AK3918AV100
 
@@ -54,8 +56,10 @@ config MACH_AK3918EV300L
 	# net_device ahead of netdev_ops. WIRELESS_EXT is selected, never set,
 	# so without this the layout is 8 bytes short and ak_eth's probe writes
 	# its ops where the core does not read them (an oops in
-	# register_netdevice).
-	select WIRELESS_EXT
+	# register_netdevice). WIRELESS_EXT sits inside WIRELESS, so both, as
+	# the wireless drivers select them; without NET there is no net_device.
+	select WIRELESS if NET
+	select WIRELESS_EXT if NET
 	help
 		Support for AK3918EV300L
 
