@@ -470,25 +470,19 @@ static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char c
 {
 	struct uart_port *port = &ourport->port;
 
-	if (ourport->rx_err_pending_until) {
-		unsigned long until = ourport->rx_err_pending_until;
-
-		ourport->rx_err_pending_until = 0;
-		if (time_before(jiffies, until)) {
-			if (ch == 0) {
-				ak_uart_handle_break(ourport);
-				return;
-			}
-			port->icount.frame++;
-		}
-	}
 	if (uart_handle_sysrq_char(port, ch))
 		return;
 	uart_insert_char(port, 0, 0, ch, TTY_NORMAL);
 }
 
+/*
+ * Copy what the L2 ring holds into the tty. With @break_nul (an R_ERR is
+ * undecided), the first NUL is taken as the BREAK's and the BREAK is handled
+ * there, in its place in the stream: what came before it is input, and what
+ * follows (the SysRq key) comes after the BREAK, as it did on the line.
+ */
 static unsigned int ak_uart_rx_drain(struct ak_uart_port *ourport,
-				     bool drop_trailing_nul,
+				     bool break_nul,
 				     bool *saw_break_nul)
 {
 	unsigned int l2_offset = ourport->rxfifo_offset;
@@ -501,8 +495,9 @@ static unsigned int ak_uart_rx_drain(struct ak_uart_port *ourport,
 	for (i = 0; i < total; i++) {
 		unsigned char ch = __raw_readb(ourport->rxfifo_base + pos);
 		pos = (pos + 1) & (UART_RX_FIFO_SIZE - 1);
-		if (drop_trailing_nul && i + 1 == total && ch == 0) {
+		if (break_nul && !*saw_break_nul && ch == 0) {
 			*saw_break_nul = true;
+			ak_uart_handle_break(ourport);
 			continue;
 		}
 		ak_uart_rx_char(ourport, ch);
@@ -521,9 +516,21 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	bool rx_timeout_irq = false;
 	bool saw_break_nul = false;
 	bool need_push = false;
+	bool pending = false;
 	unsigned int drained = 0;
 
 	uart_status = __raw_readl(ourport->port.membase + UART_CONF2);
+
+	/*
+	 * An R_ERR still undecided from an earlier interrupt: if it was a
+	 * BREAK, its NUL comes in behind whatever the BFIFO held when it was
+	 * raised, so it may be anywhere in what is drained now.
+	 */
+	if (ourport->rx_err_pending_until) {
+		pending = time_before(jiffies, ourport->rx_err_pending_until);
+		if (!pending)
+			ourport->rx_err_pending_until = 0;
+	}
 
 	/* clear R_err interrupt; handle after draining buffered RX bytes */
 	if ( uart_intevent_decode(uart_status, RECVDATA_ERR_INT_ENABLE, RECVDATA_ERR_INT) ) {
@@ -548,12 +555,14 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 
 		if (ourport->nbr_to_read != ourport->rxfifo_offset) {
-			drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
+			drained = ak_uart_rx_drain(ourport, rx_err || pending,
+						   &saw_break_nul);
 			need_push = true;
 		}
 	} else if (uart_intevent_decode(uart_status, MEM_RDY_INT_ENABLE, MEM_RDY_INT)) {
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
-		drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
+		drained = ak_uart_rx_drain(ourport, rx_err || pending,
+					   &saw_break_nul);
 		need_push = true;
 	} else if (rx_err) {
 		/* Drain buffered pre-BREAK bytes before arming SysRq */
@@ -564,18 +573,20 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 		}
 	}
 
-	if (rx_err) {
+	if (rx_err || pending) {
 		/* Anyka UART exposes only a single R_ERR bit (no separate LSR_BI)
 		 * and stages incoming bytes in a 4-byte BFIFO before flushing to L2.
-		 * Only RX_TIMEOUT guarantees BFIFO has flushed; otherwise classify
-		 * on the next byte.
+		 * A NUL among what is drained was the BREAK's, handled in place.
+		 * Without one, an RX_TIMEOUT that brought bytes says the BFIFO has
+		 * flushed and the error was a framing error; until then the error
+		 * stays undecided, for a later drain.
 		 */
 		if (saw_break_nul) {
 			ourport->rx_err_pending_until = 0;
-			ak_uart_handle_break(ourport);
 		} else if (rx_timeout_irq && drained > 0) {
+			ourport->rx_err_pending_until = 0;
 			port->icount.frame++;
-		} else {
+		} else if (rx_err) {
 			ourport->rx_err_pending_until = ak_uart_break_deadline();
 		}
 	}

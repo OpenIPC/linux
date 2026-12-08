@@ -595,8 +595,23 @@ static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char c
     uart_insert_char(port, 0, 0, ch, TTY_NORMAL);
 }
 
+static void ak_uart_handle_break(struct ak_uart_port *ourport)
+{
+    struct uart_port *port = &ourport->port;
+
+    port->icount.brk++;
+    if (!uart_handle_break(port))
+        uart_insert_char(port, BREAK_ERR, 0, 0, TTY_BREAK);
+}
+
+/*
+ * Copy what the L2 ring holds into the tty. With @break_nul (BREAK_ERR was
+ * raised), the first NUL is the BREAK's and the BREAK is handled there, in
+ * its place in the stream: what came before it is input, and what follows
+ * (the SysRq key) comes after the BREAK, as it did on the line.
+ */
 static void ak_uart_rx_drain(struct ak_uart_port *ourport,
-                             bool drop_trailing_nul,
+                             bool break_nul,
                              bool *saw_break_nul)
 {
     unsigned int l2_offset = ourport->rxfifo_offset;
@@ -609,8 +624,9 @@ static void ak_uart_rx_drain(struct ak_uart_port *ourport,
     for (i = 0; i < total; i++) {
         unsigned char ch = __raw_readb(ourport->rxfifo_base + pos);
         pos = (pos + 1) & (UART_RX_FIFO_SIZE - 1);
-        if (drop_trailing_nul && i + 1 == total && ch == 0) {
+        if (break_nul && !*saw_break_nul && ch == 0) {
             *saw_break_nul = true;
+            ak_uart_handle_break(ourport);
             continue;
         }
         ak_uart_rx_char(ourport, ch);
@@ -688,13 +704,12 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
         }
     }
 
-    if (brk_int) {
-        port->icount.brk++;
-        ourport->brk_ignore_until = saw_break_nul ? 0 : ak_uart_break_deadline();
-        if (!uart_handle_break(port)) {
-            uart_insert_char(port, BREAK_ERR, 0, 0, TTY_BREAK);
-            need_push = true;
-        }
+    /* a BREAK whose NUL has not come in yet: handled now, and the NUL
+     * dropped when it does */
+    if (brk_int && !saw_break_nul) {
+        ak_uart_handle_break(ourport);
+        ourport->brk_ignore_until = ak_uart_break_deadline();
+        need_push = true;
     }
 
     if (need_push)
