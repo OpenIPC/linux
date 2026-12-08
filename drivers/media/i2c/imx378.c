@@ -2452,7 +2452,7 @@ static int __imx378_power_on(struct imx378 *imx378)
 	}
 
 	if (!IS_ERR(imx378->reset_gpio))
-		gpiod_set_value_cansleep(imx378->reset_gpio, 0);
+		gpiod_set_value_cansleep(imx378->reset_gpio, 1);
 
 	ret = regulator_bulk_enable(IMX378_NUM_SUPPLIES, imx378->supplies);
 	if (ret < 0) {
@@ -2461,7 +2461,7 @@ static int __imx378_power_on(struct imx378 *imx378)
 	}
 
 	if (!IS_ERR(imx378->reset_gpio))
-		gpiod_set_value_cansleep(imx378->reset_gpio, 1);
+		gpiod_set_value_cansleep(imx378->reset_gpio, 0);
 
 	usleep_range(500, 1000);
 	if (!IS_ERR(imx378->pwdn_gpio))
@@ -2485,7 +2485,7 @@ static void __imx378_power_off(struct imx378 *imx378)
 		gpiod_set_value_cansleep(imx378->pwdn_gpio, 0);
 	clk_disable_unprepare(imx378->xvclk);
 	if (!IS_ERR(imx378->reset_gpio))
-		gpiod_set_value_cansleep(imx378->reset_gpio, 0);
+		gpiod_set_value_cansleep(imx378->reset_gpio, 1);
 	regulator_bulk_disable(IMX378_NUM_SUPPLIES, imx378->supplies);
 }
 
@@ -2826,7 +2826,12 @@ static int imx378_check_sensor_id(struct imx378 *imx378,
 	ret |= imx378_read_reg(client, IMX378_REG_CHIP_ID_L,
 			       IMX378_REG_VALUE_08BIT, &reg_L);
 	id = ((reg_H << 8) & 0xff00) | (reg_L & 0xff);
-	if (!(reg_H == (CHIP_ID >> 8) || reg_L == (CHIP_ID & 0xff))) {
+	/*
+	 * Both bytes, both reads: at 0x1a it shares a camera node with the
+	 * other Sony sensors, and one byte that happens to match would take
+	 * the device from the driver it belongs to
+	 */
+	if (ret || id != CHIP_ID) {
 		dev_err(dev, "Unexpected sensor id(%06x), ret(%d)\n", id, ret);
 		return -ENODEV;
 	}
@@ -2903,7 +2908,12 @@ static int imx378_probe(struct i2c_client *client,
 		return -EINVAL;
 	}
 
-	imx378->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
+	/*
+	 * reset-gpios is the reset input as wired, active low on the
+	 * boards: asserted (1) until power-on releases it (0), as
+	 * imx335, imx415 and the GalaxyCore and OmniVision drivers do
+	 */
+	imx378->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(imx378->reset_gpio))
 		dev_warn(dev, "Failed to get reset-gpios\n");
 

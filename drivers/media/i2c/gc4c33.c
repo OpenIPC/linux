@@ -1990,7 +1990,7 @@ static int __gc4c33_power_on(struct gc4c33 *gc4c33)
 		return ret;
 	}
 	if (!IS_ERR(gc4c33->reset_gpio))
-		gpiod_set_value_cansleep(gc4c33->reset_gpio, 0);
+		gpiod_set_value_cansleep(gc4c33->reset_gpio, 1);
 
 	if (!IS_ERR(gc4c33->pwdn_gpio))
 		gpiod_set_value_cansleep(gc4c33->pwdn_gpio, 0);
@@ -2011,7 +2011,7 @@ static int __gc4c33_power_on(struct gc4c33 *gc4c33)
 		gpiod_set_value_cansleep(gc4c33->pwdn_gpio, 1);
 	usleep_range(100, 150);
 	if (!IS_ERR(gc4c33->reset_gpio))
-		gpiod_set_value_cansleep(gc4c33->reset_gpio, 1);
+		gpiod_set_value_cansleep(gc4c33->reset_gpio, 0);
 
 	/* 8192 cycles prior to first SCCB transaction */
 	delay_us = gc4c33_cal_delay(8192);
@@ -2034,7 +2034,7 @@ static void __gc4c33_power_off(struct gc4c33 *gc4c33)
 		gpiod_set_value_cansleep(gc4c33->pwdn_gpio, 0);
 	clk_disable_unprepare(gc4c33->xvclk);
 	if (!IS_ERR(gc4c33->reset_gpio))
-		gpiod_set_value_cansleep(gc4c33->reset_gpio, 0);
+		gpiod_set_value_cansleep(gc4c33->reset_gpio, 1);
 	if (!IS_ERR_OR_NULL(gc4c33->pins_sleep)) {
 		ret = pinctrl_select_state(gc4c33->pinctrl,
 					   gc4c33->pins_sleep);
@@ -2407,7 +2407,12 @@ static int gc4c33_probe(struct i2c_client *client,
 	if (IS_ERR(gc4c33->pwren_gpio))
 		dev_warn(dev, "Failed to get pwren-gpios\n");
 
-	gc4c33->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
+	/*
+	 * reset-gpios is the reset input as wired, active low on the
+	 * boards: asserted (1) until power-on releases it (0), as
+	 * imx335, imx415 and the GalaxyCore and OmniVision drivers do
+	 */
+	gc4c33->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(gc4c33->reset_gpio))
 		dev_warn(dev, "Failed to get reset-gpios\n");
 

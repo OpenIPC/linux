@@ -1394,7 +1394,7 @@
             avdd-supply = <0x00000020>;
             dovdd-supply = <0x00000021>;
             dvdd-supply = <0x00000057>;
-            reset-gpios = <0x00000058 0x0000001d 0x00000000>;
+            reset-gpios = <0x00000058 0x0000001d 0x00000001>;
             rockchip,camera-module-index = <0x00000001>;
             rockchip,camera-module-facing = "front";
             rockchip,camera-module-name = "MTV4-IR-E-P";
