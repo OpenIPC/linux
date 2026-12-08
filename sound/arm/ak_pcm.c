@@ -145,6 +145,7 @@ static unsigned long long dac_clock;
 
 #define akpcm_capture_buf_bytes_max      (64*1024)
 #define akpcm_capture_period_bytes_min   512
+#define akpcm_capture_period_bytes_max   8192
 #define akpcm_capture_periods_min        4
 #define akpcm_capture_periods_max        64
 
@@ -494,7 +495,7 @@ void akpcm_capture_interrupt(unsigned long data)
 	spin_lock_irqsave(&akpcm->capture_lock, flags);
 	if (test_bit(0, &akpcm->captureStrmDMARunning) &&
 	    l2_combuf_dma(paddr + akpcm->CaptureCurrPos, id,
-			  akpcm_capture_period_bytes_min,
+			  period_bytes,
 			  (l2_dma_transfer_direction_t)BUF2MEM, 1) == 0) {
 		spin_unlock_irqrestore(&akpcm->capture_lock, flags);
 		return;
@@ -658,6 +659,7 @@ static void delay_start_work(struct work_struct *work)
 	struct snd_pcm_runtime *runtime;
 	dma_addr_t paddr;
 	unsigned long flags;
+	unsigned long period_bytes;
 	u8 id;
 
 	spin_lock_irqsave(&akpcm->capture_lock, flags);
@@ -672,11 +674,12 @@ static void delay_start_work(struct work_struct *work)
 
 	runtime = substream->runtime;
 	paddr = runtime->dma_addr;
+	period_bytes = frames_to_bytes(runtime, runtime->period_size);
 	reinit_completion(&(akpcm->captureHWDMA_completion));
 	set_bit(0, &akpcm->captureStrmDMARunning);
 	set_bit(1, &akpcm->captureStrmDMARunning);
 	l2_clr_status(id);
-	if (l2_combuf_dma(paddr, id, akpcm_capture_period_bytes_min,
+	if (l2_combuf_dma(paddr + akpcm->CaptureCurrPos, id, period_bytes,
 			  (l2_dma_transfer_direction_t)BUF2MEM, 1) < 0) {
 		clear_bit(0, &akpcm->captureStrmDMARunning);
 		clear_bit(1, &akpcm->captureStrmDMARunning);
@@ -860,7 +863,7 @@ static struct snd_pcm_hardware akpcm_capture_hardware = {
 	.channels_max =		CAPTURE_USE_CHANNELS_MAX,
 	.buffer_bytes_max =	akpcm_capture_buf_bytes_max,
 	.period_bytes_min =	akpcm_capture_period_bytes_min,
-	.period_bytes_max =	akpcm_capture_period_bytes_min,
+	.period_bytes_max =	akpcm_capture_period_bytes_max,
 	.periods_min =		akpcm_capture_periods_min,
 	.periods_max =		akpcm_capture_periods_max,
 	.fifo_size =		0,
@@ -1012,13 +1015,24 @@ static int akpcm_capture_open(struct snd_pcm_substream *substream)
 {
 	struct snd_akpcm *akpcm = snd_pcm_substream_chip(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
+	int err;
 
 	/* no codec registered (see akpcm_close) */
 	if (!akpcm->ops)
 		return -ENODEV;
-	
+
+	runtime->hw = akpcm_capture_hardware;
+	/* Keep L2 DMA on 64-byte multiples so fraction DMA never clears the ring */
+	err = snd_pcm_hw_constraint_step(runtime, 0,
+					 SNDRV_PCM_HW_PARAM_PERIOD_BYTES,
+					 DMA_ONE_SHOT_LEN);
+	if (err < 0)
+		return err;
+	err = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
+	if (err < 0)
+		return err;
+
 	akpcm->capturesubstrm = substream;
-	runtime->hw = akpcm_capture_hardware;	
 	akpcm->CaptureCurrPos = 0;
 
 	return 0;
