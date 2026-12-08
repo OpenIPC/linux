@@ -914,6 +914,23 @@ ERR_OUT:
 	return ret;
 }
 
+/* NVTMEM_GET_DDR_MAP_ALL: the DDR banks, as nvtmem_get_ddrinfo() has them */
+static void nvtmem_get_ddr_all(struct nvtmem_ddr_all *ddr_all)
+{
+	nvtmem_ddrinfo_t ddr_info;
+	int i;
+
+	memset(ddr_all, 0, sizeof(*ddr_all));
+	nvtmem_get_ddrinfo(&ddr_info);
+
+	for (i = 0; i < ddr_info.nr_banks && i < MAX_DDR_NR; i ++) {
+		ddr_all->bank[i].start = (uintptr_t)ddr_info.bank[i].start;
+		ddr_all->bank[i].size = ddr_info.bank[i].size;
+		ddr_all->bank[i].ddrid = ddr_info.bank[i].ddrid;
+	}
+	ddr_all->nr_banks = i;
+}
+
 /*
  * NVTMEM_MEMORY_SYNC: cache maintenance on a range of the caller's memory.
  * fmem_dcache_sync() panics on a direction it does not know, and the cache
@@ -1035,18 +1052,10 @@ static long nvtmem_mem_ioctl(struct file *filp, unsigned int cmd, unsigned long 
 	}
 	case NVTMEM_GET_DDR_MAP_ALL: {
 		struct nvtmem_ddr_all 	ddr_all;
-		nvtmem_ddrinfo_t		ddr_info;
-		int	i;
 
-		memset(&ddr_all, 0, sizeof(struct nvtmem_ddr_all));
-		nvtmem_get_ddrinfo(&ddr_info);
-
-		for (i = 0; i < ddr_info.nr_banks; i ++) {
-			ddr_all.bank[i].start = (uintptr_t)ddr_info.bank[i].start;
-			ddr_all.bank[i].size = ddr_info.bank[i].size;
-			ddr_all.bank[i].ddrid = ddr_info.bank[i].ddrid;
-		}
-		ddr_all.nr_banks = ddr_info.nr_banks;
+		nvtmem_get_ddr_all(&ddr_all);
+		if (copy_to_user((void __user *)arg, &ddr_all, sizeof(ddr_all)))
+			ret = -EFAULT;
 		break;
 	}
 	case NVTMEM_GET_DTS_HDAL_BASE: {
@@ -1075,6 +1084,15 @@ struct nvtmem_vaddr_info32 {
 	enum dma_data_dir dir;
 };
 
+struct nvtmem_ddr_all32 {
+	unsigned int nr_banks;
+	struct {
+		compat_uptr_t start;
+		compat_ulong_t size;
+		int ddrid;
+	} bank[MAX_DDR_NR];
+};
+
 struct nvtmem_hdal_base32 {
 	compat_ulong_t ddr_id[MAX_DDR_NR];
 	compat_ulong_t base[MAX_DDR_NR];
@@ -1084,8 +1102,7 @@ struct nvtmem_hdal_base32 {
 #define NVTMEM_ALLOC_TYPE32		_IOW(NVTMEM_IOC_MAGIC, 4, compat_uptr_t)
 #define NVTMEM_ADDR_V2P32		_IOWR(NVTMEM_IOC_MAGIC, 5, compat_uptr_t)
 #define NVTMEM_MEMORY_SYNC32		_IOWR(NVTMEM_IOC_MAGIC, 6, struct nvtmem_vaddr_info32)
-#define NVTMEM_GET_DDR_MAP_ALL32	_IOWR(NVTMEM_IOC_MAGIC, 7, struct { unsigned int nr; \
-						compat_ulong_t b[MAX_DDR_NR * 3]; })
+#define NVTMEM_GET_DDR_MAP_ALL32	_IOWR(NVTMEM_IOC_MAGIC, 7, struct nvtmem_ddr_all32)
 #define NVTMEM_GET_DTS_HDAL_BASE32	_IOR(NVTMEM_IOC_MAGIC, 8, struct nvtmem_hdal_base32)
 
 static long nvtmem_mem_compat_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
@@ -1118,8 +1135,23 @@ static long nvtmem_mem_compat_ioctl(struct file *filp, unsigned int cmd, unsigne
 			return -EFAULT;
 		return nvtmem_user_dcache_sync(v.vaddr, v.length, v.dir);
 	}
-	case NVTMEM_GET_DDR_MAP_ALL32:	/* the native command copies nothing back either */
-		return 0;
+	case NVTMEM_GET_DDR_MAP_ALL32: {
+		struct nvtmem_ddr_all ddr_all;
+		struct nvtmem_ddr_all32 d;
+		int i;
+
+		nvtmem_get_ddr_all(&ddr_all);
+		memset(&d, 0, sizeof(d));
+		for (i = 0; i < ddr_all.nr_banks; i++) {
+			if (ddr_all.bank[i].start > U32_MAX || ddr_all.bank[i].size > U32_MAX)
+				return -EOVERFLOW;
+			d.bank[i].start = ddr_all.bank[i].start;
+			d.bank[i].size = ddr_all.bank[i].size;
+			d.bank[i].ddrid = ddr_all.bank[i].ddrid;
+		}
+		d.nr_banks = ddr_all.nr_banks;
+		return copy_to_user(uarg, &d, sizeof(d)) ? -EFAULT : 0;
+	}
 	case NVTMEM_GET_DTS_HDAL_BASE32: {
 		struct nvtmem_hdal_base32 h;
 		int i;
