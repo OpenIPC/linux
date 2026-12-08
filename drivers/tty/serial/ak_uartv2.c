@@ -58,8 +58,8 @@ struct ak_uart_port {
     unsigned int        timeout_cnt;
 
     unsigned char       claimed;
-    unsigned char       brk_ignore_nul;
-    unsigned char       unused[1];
+    unsigned char       unused[2];
+    unsigned long       brk_ignore_until;
     struct clk      *clk;
 
     unsigned char baud_default; /* first open port, vaule==1, else value==0 */
@@ -346,7 +346,24 @@ static inline void clear_Int_status(struct ak_uart_port *ourport,
     local_irq_restore(flags);
 }
 
-/* enable/disable interrupt of  RX_th */
+#define AK_UART_RX_INT_MASK (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN | CFG_BREAK_EN)
+
+static inline unsigned long ak_uart_break_deadline(void)
+{
+    unsigned long until = jiffies + max_t(unsigned long, 2, msecs_to_jiffies(100));
+
+    return until ? until : 1;
+}
+
+static inline void ak_uart_reset_break_state(struct ak_uart_port *ourport)
+{
+#ifdef SUPPORT_SYSRQ
+    ourport->port.sysrq = 0;
+#endif
+    ourport->brk_ignore_until = 0;
+}
+
+/* enable/disable RX interrupts */
 static inline void uart_Rx_interrupt(struct ak_uart_port *ourport,
     unsigned short status)
 {
@@ -357,10 +374,10 @@ static inline void uart_Rx_interrupt(struct ak_uart_port *ourport,
 
     regval = __raw_readl(ourport->port.membase + UART_INT_CTRL);
     if(status)
-        __raw_writel(regval | (CFG_RX_TH_EN), ourport->port.membase +
+        __raw_writel(regval | AK_UART_RX_INT_MASK, ourport->port.membase +
             UART_INT_CTRL);
     else
-        __raw_writel(regval & ~(CFG_RX_TH_EN), ourport->port.membase +
+        __raw_writel(regval & ~AK_UART_RX_INT_MASK, ourport->port.membase +
             UART_INT_CTRL);
 
     local_irq_restore(flags);
@@ -442,6 +459,7 @@ static void ak_serial_stop_rx(struct uart_port *port)
         uart_Rx_interrupt(ourport, DISABLE);
         rx_enabled(port) = 0;
     }
+    ak_uart_reset_break_state(ourport);
 
 }
 
@@ -565,9 +583,11 @@ static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char c
 {
     struct uart_port *port = &ourport->port;
 
-    if (ourport->brk_ignore_nul) {
-        ourport->brk_ignore_nul = 0;
-        if (ch == 0)
+    if (ourport->brk_ignore_until) {
+        unsigned long until = ourport->brk_ignore_until;
+
+        ourport->brk_ignore_until = 0;
+        if (ch == 0 && time_before(jiffies, until))
             return;
     }
     if (uart_handle_sysrq_char(port, ch))
@@ -610,6 +630,7 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
     unsigned int hdl_receive = 0;
     bool brk_int = false;
     bool saw_break_nul = false;
+    bool need_push = false;
 
     uart_status = __raw_readl(ourport->port.membase + UART_STATUS);
     uart_en_status = __raw_readl(ourport->port.membase + UART_INT_CTRL);
@@ -618,27 +639,31 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
     /* clear rx error */
     clear = uart_status & (RX_FIFO_OVER_ERR | RX_NOISE_ERR | RX_FRAME_ERR | RX_PAR_ERR | RX_START_ERR | BREAK_ERR);
 
-    if (uart_intevent_decode(uart_en_status, uart_status, CFG_BREAK_EN, BREAK_ERR)) {
-        clear |= BREAK_ERR;
-        brk_int = true;
-    }
+    if (rx_enabled(port)) {
+        if (uart_intevent_decode(uart_en_status, uart_status, CFG_BREAK_EN, BREAK_ERR)) {
+            brk_int = true;
+            /* Drain buffered pre-BREAK bytes before arming SysRq */
+            hdl_receive = 1;
+        }
 
-    /* clear R_err interrupt */
-    if ( uart_intevent_decode(uart_en_status, uart_status, CFG_FE_EN, RX_FRAME_ERR) )
-    {
-        clear |= RX_FRAME_ERR;
-    }
+        /* clear R_err interrupt */
+        if ( uart_intevent_decode(uart_en_status, uart_status, CFG_FE_EN, RX_FRAME_ERR) )
+        {
+            clear |= RX_FRAME_ERR;
+        }
 
-    if (uart_intevent_decode(uart_en_status, uart_status, CFG_RX_TH_EN, RX_TH_INT)) {
-        clear |= RX_TH_INT;
-        ourport->rx_th_int_cnt++;
-        ourport->rx_th_int_cnt %= (UART_RX_FIFO_SIZE / ourport->rx_th);
-        hdl_receive = 1;
-    }
+        if (uart_intevent_decode(uart_en_status, uart_status, CFG_RX_TH_EN, RX_TH_INT)) {
+            clear |= RX_TH_INT;
+            ourport->rx_th_int_cnt++;
+            ourport->rx_th_int_cnt %= (UART_RX_FIFO_SIZE / ourport->rx_th);
+            hdl_receive = 1;
+        }
 
-    if (uart_intevent_decode(uart_timeout_status, uart_status, CFG_RX_TIMEOUT_EN, RX_TIMEOUT)) {
-        clear |= RX_TIMEOUT;
-        hdl_receive = 1;
+        if (uart_intevent_decode(uart_en_status, uart_status, CFG_TIMEOUT_EN, RX_TIMEOUT) &&
+            (uart_timeout_status & CFG_RX_TIMEOUT_EN)) {
+            clear |= RX_TIMEOUT;
+            hdl_receive = 1;
+        }
     }
 
     if ( hdl_receive )
@@ -657,17 +682,23 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
     {
         ourport->nbr_to_read = rxcount + ourport->rx_th_int_cnt * ourport->rx_th;
 
-        if (ourport->nbr_to_read != ourport->rxfifo_offset)
+        if (ourport->nbr_to_read != ourport->rxfifo_offset) {
             ak_uart_rx_drain(ourport, brk_int, &saw_break_nul);
-
-        tty_flip_buffer_push(tty);
+            need_push = true;
+        }
     }
 
     if (brk_int) {
         port->icount.brk++;
-        if (uart_handle_break(port))
-            ourport->brk_ignore_nul = !saw_break_nul;
+        ourport->brk_ignore_until = saw_break_nul ? 0 : ak_uart_break_deadline();
+        if (!uart_handle_break(port)) {
+            uart_insert_char(port, BREAK_ERR, 0, 0, TTY_BREAK);
+            need_push = true;
+        }
     }
+
+    if (need_push)
+        tty_flip_buffer_push(tty);
 
     return IRQ_HANDLED;
 }/* end of func */
@@ -693,8 +724,7 @@ static void ak_serial_shutdown(struct uart_port *port)
 
     free_irq(port->irq, ourport);
 
-    port->sysrq = 0;
-    ourport->brk_ignore_nul = 0;
+    ak_uart_reset_break_state(ourport);
 
     clk_disable_unprepare(ourport->clk);
 
@@ -831,8 +861,7 @@ static int ak_serial_startup(struct uart_port *port)
 
     /* ourport->rxfifo_offset = 0; */
     ourport->rxfifo_offset = 0;
-    port->sysrq = 0;
-    ourport->brk_ignore_nul = 0;
+    ak_uart_reset_break_state(ourport);
 
     /* to clear  RX_th count interrupt */
     uart_reg = __raw_readl(ourport->port.membase + UART_STATUS);
@@ -850,9 +879,7 @@ static int ak_serial_startup(struct uart_port *port)
     /*
      *  enable timeout, rx mem_rdy and rx_th tx_end interrupt
      */
-    uart_reg = __raw_readl(ourport->port.membase + UART_INT_CTRL);
-    uart_reg = (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN | CFG_BREAK_EN);
-    __raw_writel(uart_reg, ourport->port.membase + UART_INT_CTRL);
+    __raw_writel(AK_UART_RX_INT_MASK, ourport->port.membase + UART_INT_CTRL);
 
     uart_reg = __raw_readl(ourport->port.membase + UART_CFG);
     uart_reg |= (CFG_TX_EN | CFG_RX_EN | CFG_UART_EN);
@@ -1111,6 +1138,8 @@ l_set_baud_end:
      * Which character status flags should we ignore?
      */
     port->ignore_status_mask = 0;
+    if (termios->c_iflag & IGNBRK)
+        port->ignore_status_mask |= BREAK_ERR;
     memcpy(&ourport->termios, termios, sizeof(struct ktermios));
     spin_unlock_irqrestore(&port->lock, flags);
 } /* end of func */
@@ -1401,8 +1430,7 @@ static int ak_uart_mem_resume(struct uart_port *port)
 
     /* ourport->rxfifo_offset = 0; */
     ourport->rxfifo_offset = 0;
-    port->sysrq = 0;
-    ourport->brk_ignore_nul = 0;
+    ak_uart_reset_break_state(ourport);
 
     /* to clear  RX_th count interrupt */
     uart_reg = __raw_readl(ourport->port.membase + UART_STATUS);
@@ -1420,12 +1448,13 @@ static int ak_uart_mem_resume(struct uart_port *port)
     /*
      *  enable timeout, rx mem_rdy and rx_th tx_end interrupt
      */
-    uart_reg = __raw_readl(ourport->port.membase + UART_INT_CTRL);
-    uart_reg = (CFG_RX_TH_EN | CFG_TIMEOUT_EN | CFG_FE_EN | CFG_BREAK_EN);
+    uart_reg = rx_enabled(port) ? AK_UART_RX_INT_MASK : 0;
     __raw_writel(uart_reg, ourport->port.membase + UART_INT_CTRL);
 
     uart_reg = __raw_readl(ourport->port.membase + UART_CFG);
-    uart_reg |= (CFG_TX_EN | CFG_RX_EN | CFG_UART_EN);
+    uart_reg |= (CFG_TX_EN | CFG_UART_EN);
+    if (rx_enabled(port))
+        uart_reg |= CFG_RX_EN;
     __raw_writel(uart_reg, ourport->port.membase + UART_CFG);
 
     if (tx_enabled(port)) {

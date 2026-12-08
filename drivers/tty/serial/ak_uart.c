@@ -55,7 +55,7 @@ struct ak_uart_port {
 	unsigned int		timeout_cnt;
 
 	unsigned char		claimed;
-	unsigned char		brk_ignore_nul;
+	unsigned long		rx_err_pending_until;
 	struct clk		*clk;
 };
 
@@ -246,19 +246,39 @@ static inline void clear_Int_status(struct ak_uart_port *ourport, unsigned short
 	local_irq_restore(flags);
 }
 
-/* enable/disable interrupt of  RX_th */
+#define AK_UART_RX_INT_MASK (UARTN_CONFIG2_RX_TH_INT_EN | \
+			     UARTN_CONFIG2_RX_BUF_FULL_INT_EN | \
+			     UARTN_CONFIG2_TIMEOUT_INT_EN | \
+			     UARTN_CONFIG2_R_ERR_INT_EN)
+
+static inline unsigned long ak_uart_break_deadline(void)
+{
+	unsigned long until = jiffies + max_t(unsigned long, 2, msecs_to_jiffies(100));
+
+	return until ? until : 1;
+}
+
+static inline void ak_uart_reset_break_state(struct ak_uart_port *ourport)
+{
+#ifdef SUPPORT_SYSRQ
+	ourport->port.sysrq = 0;
+#endif
+	ourport->rx_err_pending_until = 0;
+}
+
+/* enable/disable RX interrupts */
 static inline void uart_Rx_interrupt(struct ak_uart_port *ourport, unsigned short status)
 {
-    unsigned long regval;
+	unsigned long regval;
 	unsigned long flags;
 
 	local_irq_save(flags);
-	
-	regval = __raw_readl(ourport->port.membase + UART_CONF2);
-	if(status)
-		__raw_writel(regval | (0x1 << RX_INTTERUPT), ourport->port.membase + UART_CONF2);
+
+	regval = __raw_readl(ourport->port.membase + UART_CONF2) & AKUART_INT_MASK;
+	if (status)
+		__raw_writel(regval | AK_UART_RX_INT_MASK, ourport->port.membase + UART_CONF2);
 	else
-		__raw_writel(regval & ~(0x1 << RX_INTTERUPT), ourport->port.membase + UART_CONF2);
+		__raw_writel(regval & ~AK_UART_RX_INT_MASK, ourport->port.membase + UART_CONF2);
 
 	local_irq_restore(flags);
 }
@@ -329,10 +349,11 @@ static void ak_serial_stop_rx(struct uart_port *port)
 	pr_debug("%s\n", __FUNCTION__);
 
 	if (rx_enabled(port))
-   	{
+	{
 		uart_Rx_interrupt(ourport, DISABLE);
 		rx_enabled(port) = 0;
 	}
+	ak_uart_reset_break_state(ourport);
 
 }
 
@@ -436,14 +457,30 @@ static void ak_serial_start_tx(struct uart_port *port)
 
 }
 
+static void ak_uart_handle_break(struct ak_uart_port *ourport)
+{
+	struct uart_port *port = &ourport->port;
+
+	port->icount.brk++;
+	if (!uart_handle_break(port))
+		uart_insert_char(port, UARTN_CONFIG2_R_ERR, 0, 0, TTY_BREAK);
+}
+
 static inline void ak_uart_rx_char(struct ak_uart_port *ourport, unsigned char ch)
 {
 	struct uart_port *port = &ourport->port;
 
-	if (ourport->brk_ignore_nul) {
-		ourport->brk_ignore_nul = 0;
-		if (ch == 0)
-			return;
+	if (ourport->rx_err_pending_until) {
+		unsigned long until = ourport->rx_err_pending_until;
+
+		ourport->rx_err_pending_until = 0;
+		if (time_before(jiffies, until)) {
+			if (ch == 0) {
+				ak_uart_handle_break(ourport);
+				return;
+			}
+			port->icount.frame++;
+		}
 	}
 	if (uart_handle_sysrq_char(port, ch))
 		return;
@@ -481,7 +518,9 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	struct tty_port *tty = &(port->state->port);
 	unsigned long uart_status;
 	bool rx_err = false;
+	bool rx_timeout_irq = false;
 	bool saw_break_nul = false;
+	bool need_push = false;
 	unsigned int drained = 0;
 
 	uart_status = __raw_readl(ourport->port.membase + UART_CONF2);
@@ -499,35 +538,50 @@ static irqreturn_t ak_uart_irqhandler(int irq, void *dev_id)
 	if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT) ||
 		uart_intevent_decode(uart_status, RX_TIMEOUT_INT_ENABLE, RX_TIMEOUT))
 	{
-		if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT))
+		if ( uart_intevent_decode(uart_status, RX_THR_INT_ENABLE, RX_THR_INT)) {
 			uart_subint_clear(ourport, RX_THR_INT);
-		else
+		} else {
 			uart_subint_clear(ourport, RX_TIMEOUT);
+			rx_timeout_irq = true;
+		}
 
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 
-		if (ourport->nbr_to_read != ourport->rxfifo_offset)
+		if (ourport->nbr_to_read != ourport->rxfifo_offset) {
 			drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
-
-		tty_flip_buffer_push(tty);
+			need_push = true;
+		}
 	} else if (uart_intevent_decode(uart_status, MEM_RDY_INT_ENABLE, MEM_RDY_INT)) {
 		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
 		drained = ak_uart_rx_drain(ourport, rx_err, &saw_break_nul);
-		tty_flip_buffer_push(tty);
+		need_push = true;
+	} else if (rx_err) {
+		/* Drain buffered pre-BREAK bytes before arming SysRq */
+		ourport->nbr_to_read = (__raw_readl(ourport->port.membase + DATA_CONF)>>13) & 0x7f;
+		if (ourport->nbr_to_read != ourport->rxfifo_offset) {
+			drained = ak_uart_rx_drain(ourport, true, &saw_break_nul);
+			need_push = true;
+		}
 	}
 
 	if (rx_err) {
-		/* Anyka UART exposes only a single R_ERR bit (no separate LSR_BI);
-		 * treat it as BREAK unless a non-zero data byte was just received.
+		/* Anyka UART exposes only a single R_ERR bit (no separate LSR_BI)
+		 * and stages incoming bytes in a 4-byte BFIFO before flushing to L2.
+		 * Only RX_TIMEOUT guarantees BFIFO has flushed; otherwise classify
+		 * on the next byte.
 		 */
-		if (drained == 0 || saw_break_nul) {
-			port->icount.brk++;
-			if (uart_handle_break(port))
-				ourport->brk_ignore_nul = !saw_break_nul;
-		} else {
+		if (saw_break_nul) {
+			ourport->rx_err_pending_until = 0;
+			ak_uart_handle_break(ourport);
+		} else if (rx_timeout_irq && drained > 0) {
 			port->icount.frame++;
+		} else {
+			ourport->rx_err_pending_until = ak_uart_break_deadline();
 		}
 	}
+
+	if (need_push)
+		tty_flip_buffer_push(tty);
 
 	return IRQ_HANDLED;
 }
@@ -573,8 +627,7 @@ static void ak_serial_shutdown(struct uart_port *port)
 
 	free_irq(port->irq, ourport);
 
-	port->sysrq = 0;
-	ourport->brk_ignore_nul = 0;
+	ak_uart_reset_break_state(ourport);
 
 	clk_disable_unprepare(ourport->clk);
 
@@ -682,8 +735,7 @@ static int ak_serial_startup(struct uart_port *port)
 
 	/* ourport->rxfifo_offset = 0; */
 	ourport->rxfifo_offset = 0;
-	port->sysrq = 0;
-	ourport->brk_ignore_nul = 0;
+	ak_uart_reset_break_state(ourport);
 
    	/* to clear  RX_th count interrupt */
 	uart_reg = __raw_readl(ourport->port.membase + BUF_THRESHOLD);
@@ -702,7 +754,7 @@ static int ak_serial_startup(struct uart_port *port)
     /*
 	 *  enable timeout, rx mem_rdy and rx_th tx_end interrupt 
 	 */
-	 uart_reg = (UARTN_CONFIG2_RX_TH_INT_EN|UARTN_CONFIG2_RX_BUF_FULL_INT_EN|UARTN_CONFIG2_TIMEOUT_INT_EN|UARTN_CONFIG2_R_ERR_INT_EN);
+	uart_reg = AK_UART_RX_INT_MASK;
 	__raw_writel(uart_reg, ourport->port.membase + UART_CONF2);
 
 	rx_enabled(port) = 1;
@@ -791,6 +843,8 @@ static void ak_serial_set_termios(struct uart_port *port,
 	 * Which character status flags should we ignore?
 	 */
 	port->ignore_status_mask = 0;
+	if (termios->c_iflag & IGNBRK)
+		port->ignore_status_mask |= UARTN_CONFIG2_R_ERR;
 
 	spin_unlock_irqrestore(&port->lock, flags);
 }
