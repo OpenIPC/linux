@@ -202,12 +202,6 @@
 				remote-endpoint = <&ucam_out2>;
 				data-lanes = <1 2 3 4>;
 			};
-
-			mipi_in_ucam3: endpoint@4 {
-				reg = <4>;
-				remote-endpoint = <&ucam_out3>;
-				data-lanes = <1 2>;
-			};
 		};
 		port@1 {
 			reg = <1>;
@@ -256,14 +250,19 @@
  * (clock, reset, supplies) is the board's and the same for all of them.
  * The module and lens names are OpenIPC's, not a module maker's: rkaiq
  * looks for <sensor>_OPENIPC_DEFAULT.xml, one IQ file per sensor.
+ *
+ * Only drivers that release reset with a logical 0 are listed: this board's
+ * reset line is active low (GPIO_ACTIVE_LOW). The imx307, imx347, imx378
+ * and gc4c33 drivers release it with a logical 1, which here holds the
+ * sensor in reset, so they cannot join these nodes until they follow the
+ * same convention.
  */
 &i2c1 {
 	status = "okay";
 	clock-frequency = <400000>;
 
 	camera@1a {
-		compatible = "sony,imx415", "sony,imx335", "sony,imx378", "sony,imx307",
-			     "sony,imx347";
+		compatible = "sony,imx415", "sony,imx335";
 		reg = <0x1a>;
 		clocks = <&cru CLK_MIPICSI_OUT>;
 		clock-names = "xvclk";
@@ -333,31 +332,6 @@
 			ucam_out2: endpoint {
 				remote-endpoint = <&mipi_in_ucam2>;
 				data-lanes = <1 2 3 4>;
-			};
-		};
-	};
-
-	camera@29 {
-		compatible = "galaxycore,gc4c33";
-		reg = <0x29>;
-		clocks = <&cru CLK_MIPICSI_OUT>;
-		clock-names = "xvclk";
-		power-domains = <&power RV1126_PD_VI>;
-		pinctrl-names = "rockchip,camera_default";
-		pinctrl-0 = <&mipicsi_clk0>;
-		avdd-supply = <&vcc3v3_sys>;
-		dovdd-supply = <&vcc_1v8>;
-		dvdd-supply = <&vcc_dvdd>;
-		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
-		ir-cut = <&cam_ircut0>;
-		rockchip,camera-module-index = <1>;
-		rockchip,camera-module-facing = "front";
-		rockchip,camera-module-name = "OPENIPC";
-		rockchip,camera-module-lens-name = "DEFAULT";
-		port {
-			ucam_out3: endpoint {
-				remote-endpoint = <&mipi_in_ucam3>;
-				data-lanes = <1 2>;
 			};
 		};
 	};
