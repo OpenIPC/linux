@@ -698,12 +698,13 @@ static int hifmc100_reg_erase(struct mtd_info *mtd, struct erase_info *instr)
 
 /*****************************************************************************/
 /*
- * A register command with no address and up to two data bytes.
+ * A register command to one chip, with no address and up to two data bytes;
+ * non-zero when the chip is still busy after it.
  */
-static void hifmc100_reg_cmd(struct hifmc_host *host, u_char cmd,
+static int hifmc100_reg_cmd(struct hifmc_spi *spi, u_char cmd,
 		const u_char *data, unsigned int len)
 {
-	struct hifmc_spi *spi = host->spi;
+	struct hifmc_host *host = spi->host;
 	unsigned int reg, i;
 
 	for (i = 0; i < len; i++)
@@ -717,8 +718,13 @@ static void hifmc100_reg_cmd(struct hifmc_host *host, u_char cmd,
 		reg |= FMC_OP_WRITE_DATA_EN(ENABLE);
 	hifmc_write(host, FMC_OP, reg);
 	FMC_CMD_WAIT_CPU_FINISH(host);
-	spi->driver->wait_ready(spi);
+	return spi->driver->wait_ready(spi);
 }
+
+/* The manufacturers whose status registers the unlock lays out its own way. */
+#define UNLOCK_MID_WINBOND	0xef
+#define UNLOCK_MID_GD		0xc8
+#define UNLOCK_MID_MXIC		0xc2
 
 /*
  * Lift every write protection a vendor bootloader left on the flash, as
@@ -731,39 +737,46 @@ static void hifmc100_reg_cmd(struct hifmc_host *host, u_char cmd,
  * (on Macronix BP and SRWD: its bit 6 is QE), SR2's CMP (Winbond, GD; written
  * with SR1 as one two-byte WRSR, the way this driver sets QE, so QE and the
  * one-time LB bits are written back as read), and SR3's WPS (Winbond:
- * per-sector locking off). The status registers are logged before and after.
+ * per-sector locking off). Each chip is unlocked by its own manufacturer ID,
+ * read here, and its status registers are logged before and after; a chip
+ * that keeps any of those bits (its WP# pin held low, or a status register
+ * locked for good) is reported as still protected.
  */
-static void hifmc100_global_unlock(struct hifmc_host *host)
+static void hifmc100_unlock_chip(struct hifmc_spi *spi)
 {
-	struct hifmc_spi *spi = host->spi;
-	int w = host->mid == MID_WINBOND, gd = host->mid == MID_GD;
-	int mx = host->mid == MID_MXIC;
-	u_char sr1, sr2 = 0, sr3 = 0, mask, buf[2];
+	u_char mid, sr1, sr2 = 0, sr3 = 0, mask, buf[2];
+	int w, gd, mx, busy = 0;
 
 	if (spi->driver->wait_ready(spi))
 		return;
+	mid = spi_general_get_flash_register(spi, SPI_CMD_RDID);
+	w = mid == UNLOCK_MID_WINBOND;
+	gd = mid == UNLOCK_MID_GD;
+	mx = mid == UNLOCK_MID_MXIC;
+	mask = mx ? 0xbc : 0xfc;
+
 	sr1 = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
 	if (w || gd || mx)
 		sr2 = spi_general_get_flash_register(spi, mx ? SPI_CMD_RDSR3 : SPI_CMD_RDCR);
 	if (w)
 		sr3 = spi_general_get_flash_register(spi, SPI_CMD_RDSR3);
-	pr_info("hifmc100: flash %#x status SR1 %#x SR2/CR %#x SR3 %#x\n",
-		host->mid, sr1, sr2, sr3);
+	pr_info("hifmc100: CS%d flash %#x status SR1 %#x SR2/CR %#x SR3 %#x\n",
+		spi->chipselect, mid, sr1, sr2, sr3);
 
 	spi->driver->write_enable(spi);
-	hifmc100_reg_cmd(host, 0x98, NULL, 0);	/* Global Block/Sector Unlock */
+	busy |= hifmc100_reg_cmd(spi, 0x98, NULL, 0);	/* Global Block/Sector Unlock */
 
-	mask = mx ? 0xbc : 0xfc;
 	if ((sr1 & mask) || ((w || gd) && (sr2 & 0x40))) {
 		buf[0] = sr1 & ~mask & ~0x03;	/* WIP, WEL: read only */
 		buf[1] = (w || gd) ? (sr2 & ~0x40) : sr2;
 		spi->driver->write_enable(spi);
-		hifmc100_reg_cmd(host, SPI_CMD_WRSR, buf, (w || gd || mx) ? 2 : 1);
+		busy |= hifmc100_reg_cmd(spi, SPI_CMD_WRSR, buf,
+					 (w || gd || mx) ? 2 : 1);
 	}
 	if (w && (sr3 & 0x04)) {
 		buf[0] = sr3 & ~0x04;
 		spi->driver->write_enable(spi);
-		hifmc100_reg_cmd(host, 0x11, buf, 1);	/* Write Status Register-3 */
+		busy |= hifmc100_reg_cmd(spi, 0x11, buf, 1);	/* Write Status Register-3 */
 	}
 
 	sr1 = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
@@ -771,7 +784,21 @@ static void hifmc100_global_unlock(struct hifmc_host *host)
 		sr2 = spi_general_get_flash_register(spi, mx ? SPI_CMD_RDSR3 : SPI_CMD_RDCR);
 	if (w)
 		sr3 = spi_general_get_flash_register(spi, SPI_CMD_RDSR3);
-	pr_info("hifmc100: unlocked, SR1 %#x SR2/CR %#x SR3 %#x\n", sr1, sr2, sr3);
+	if (busy || (sr1 & mask) || ((w || gd) && (sr2 & 0x40)) || (sr3 & 0x04))
+		pr_warn("hifmc100: CS%d still protected%s, SR1 %#x SR2/CR %#x SR3 %#x\n",
+			spi->chipselect, busy ? " (timed out)" : "",
+			sr1, sr2, sr3);
+	else
+		pr_info("hifmc100: CS%d unlocked, SR1 %#x SR2/CR %#x SR3 %#x\n",
+			spi->chipselect, sr1, sr2, sr3);
+}
+
+static void hifmc100_global_unlock(struct hifmc_host *host)
+{
+	int i;
+
+	for (i = 0; i < host->num_chip; i++)
+		hifmc100_unlock_chip(&host->spi[i]);
 }
 
 /*****************************************************************************/

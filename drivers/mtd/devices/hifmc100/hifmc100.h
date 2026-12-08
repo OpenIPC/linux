@@ -84,6 +84,8 @@
 
 #define SPI_NOR_SR_WIP_MASK	(1 << 0)
 
+u_char spi_general_get_flash_register(struct hifmc_spi *spi, u_char cmd);
+
 /*****************************************************************************/
 struct hifmc_host {
 	struct mtd_info mtd[1];
