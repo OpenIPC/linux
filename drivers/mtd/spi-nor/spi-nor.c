@@ -1346,6 +1346,8 @@ static const struct flash_info spi_nor_ids[] = {
 	    PARAMS(xmc) },
 	{ "xm25qh128b",   INFO(0x206018, 0, 64 * 1024,   256, SPI_NOR_DUAL_READ),
 	    PARAMS(xmc) },
+	{ "xm25qh128c",   INFO(0x204018, 0, 64 * 1024, 256, SPI_NOR_DUAL_READ),
+	    PARAMS(xmc) },
 
 	{ },
 };
