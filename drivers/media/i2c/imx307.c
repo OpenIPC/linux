@@ -1761,10 +1761,10 @@ static int __imx307_power_on(struct imx307 *imx307)
 	}
 
 	if (!IS_ERR(imx307->reset_gpio))
-		gpiod_set_value_cansleep(imx307->reset_gpio, 0);
+		gpiod_set_value_cansleep(imx307->reset_gpio, 1);
 	usleep_range(500, 1000);
 	if (!IS_ERR(imx307->reset_gpio))
-		gpiod_set_value_cansleep(imx307->reset_gpio, 1);
+		gpiod_set_value_cansleep(imx307->reset_gpio, 0);
 
 	if (!IS_ERR(imx307->pwdn_gpio))
 		gpiod_set_value_cansleep(imx307->pwdn_gpio, 1);
@@ -1790,7 +1790,7 @@ static void __imx307_power_off(struct imx307 *imx307)
 		gpiod_set_value_cansleep(imx307->pwdn_gpio, 0);
 	clk_disable_unprepare(imx307->xvclk);
 	if (!IS_ERR(imx307->reset_gpio))
-		gpiod_set_value_cansleep(imx307->reset_gpio, 0);
+		gpiod_set_value_cansleep(imx307->reset_gpio, 1);
 	if (!IS_ERR_OR_NULL(imx307->pins_sleep)) {
 		ret = pinctrl_select_state(imx307->pinctrl,
 					   imx307->pins_sleep);
@@ -2237,7 +2237,12 @@ static int imx307_probe(struct i2c_client *client,
 		return -EINVAL;
 	}
 
-	imx307->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
+	/*
+	 * reset-gpios is the reset input as wired, active low on the
+	 * boards: asserted (1) until power-on releases it (0), as
+	 * imx335, imx415 and the GalaxyCore and OmniVision drivers do
+	 */
+	imx307->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(imx307->reset_gpio))
 		dev_warn(dev, "Failed to get reset-gpios\n");
 
