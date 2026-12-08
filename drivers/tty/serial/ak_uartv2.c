@@ -608,7 +608,9 @@ static void ak_uart_handle_break(struct ak_uart_port *ourport)
  * Copy what the L2 ring holds into the tty. With @break_nul (BREAK_ERR was
  * raised), the first NUL is the BREAK's and the BREAK is handled there, in
  * its place in the stream: what came before it is input, and what follows
- * (the SysRq key) comes after the BREAK, as it did on the line.
+ * (the SysRq key) comes after the BREAK, as it did on the line. The ring
+ * carries no per-byte status, so a data NUL just before the BREAK's cannot
+ * be told from it.
  */
 static void ak_uart_rx_drain(struct ak_uart_port *ourport,
                              bool break_nul,
@@ -624,6 +626,15 @@ static void ak_uart_rx_drain(struct ak_uart_port *ourport,
     for (i = 0; i < total; i++) {
         unsigned char ch = __raw_readb(ourport->rxfifo_base + pos);
         pos = (pos + 1) & (UART_RX_FIFO_SIZE - 1);
+        /* the late NUL of a BREAK already handled: dropped first, so it is
+         * not taken for the BREAK of this drain */
+        if (ch == 0 && ourport->brk_ignore_until) {
+            const bool late = time_before(jiffies, ourport->brk_ignore_until);
+
+            ourport->brk_ignore_until = 0;
+            if (late)
+                continue;
+        }
         if (break_nul && !*saw_break_nul && ch == 0) {
             *saw_break_nul = true;
             ak_uart_handle_break(ourport);
