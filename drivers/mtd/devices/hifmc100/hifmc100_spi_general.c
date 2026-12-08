@@ -82,6 +82,15 @@ static int spi_general_wait_ready(struct hifmc_spi *spi)
 
 	} while (!time_after_eq(jiffies, deadline));
 
+	/*
+	 * cond_resched() can hand the CPU away for longer than the whole wait
+	 * (another driver spinning in the kernel), and the status read before
+	 * it is then stale: look once more before calling it a timeout.
+	 */
+	status = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	if (!(status & SPI_NOR_SR_WIP_MASK))
+		return 0;
+
 	DB_MSG("Error: SPI nor wait ready timeout, status[%#x]\n", status);
 
 	return 1;
