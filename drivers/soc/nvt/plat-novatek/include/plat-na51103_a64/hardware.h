@@ -5,7 +5,7 @@
 	@ingroup
 	@note
 
-	Copyright   Novatek Microelectronics Corp. 2021.  All rights reserved.
+	Copyright   Novatek Microelectronics Corp. 2022.  All rights reserved.
 	This program is free software; you can redistribute it and/or modify
 	it under the terms of the GNU General Public License version 2 as
 	published by the Free Software Foundation.
@@ -19,10 +19,10 @@
  * Interrupts (GIC)
  * ----------------------------------------------------------------------------
  */
-#define NVT_GIC_DIST_PHYS_BASE	(0x2fff01000)
-#define NVT_GIC_CPU_PHYS_BASE	(0x2fff02000)
+#define NVT_GIC_DIST_PHYS_BASE		(0x2fff01000)
+#define NVT_GIC_CPU_PHYS_BASE		(0x2fff02000)
 
-#define NVT_CPU_REG_BASE_PHYS	(NVT_PERIPHERAL_PHYS_BASE + 0x1400000)
+#define NVT_CPU_REG_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x1400000)
 /*
  * ----------------------------------------------------------------------------
  * Peripheral mapping address
@@ -30,7 +30,11 @@
  */
 #define NVT_PERIPHERAL_PHYS_BASE	(0x2f0000000)
 
+#define NVT_MAU_PHY_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x00E8000)
+
 #define NVT_TOP_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0010000)
+
+#define NVT_SRAM_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0011000)
 
 #define NVT_CG_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0020000)
 
@@ -42,7 +46,11 @@
 
 #define NVT_WDT_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0060000)
 
+#define NVT_HVYLD_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x00A0000)
+
 #define NVT_TIMER_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0100000)
+
+#define NVT_HVYLD2_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0110000)
 
 #define NVT_PWM_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0120000)
 
@@ -76,6 +84,11 @@
 
 #define NVT_UART3_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x02a0000)
 
+// HDMI
+#define NVT_HDMI_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0880000)
+
+#define NVT_TVE_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0840000)
+
 #define NVT_UART4_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x02b0000)
 
 #define NVT_ETH_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0440000)
@@ -94,6 +107,8 @@
 
 #define NVT_EFUSE_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0630000)
 
+#define NVT_SCE_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0640000)
+
 #define NVT_HASH_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0650000)
 
 #define NVT_RSA_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x0660000)
@@ -110,4 +125,8 @@
 
 #define NVT_SATAPHY2_BASE_PHYS		(NVT_PERIPHERAL_PHYS_BASE + 0x06f0000)
 
+#define CHIPVER_A                       0x0
+#define CHIPVER_B                       0x1
+
+extern u32 nvt_get_chip_ver(phys_addr_t base);
 #endif	/* __SOC_NVT_PLAT_NA51103_HARDWARE_H */

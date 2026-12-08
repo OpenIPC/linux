@@ -437,6 +437,8 @@ extern INT32 trigger_efuse_key(EFUSE_KEY_MANAGER_DST key_dst, UINT32 key_word_of
 */
 extern void otp_version(void);
 
+extern void otp_trim_dump(void);
+
 /**
     otp_secure_en
 

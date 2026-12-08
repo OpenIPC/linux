@@ -18,6 +18,7 @@ subdir-y += lg
 subdir-y += marvell
 subdir-y += mediatek
 subdir-y += microchip
+subdir-y += novatek
 subdir-y += nvidia
 subdir-y += qcom
 subdir-y += realtek

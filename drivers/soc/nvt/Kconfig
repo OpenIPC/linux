@@ -9,6 +9,8 @@ source "drivers/soc/nvt/plat-novatek/Kconfig"
 config NVT_OTP_SUPPORT
 	bool "NVT OTP(one time programmable) support"
 	depends on ARCH_NVT_IVOT_V7 || ARCH_NVT_IVOT_V8
+	# the SDK ships NA51103's OTP core only as an AArch32 object
+	depends on !(NVT_IVOT_PLAT_NA51103 && ARM64)
 	default y
 	help
 	  This option will configure the NVT OTP(one time programmable) function which can be used call OTP api.

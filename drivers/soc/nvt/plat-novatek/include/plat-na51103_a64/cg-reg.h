@@ -17,6 +17,11 @@
 
 #include "hardware.h"
 
+/* CPU RATIO */
+#define CG_CPU_RATIO					0x8
+
+#define NVT_PLL_MAX_NUMBER 21	/* pll0..pll20: a count, the loops stop before it */
+
 /* PLL */
 #define CG_PLL_EN_REG_OFFSET				0x00
 #define CG_PLL_STAT_REG_OFFSET				0x04

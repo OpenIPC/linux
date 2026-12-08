@@ -15,45 +15,71 @@
 #include <linux/clk-provider.h>
 #include <plat/nvt-sramctl.h>
 
+/*
+ * extclk_src / extclk_src_ep0: <prop> = n selects ext_name[n] as the parent
+ * of the mux clock <mux>. A mux the clock tree does not have is skipped:
+ * NA51103's has extclk_from and extclk2_from only (top.h lists EXT3/EXT4
+ * as second pins of EXT/EXT2), while the loader's tree also sets
+ * extclk3_from and extclk4_from.
+ */
+static void ext_clkout_parent_set(struct device_node *of_node, const char *prop, const char *mux)
+{
+	static const char * const ext_name[] = {"ext", "ext2", "ext3", "ext4"};
+	struct clk *extclk, *source_clk;
+	u32 m_ext_clk;
+	int ret;
+
+	if (of_property_read_u32(of_node, prop, &m_ext_clk))
+		return;
+	if (m_ext_clk >= ARRAY_SIZE(ext_name)) {
+		pr_err("*** %s %s = %u: no such ext source\n", __func__, prop, m_ext_clk);
+		return;
+	}
+
+	extclk = clk_get(NULL, mux);
+	if (IS_ERR(extclk)) {
+		pr_debug("%s no %s clock, %s not applied\n", __func__, mux, prop);
+		return;
+	}
+	source_clk = clk_get(NULL, ext_name[m_ext_clk]);
+	if (IS_ERR(source_clk)) {
+		pr_err("*** %s Get %s source %s error\n", __func__, mux, ext_name[m_ext_clk]);
+		clk_put(extclk);
+		return;
+	}
+	ret = clk_set_parent(extclk, source_clk);
+	if (ret)
+		pr_err("*** %s %s parent %s error %d\n", __func__, mux, ext_name[m_ext_clk], ret);
+	clk_put(source_clk);
+	clk_put(extclk);
+}
+
 static void ext_clkout_src_set(void)
 {
-	struct clk* extclk;
-	struct clk *source_clk;
-	u32 m_ext_clk = 0x0;
-	struct device_node* of_node = of_find_node_by_name(NULL, "extclk_src");
-	char *ext_name[2] = {"ext", "ext2"};
+	struct device_node *of_node;
 
 	// rc
+	of_node = of_find_node_by_name(NULL, "extclk_src");
 	if (of_node) {
-		if (of_property_read_u32(of_node, "extclk_from", &m_ext_clk) == 0) {
-
-			extclk = clk_get(NULL, "extclk_from");
-			if (!IS_ERR(extclk)) {
-				source_clk = clk_get(NULL, ext_name[m_ext_clk]);
-				if (IS_ERR(source_clk)) {
-					pr_err("*** %s Get ext source error\n", __func__);
-				}
-				clk_set_parent(extclk, source_clk);
-			} else {
-				pr_err("*** %s Get extclk_from Clock error\n", __func__);
-			}
-		}
-
-		if (of_property_read_u32(of_node, "extclk2_from", &m_ext_clk) == 0) {
-
-			extclk = clk_get(NULL, "extclk2_from");
-			if (!IS_ERR(extclk)) {
-				source_clk = clk_get(NULL, ext_name[m_ext_clk]);
-				if (IS_ERR(source_clk)) {
-					pr_err("*** %s Get ext2 source error\n", __func__);
-				}
-				clk_set_parent(extclk, source_clk);
-			} else {
-				pr_err("*** %s Get extclk2_from Clock error\n", __func__);
-			}
-		}
+		ext_clkout_parent_set(of_node, "extclk_from", "extclk_from");
+		ext_clkout_parent_set(of_node, "extclk2_from", "extclk2_from");
+		ext_clkout_parent_set(of_node, "extclk3_from", "extclk3_from");
+		ext_clkout_parent_set(of_node, "extclk4_from", "extclk4_from");
+		of_node_put(of_node);
 	} else {
 		pr_err("%s no extclk_src node found in dtsi\n", __func__);
+	}
+
+	// ep0: only with a PCIe endpoint
+	of_node = of_find_node_by_name(NULL, "extclk_src_ep0");
+	if (of_node) {
+		ext_clkout_parent_set(of_node, "extclk_from", "extclk_from_ep0");
+		ext_clkout_parent_set(of_node, "extclk2_from", "extclk2_from_ep0");
+		ext_clkout_parent_set(of_node, "extclk3_from", "extclk3_from_ep0");
+		ext_clkout_parent_set(of_node, "extclk4_from", "extclk4_from_ep0");
+		of_node_put(of_node);
+	} else {
+		pr_debug("%s no extclk_src_ep0 node\n", __func__);
 	}
 }
 
