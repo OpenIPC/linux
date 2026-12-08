@@ -1458,13 +1458,26 @@ static int hisi_jpgd_runtime_suspend(struct device *dev)
 	return 0;
 }
 
+/*
+ * Keep further jobs from starting and wait for the running one. The wait is
+ * on the mem2mem context of that job, which the release of its file frees:
+ * the lock the release holds for that keeps the context alive until the wait
+ * is over. The interrupt and the watchdog finish a job without it.
+ */
+static void hisi_jpgd_quiesce(struct hisi_jpgd_dev *jpgd)
+{
+	mutex_lock(&jpgd->lock);
+	v4l2_m2m_suspend(jpgd->m2m_dev);
+	mutex_unlock(&jpgd->lock);
+}
+
 /* System sleep: let a running job finish, then power the block down */
 static int hisi_jpgd_suspend(struct device *dev)
 {
 	struct hisi_jpgd_dev *jpgd = dev_get_drvdata(dev);
 	int ret;
 
-	v4l2_m2m_suspend(jpgd->m2m_dev);
+	hisi_jpgd_quiesce(jpgd);
 
 	ret = pm_runtime_force_suspend(dev);
 	/* A failed suspend gets no resume call: do not leave the queue stopped */
@@ -1646,7 +1659,7 @@ static void hisi_jpgd_remove(struct platform_device *pdev)
 	 * callback of the video device frees them), and when none is open
 	 * that happens inside video_unregister_device().
 	 */
-	v4l2_m2m_suspend(jpgd->m2m_dev);
+	hisi_jpgd_quiesce(jpgd);
 	cancel_delayed_work_sync(&jpgd->watchdog);
 
 	pm_runtime_dont_use_autosuspend(&pdev->dev);
