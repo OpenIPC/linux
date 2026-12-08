@@ -10,7 +10,8 @@ Branch | Devices
 | :-: | - |
 [allwinner-v83x](https://github.com/OpenIPC/linux/tree/allwinner-v83x) | v83x
 [ambarella-s3l](https://github.com/OpenIPC/linux/tree/ambarella-s3l) | s2l22m, s2l33m, s3l
-[anyka-ak3918ev300](https://github.com/OpenIPC/linux/tree/anyka-ak3918ev300) | ak3916ev300, ak3918ev300
+[anyka-ak3918av100](https://github.com/OpenIPC/linux/tree/anyka-ak3918av100) | ak3918av100, ak3918av100x, ak3918ev300l
+[anyka-ak3918ev300](https://github.com/OpenIPC/linux/tree/anyka-ak3918ev300) | ak3910, ak3916ev300, ak3918, ak3918av130, ak3918ev200, ak3918ev300, ak3918ev330, ak3918ev331
 [fullhan-fh8626](https://github.com/OpenIPC/linux/tree/fullhan-fh8626) | fh8626v100
 [fullhan-fh8833v100](https://github.com/OpenIPC/linux/tree/fullhan-fh8833v100) | fh8833v100
 [fullhan-fh8852v100](https://github.com/OpenIPC/linux/tree/fullhan-fh8852v100) | fh8852v100, fh8856v100
