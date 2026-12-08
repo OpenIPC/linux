@@ -311,9 +311,15 @@ int hi_i2c_wait_rxfifo_notempty(struct hi_i2c *pinfo)
 			!= I2C_AUTO_RX_FIFO_NOT_EMPTY) {
 		int_raw_status = readl(pinfo->regbase + I2C_INTR_RAW_REG);
 		if ((int_raw_status & I2C_RAW_TX_ABORT) == I2C_RAW_TX_ABORT) {
-			pr_debug("hi_i2c: addr %#x: no answer, tx_abrt_cause %#x\n",
-				pinfo->msgs ? pinfo->msgs->addr : 0,
-				readl(pinfo->regbase + I2C_TX_ABRT_SRC));
+			unsigned int cause = readl(pinfo->regbase + I2C_TX_ABRT_SRC);
+
+			/* bits 3..0: a NAK of the address or data (no device) */
+			if (cause & 0xf)
+				pr_debug("hi_i2c: addr %#x: no answer, tx_abrt_cause %#x\n",
+					pinfo->msgs ? pinfo->msgs->addr : 0, cause);
+			else
+				hi_err("transmit error, int_raw_status: 0x%x, tx_abrt_cause %#x\n",
+					int_raw_status, cause);
 			hi_i2c_abortprocess(pinfo);
 			return -1;
 		}
