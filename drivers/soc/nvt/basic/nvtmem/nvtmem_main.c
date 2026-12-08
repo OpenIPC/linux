@@ -23,6 +23,7 @@
 #include <linux/list.h>
 #include <linux/slab.h>
 #include <linux/mm.h>
+#include <linux/overflow.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/of_fdt.h>
@@ -914,6 +915,42 @@ ERR_OUT:
 }
 
 /*
+ * NVTMEM_MEMORY_SYNC: cache maintenance on a range of the caller's memory.
+ * fmem_dcache_sync() panics on a direction it does not know, and the cache
+ * instructions have no fault fixup, so an address the caller has not mapped
+ * would oops the kernel: check both here, and keep the mappings in place
+ * (mmap lock) while the range is maintained.
+ */
+static int nvtmem_user_dcache_sync(unsigned long vaddr, unsigned long len, unsigned int dir)
+{
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma;
+	unsigned long addr, end;
+	int ret = 0;
+
+	if (!valid_dma_direction(dir))
+		return -EINVAL;
+	if (!len)
+		return 0;
+	if (check_add_overflow(vaddr, len, &end) || end > TASK_SIZE)
+		return -EFAULT;
+
+	mmap_read_lock(mm);
+	for (addr = vaddr; addr < end; addr = vma->vm_end) {
+		vma = find_vma(mm, addr);
+		if (!vma || vma->vm_start > addr) {
+			ret = -EFAULT;
+			break;
+		}
+	}
+	if (!ret)
+		fmem_dcache_sync((void *)vaddr, len, dir);
+	mmap_read_unlock(mm);
+
+	return ret;
+}
+
+/*
  * misc device init.
  */
 static long nvtmem_mem_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
@@ -987,15 +1024,13 @@ static long nvtmem_mem_ioctl(struct file *filp, unsigned int cmd, unsigned long 
 		break;
 	}
 	case NVTMEM_MEMORY_SYNC: {
-		unsigned long retVal;
 		struct nvtmem_vaddr_info vaddr;
 
-		retVal = copy_from_user((void *)&vaddr, (void *)arg, sizeof(struct nvtmem_vaddr_info));
-
-		if (retVal)
+		if (copy_from_user(&vaddr, (void __user *)arg, sizeof(vaddr))) {
+			ret = -EFAULT;
 			break;
-
-		fmem_dcache_sync((void *)vaddr.vaddr, vaddr.length, vaddr.dir);
+		}
+		ret = nvtmem_user_dcache_sync(vaddr.vaddr, vaddr.length, vaddr.dir);
 		break;
 	}
 	case NVTMEM_GET_DDR_MAP_ALL: {
@@ -1080,9 +1115,8 @@ static long nvtmem_mem_compat_ioctl(struct file *filp, unsigned int cmd, unsigne
 		struct nvtmem_vaddr_info32 v;
 
 		if (copy_from_user(&v, uarg, sizeof(v)))
-			return 0;	/* as the native command */
-		fmem_dcache_sync((void *)(uintptr_t)v.vaddr, v.length, (enum dma_data_direction)v.dir);
-		return 0;
+			return -EFAULT;
+		return nvtmem_user_dcache_sync(v.vaddr, v.length, v.dir);
 	}
 	case NVTMEM_GET_DDR_MAP_ALL32:	/* the native command copies nothing back either */
 		return 0;
