@@ -8,10 +8,11 @@
  * after the XMFDT32G tag at flash 0x10000), which its U-Boot hands to
  * the kernel (stock firmware
  * YK_HZXM_NBD80N36RA-KL-V3_V4.03.R11.7601.Nat.OnvifC.20260226).
- * Dropped: the loader's own nodes (nvt_memory_cfg, nvt_info), the
- * vendor partition table, and the HDAL software nodes (isf_*,
- * msdcnvt*, ...), which describe no hardware. U-Boot rewrites /memory
- * and /hdal-memory/media from ${osmem} at boot.
+ * Dropped: the loader's own nodes (nvt_memory_cfg, and nvt_info but for
+ * its EMBMEM, which /proc/nvt_info/boot_source reads), the vendor
+ * partition table, and the HDAL software nodes (isf_*, msdcnvt*, ...),
+ * which describe no hardware. U-Boot rewrites /memory and
+ * /hdal-memory/media from ${osmem} at boot.
  */
 
 /dts-v1/;
@@ -85,6 +86,10 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
+	};
+
+	nvt_info {
+		EMBMEM = "EMBMEM_SPI_NOR";
 	};
 
 	aliases {
