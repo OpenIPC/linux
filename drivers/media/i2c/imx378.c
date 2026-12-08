@@ -2826,7 +2826,12 @@ static int imx378_check_sensor_id(struct imx378 *imx378,
 	ret |= imx378_read_reg(client, IMX378_REG_CHIP_ID_L,
 			       IMX378_REG_VALUE_08BIT, &reg_L);
 	id = ((reg_H << 8) & 0xff00) | (reg_L & 0xff);
-	if (!(reg_H == (CHIP_ID >> 8) || reg_L == (CHIP_ID & 0xff))) {
+	/*
+	 * Both bytes, both reads: at 0x1a it shares a camera node with the
+	 * other Sony sensors, and one byte that happens to match would take
+	 * the device from the driver it belongs to
+	 */
+	if (ret || id != CHIP_ID) {
 		dev_err(dev, "Unexpected sensor id(%06x), ret(%d)\n", id, ret);
 		return -ENODEV;
 	}

@@ -36,7 +36,8 @@
  *
  *   - No fixed Ethernet PHY: stmmac scans the MDIO bus.
  *
- *   - The IMX307 board's IR-cut node off; IR-cut and IR lamp are majestic's.
+ *   - The IMX307 board's IR-cut and IR lamp (flash-ir) nodes off; both are
+ *     majestic's, as on rv1109-38x38-v10-emmc.dts.
  */
 
 /dts-v1/;
@@ -1457,7 +1458,6 @@
             rockchip,camera-module-facing = "front";
             rockchip,camera-module-name = "OPENIPC";
             rockchip,camera-module-lens-name = "DEFAULT";
-            flash-leds = <0x0000005a>;
             lens-focus = <0x0000005b>;
             phandle = <0x00000104>;
             port {
@@ -1484,7 +1484,6 @@
             rockchip,camera-module-facing = "front";
             rockchip,camera-module-name = "OPENIPC";
             rockchip,camera-module-lens-name = "DEFAULT";
-            flash-leds = <0x0000005a>;
             lens-focus = <0x0000005b>;
             phandle = <0x00000142>;
             port {
@@ -1511,7 +1510,6 @@
             rockchip,camera-module-facing = "front";
             rockchip,camera-module-name = "OPENIPC";
             rockchip,camera-module-lens-name = "DEFAULT";
-            flash-leds = <0x0000005a>;
             lens-focus = <0x0000005b>;
             phandle = <0x00000144>;
             port {
@@ -1538,7 +1536,6 @@
             rockchip,camera-module-facing = "front";
             rockchip,camera-module-name = "OPENIPC";
             rockchip,camera-module-lens-name = "DEFAULT";
-            flash-leds = <0x0000005a>;
             lens-focus = <0x0000005b>;
             phandle = <0x00000148>;
             port {
@@ -3413,7 +3410,11 @@
         };
     };
     chosen {
-        bootargs = "earlycon=uart8250,mmio32,0xff570000 console=ttyFIQ0 ubi.mtd=7 root=ubi0:rootfs rootfstype=ubifs rootnowait snd_aloop.index=7";
+        /*
+         * The console only: OpenIPC's U-Boot passes the root, UBI and mtdparts,
+         * and the IMX307 vendor layout's ubi.mtd=7 is wrong for this flash
+         */
+        bootargs = "earlycon=uart8250,mmio32,0xff570000 console=ttyFIQ0 snd_aloop.index=7";
     };
     vccsys {
         compatible = "regulator-fixed";
@@ -3522,8 +3523,12 @@
         rockchip,camera-module-facing = "front";
         phandle = <0x00000059>;
     };
+    /*
+     * The IR lamp's PWM is majestic's (as on rv1109-38x38-v10-emmc.dts):
+     * with this enabled, led,rgb13h would claim it
+     */
     flash-ir {
-        status = "okay";
+        status = "disabled";
         compatible = "led,rgb13h";
         label = "pwm-flash-ir";
         led-max-microamp = <0x00004e20>;
