@@ -2380,7 +2380,7 @@
 			autogating_reg_offset = <0x00>;
 			autogating_bit_idx = <0x00>;
 			do_autogating = <0x00>;
-			k-output-names = "f01e0000.i2c3";
+			clock-output-names = "f01e0000.i2c3";
 			max_rate = <0x2dc6c00>;
 		};
 
