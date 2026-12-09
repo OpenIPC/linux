@@ -213,52 +213,75 @@ static void __init parse_mma_want(const char *cmdline, int i)
         mma_want[i] = 0; /* not a size: refused below */
 }
 
+/* The boot loader's size of each heap whose size want= changed (0: not
+ * changed), for the reservation to fall back on when the new size does not
+ * fit where the heap may go. */
+static unsigned long mma_orig_size[MAX_MMA_AREAS];
+
+/* Heap i takes `want`, if within bounds; `others` is the other heaps' sum. */
+static bool __init apply_one_want(int i, unsigned long long want, const char *from)
+{
+    struct MMA_BootArgs_Config *heap = &mma_config[i];
+    unsigned long long others = 0;
+    const char *why = NULL;
+    int j;
+
+    for (j = 0; j < mstar_driver_boot_mma_buffer_num; j++)
+        if (j != i)
+            others += mma_config[j].size;
+
+    if (!want)
+        why = "not a size";
+    else if (want & ((1ULL << 20) - 1))
+        why = "not 1 MiB aligned";
+    else if (want < MMA_SIZE_MIN)
+        why = "under 16 MiB";
+    else if (want > ULONG_MAX)
+        why = "larger than the heap's size can hold";
+    /* compared by subtraction, after checking it cannot wrap */
+    else if ((unsigned long long)lx_mem_size < MMA_LINUX_FLOOR + others ||
+             want > (unsigned long long)lx_mem_size - MMA_LINUX_FLOOR - others)
+        why = "would leave Linux under 40 MiB";
+    /* a heap placed in a window must still fit it; the reservation below
+     * falls back to the boot loader's size besides, should it not */
+    else if (heap->max_start_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
+             heap->max_end_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
+             want > (unsigned long long)(heap->max_end_offset_to_curr_bus_base -
+                                         heap->max_start_offset_to_curr_bus_base))
+        why = "larger than the window the boot loader placed it in";
+
+    if (why) {
+        printk(KERN_WARNING "mma heap %s: %s want=0x%llx ignored, %s; keeping 0x%lx\n",
+               heap->name, from, want, why, heap->size);
+        return false;
+    }
+    printk(KERN_INFO "mma heap %s: 0x%llx from %s want= (boot loader gave 0x%lx)\n",
+           heap->name, want, from, heap->size);
+    if (!mma_orig_size[i])
+        mma_orig_size[i] = heap->size;
+    heap->size = (unsigned long)want;
+    return true;
+}
+
 static void __init apply_mma_want(void)
 {
-    unsigned long long heaps = 0;
     int i;
 
+    /* What the command line asks for first, in its order: a board's
+     * default must not take the room an explicit request needs. */
     for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
-        heaps += mma_config[i].size;
+        if (mma_want_given[i])
+            apply_one_want(i, mma_want[i], "the command line's");
 
-    for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
-    {
-        struct MMA_BootArgs_Config *heap = &mma_config[i];
-        unsigned long long want = mma_want[i], others = heaps - heap->size;
-        const char *why = NULL;
-
-        if (!mma_want_given[i])
-            continue;
-        if (!want)
-            why = "not a size";
-        else if (want & ((1ULL << 20) - 1))
-            why = "not 1 MiB aligned";
-        else if (want < MMA_SIZE_MIN)
-            why = "under 16 MiB";
-        else if (want > ULONG_MAX)
-            why = "larger than the heap's size can hold";
-        /* compared by subtraction, after checking it cannot wrap */
-        else if ((unsigned long long)lx_mem_size < MMA_LINUX_FLOOR + others ||
-                 want > (unsigned long long)lx_mem_size - MMA_LINUX_FLOOR - others)
-            why = "would leave Linux under 40 MiB";
-        /* a heap placed in a window must still fit it, or the reservation
-         * below finds no room and the camera has no heap at all */
-        else if (heap->max_start_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
-                 heap->max_end_offset_to_curr_bus_base != (phys_addr_t)-1UL &&
-                 want > (unsigned long long)(heap->max_end_offset_to_curr_bus_base -
-                                             heap->max_start_offset_to_curr_bus_base))
-            why = "larger than the window the boot loader placed it in";
-
-        if (why) {
-            printk(KERN_WARNING "mma heap %s: want=0x%llx ignored, %s; keeping 0x%lx\n",
-                   heap->name, want, why, heap->size);
-            continue;
-        }
-        printk(KERN_INFO "mma heap %s: 0x%llx from want= (boot loader gave 0x%lx)\n",
-               heap->name, want, heap->size);
-        heaps = others + want;
-        heap->size = (unsigned long)want;
-    }
+#if defined(CONFIG_SS_MMA_HEAP_WANT_128M) && CONFIG_SS_MMA_HEAP_WANT_128M
+    /* Then the board's default, where nothing was asked for:
+     * CONFIG_SS_MMA_HEAP_WANT_128M on a 128 MiB board, under the same
+     * bounds, against what the requests above left. */
+    if ((unsigned long long)lx_mem_size == (128ULL << 20))
+        for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
+            if (!mma_want_given[i] && !strcmp(mma_config[i].name, "mma_heap_name0"))
+                apply_one_want(i, CONFIG_SS_MMA_HEAP_WANT_128M, "this board's default");
+#endif
 }
 
 int __init setup_mmap_reserved_info(char *cmdline)
@@ -496,6 +519,7 @@ void __init deal_with_reserve_mma_heap(void)
                 break;
         }
 
+    find_again:
         if (0 == strncmp(MMU_HEAP_NAME, mma_config[i].name, strlen(MMU_HEAP_NAME)))
         {
             int count = 0;
@@ -511,6 +535,15 @@ void __init deal_with_reserve_mma_heap(void)
         else
         {
             base = memblock_find_in_range(start, end, size, PAGE_SIZE);
+        }
+        /* A size want= gave that does not fit where the heap may go: the
+         * boot loader's, rather than no heap at all. */
+        if (base == 0 && mma_orig_size[i] && mma_config[i].size != mma_orig_size[i])
+        {
+            printk(KERN_WARNING "mma heap %s: 0x%lx does not fit; the boot loader's 0x%lx instead\n",
+                   mma_config[i].name, mma_config[i].size, mma_orig_size[i]);
+            size = mma_config[i].size = mma_orig_size[i];
+            goto find_again;
         }
 
         if (base == 0) // fail

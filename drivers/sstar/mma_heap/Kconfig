@@ -5,4 +5,20 @@ default n
  
 help
     MStar MMA HEAP driver function
-    
+
+config SS_MMA_HEAP_WANT_128M
+	hex "MMA heap size on a 128 MiB board, when the command line asks for none"
+	depends on MSTAR_MMAHEAP
+	default 0x0
+	help
+	  The size mma_heap_name0 is given on a board whose LX_MEM is 128 MiB
+	  when its mma_heap= argument carries no want= field: as if it carried
+	  want=<this>, with the same bounds (see mdrv_mma_heap.c). 0 leaves the
+	  boot loader's sz= alone.
+
+	  For boards whose vendor U-Boot reserves a heap too small for what
+	  they run -- a 4K sensor with the NPU on a 128 MiB infinity6c runs the
+	  stock 70 MiB dry (OpenIPC/majestic#381) -- where the boot loader's
+	  table cannot be changed and a saved environment can be lost. An
+	  explicit want= still wins.
+
