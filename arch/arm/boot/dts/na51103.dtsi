@@ -7,7 +7,8 @@
  * Taken from the device tree the boards' Novatek loader carries (LZMA at
  * flash 0xD908), which their U-Boot hands to the kernel: the SoC part of
  * the two boards' trees, identical in both. Dropped: the loader's own
- * nodes (nvt_memory_cfg, nvt_info), the vendor partition table, and the
+ * nodes (nvt_memory_cfg, and nvt_info but for its EMBMEM, which
+ * /proc/nvt_info/boot_source reads), the vendor partition table, and the
  * HDAL software nodes (isf_*, msdcnvt*, ...), which describe no hardware.
  */
 
@@ -70,6 +71,10 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
+	};
+
+	nvt_info {
+		EMBMEM = "EMBMEM_SPI_NOR";
 	};
 
 	aliases {
