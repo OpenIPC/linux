@@ -354,6 +354,46 @@ static struct spi_nand_info fmc_spi_nand_flash_table[] = {
 		.driver    = &spi_driver_general,
 	},
 
+	/*
+	 * GD 3.3v GD5F1GM7UEYIG 1Gbit. 8bit/1K ECC ("4bit/512") with 64
+	 * bytes of OOB, not the 128 the chip has: the layout the vendor's
+	 * U-Boot (ID table 2.7) and stock firmware use for this chip, and
+	 * OpenIPC U-Boot since OpenIPC/u-boot#306. Left to choose from 128,
+	 * the driver would take 24bit/1K and read vendor-written pages
+	 * uncorrected (OpenIPC/firmware#3101); the ECC is fixed, not just
+	 * implied by the OOB size, because 64 also fits 16 bit when
+	 * CONFIG_BSP_NAND_FS_MAY_NO_YAFFS2 is set.
+	 */
+	{
+		.name      = "GD5F1GM7UEYIG",
+		.id        = {0xc8, 0x91},
+		.id_len    = 2,
+		.chipsize  = _128M,
+		.erasesize = _128K,
+		.pagesize  = _2K,
+		.oobsize   = 64,
+		.ecc_fixed = 1,
+		.ecctype   = NAND_ECC_8BIT,
+		.badblock_pos = BBP_FIRST_PAGE,
+		.read      = {
+			&read_std(1, INFINITE, 24),
+			&read_fast(1, INFINITE, 133),
+			&read_dual(1, INFINITE, 133),
+			&read_quad(1, INFINITE, 133),
+			0
+		},
+		.write     = {
+			&write_std(0, 256, 133),
+			&write_quad(0, 256, 133),
+			0
+		},
+		.erase     = {
+			&erase_sector_128k(0, _128K, 133),
+			0
+		},
+		.driver    = &spi_driver_general,
+	},
+
 	/* ESMT F50L1G41LB-104YG2ME 1Gbit */
 	{
 		.name      = "F50L1G41LB-104YG2ME",
@@ -2289,6 +2329,8 @@ static void fmc100_spi_ids_probe(struct mtd_info *mtd,
 	spi->host = host;
 	spi->name = spi_dev->name;
 	spi->driver = spi_dev->driver;
+	host->ecc_fixed = spi_dev->ecc_fixed;
+	host->fixed_ecctype = spi_dev->ecctype;
 	if (!spi->driver) {
 		db_msg("Error: host->driver is NULL!\n");
 		return;

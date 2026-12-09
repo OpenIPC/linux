@@ -981,15 +981,19 @@ static struct nand_config_info *fmc100_get_config_type_info(
 {
 	struct nand_config_info *best = NULL;
 	struct nand_chip *chip = mtd_to_nand(mtd);
+	struct fmc_host *host = chip->priv;
 	struct nand_config_info *info = fmc_spi_nand_config_table;
 
-	nand_dev->start_type = "Auto";
+	nand_dev->start_type = host->ecc_fixed ? "Fixed" : "Auto";
 
 	for (; info->ooblayout_ops; info++) {
 		if (match_page_type_to_size(info->pagetype) != mtd->writesize)
 			continue;
 
 		if (mtd->oobsize < info->oobsize)
+			continue;
+
+		if (host->ecc_fixed && info->ecctype != host->fixed_ecctype)
 			continue;
 
 		if (!best || (best->ecctype < info->ecctype))
