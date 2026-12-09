@@ -738,8 +738,13 @@ static int nvt_boot_source_show(struct seq_file *m, void *v)
 	}
 
 	property = of_get_property(dt_node, "EMBMEM", &len);
-	//  seq_printf(m, "(I) len=%d\n", len);
+	if (!property) {
+		seq_printf(m, "error Failed to find property: %s/EMBMEM\n", path);
+		of_node_put(dt_node);
+		return -ENODEV;
+	}
 	seq_printf(m, "%s\n", (char *)property);
+	of_node_put(dt_node);
 
 	return 0;
 }
