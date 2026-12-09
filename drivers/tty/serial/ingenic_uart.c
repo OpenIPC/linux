@@ -387,16 +387,28 @@ static inline irqreturn_t serial_ingenic_irq(int irq, void *dev_id)
 {
 	struct uart_ingenic_port *up = dev_id;
 	unsigned int iir, lsr;
+	unsigned long flags;
+
+	/*
+	 * Under the port lock, as uart_write() calls start_tx under it: else
+	 * this core can find the transmit buffer empty and turn THRI off
+	 * after another core has queued text and seen THRI still on, and the
+	 * text stays queued until the next write.
+	 */
+	spin_lock_irqsave(&up->port.lock, flags);
 	iir = serial_in(up, UART_IIR);
 	lsr = serial_in(up, UART_LSR);
-	if (iir & UART_IIR_NO_INT)
+	if (iir & UART_IIR_NO_INT) {
+		spin_unlock_irqrestore(&up->port.lock, flags);
 		return IRQ_NONE;
+	}
 
 	if (lsr & UART_LSR_DR)
 		receive_chars((unsigned long)up);
 	check_modem_status(up);
 	if (lsr & UART_LSR_THRE)
 		transmit_chars(up);
+	spin_unlock_irqrestore(&up->port.lock, flags);
 	return IRQ_HANDLED;
 }
 
@@ -910,12 +922,21 @@ static void serial_ingenic_console_putchar(struct uart_port *port, int ch)
 static void serial_ingenic_console_write(struct console *co, const char *s, unsigned int count)
 {
 	struct uart_ingenic_port *up = serial_ingenic_ports[co->index];
+	unsigned long flags;
 	unsigned int ier;
+	int locked = 1;
 
 	/*
-	 *	First save the IER then disable the interrupts
+	 *	First save the IER then disable the interrupts.  A sysrq is
+	 *	handled from the interrupt handler, which holds the port lock
+	 *	(as in the 8250 driver).
 	 */
-	spin_lock(&up->port.lock);
+	if (up->port.sysrq)
+		locked = 0;
+	else if (oops_in_progress)
+		locked = spin_trylock_irqsave(&up->port.lock, flags);
+	else
+		spin_lock_irqsave(&up->port.lock, flags);
 	ier = up->ier;
 	up->ier &= ~UART_IER_THRI;
 	serial_out(up, UART_IER, up->ier);
@@ -929,7 +950,8 @@ static void serial_ingenic_console_write(struct console *co, const char *s, unsi
 	wait_for_xmitr(up);
 	up->ier = ier;
 	serial_out(up, UART_IER, ier);
-	spin_unlock(&up->port.lock);
+	if (locked)
+		spin_unlock_irqrestore(&up->port.lock, flags);
 }
 
 static int __init serial_ingenic_console_setup(struct console *co, char *options)
