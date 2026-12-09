@@ -280,6 +280,14 @@ struct spi_nand_info {
 	struct spi_op *write[MAX_SPI_OP];
 	struct spi_op *erase[MAX_SPI_OP];
 	struct spi_drv *driver;
+	/*
+	 * The ECC this chip must use, when its OOB size alone would let
+	 * fmc100_get_config_type_info() pick another (a 2K page with 64
+	 * bytes fits both 8 and, with CONFIG_BSP_NAND_FS_MAY_NO_YAFFS2,
+	 * 16 bit): ecc_fixed set, ecctype one of NAND_ECC_*.
+	 */
+	unsigned char ecc_fixed;
+	unsigned char ecctype;
 };
 
 extern char spi_nand_feature_op(struct fmc_spi *spi, u_char op, u_char addr,
@@ -320,6 +328,9 @@ struct fmc_host {
 	unsigned int ecctype;
 	unsigned int pagesize;
 	unsigned int oobsize;
+	/* From the matched spi_nand_info: the ECC it requires, if any */
+	unsigned char ecc_fixed;
+	unsigned char fixed_ecctype;
 	int add_partition;
 	int  need_rr_data;
 #define FMC100_READ_RETRY_DATA_LEN	 128
