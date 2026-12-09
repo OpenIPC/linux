@@ -1108,6 +1108,23 @@ int gk_set_ircut(u32 mode)
 }
 EXPORT_SYMBOL(gk_set_ircut);
 
+/* From the vendor SDK v2.1.0 kernel, which media.ko r17085 (the SDK's media
+ * driver) imports it from: bit 0 hands the sensor's two GPIOs back to input.
+ * GPIO_TYPE_INPUT_0 here is the vendor's GK_GPIO_INPUT_0, which its newer
+ * gk_gpio_config() maps through a table. */
+int gk_set_sensor_gpio(u32 mode)
+{
+    if (mode & 0x1)
+    {
+#ifdef SENSOR_GPIO_USED
+        gk_gpio_config(SENSOR_GPIO10, GPIO_TYPE_INPUT_0);
+        gk_gpio_config(SENSOR_GPIO11, GPIO_TYPE_INPUT_0);
+#endif
+    }
+    return 0;
+}
+EXPORT_SYMBOL(gk_set_sensor_gpio);
+
 unsigned int gk_board_version(void)
 {
     return gk_all_gpio_cfg.board_version;

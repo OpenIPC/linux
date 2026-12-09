@@ -24,6 +24,12 @@
 //** Defines and Macros
 //*****************************************************************************
 //*****************************************************************************
+/* The sensor's two GPIOs gk_set_sensor_gpio() hands back to input, the
+ * vendor SDK v2.1.0's values for this generation. */
+#define SENSOR_GPIO_USED
+#define SENSOR_GPIO10   31
+#define SENSOR_GPIO11   32
+
 /************************/
 /* GPIO pins definition */
 /************************/

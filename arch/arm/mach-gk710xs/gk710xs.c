@@ -338,6 +338,28 @@ void get_stepping_info(int *chip, int *major, int *minor)
 }
 EXPORT_SYMBOL(get_stepping_info);
 
+/* The boot logo U-Boot left on the video output, which the vendor SDK
+ * v2.1.0's media.ko r17085 imports these for. The vendor U-Boot passes it in
+ * U2K words this kernel does not define, and OpenIPC's U-Boot draws none, so
+ * there is no logo: base, pitch and size are 0. */
+u32 get_logo_virt(void)
+{
+    return 0;
+}
+EXPORT_SYMBOL(get_logo_virt);
+
+u32 get_logo_pitch(void)
+{
+    return 0;
+}
+EXPORT_SYMBOL(get_logo_pitch);
+
+u32 get_logo_size(void)
+{
+    return 0;
+}
+EXPORT_SYMBOL(get_logo_size);
+
 /* ==========================================================================*/
 u64 gk_dmamask = DMA_BIT_MASK(32);
 EXPORT_SYMBOL(gk_dmamask);
