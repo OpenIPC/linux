@@ -371,6 +371,10 @@ static struct nand_flash_dev spinand_flash_ids[] = {
 	{"GD5F1GQ4UEYIH 1GiB 3.3V",
 		{ .id = {MFG_ID_GD, 0xD9} },
 		SZ_2K, SZ_128, SZ_128K, 0, 2, 128 },
+	// GigaDevice
+	{"GD5F1GQ5UEYIG 1GiB 3.3V",
+		{ .id = {MFG_ID_GD, 0x51} },
+		SZ_2K, SZ_128, SZ_128K, 0, 2, 128 },
 	// GigaDevice 2G
 	{"GD5F2GQ4UB9IG 2GiB 3.3V",
 		{ .id = {MFG_ID_GD, 0xD2} },
