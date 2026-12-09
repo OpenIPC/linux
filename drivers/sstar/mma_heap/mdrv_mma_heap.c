@@ -221,6 +221,20 @@ static void __init apply_mma_want(void)
     for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
         heaps += mma_config[i].size;
 
+#if defined(CONFIG_SS_MMA_HEAP_WANT_128M) && CONFIG_SS_MMA_HEAP_WANT_128M
+    /* The board's default, where the command line asks for nothing:
+     * CONFIG_SS_MMA_HEAP_WANT_128M on a 128 MiB board, under the same
+     * bounds as a want= that was passed. */
+    if ((unsigned long long)lx_mem_size == (128ULL << 20))
+        for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
+            if (!mma_want_given[i] && !strcmp(mma_config[i].name, "mma_heap_name0")) {
+                mma_want[i] = CONFIG_SS_MMA_HEAP_WANT_128M;
+                mma_want_given[i] = true;
+                printk(KERN_INFO "mma heap %s: want=0x%llx is this board's default\n",
+                       mma_config[i].name, mma_want[i]);
+            }
+#endif
+
     for (i = 0; i < mstar_driver_boot_mma_buffer_num; i++)
     {
         struct MMA_BootArgs_Config *heap = &mma_config[i];
