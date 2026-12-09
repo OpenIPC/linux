@@ -13,6 +13,50 @@
 		device_type = "memory";
 		reg = <0x40000000 0x20000000>;
 	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * pstore/ramoops, as on gk7205v200 (goke-gk7205v200): the failed
+		 * boot's log, kept across the warm reset that ends it, for
+		 * failsafe-rescue and the crash report to read back. Reserved here
+		 * rather than carved out of bootargs so it costs its own 128K and
+		 * leaves mem= and the media zone alone.
+		 *
+		 * 0x41F00000 is below the media zone, which load_goke starts at
+		 * base+osmem with osmem >= 32M on every layout of this family, and
+		 * well below the top of DRAM, where U-Boot relocates itself on every
+		 * boot and would overwrite a log left there.
+		 *
+		 * Two 16K oops records, a 32K console record (the kernel's messages
+		 * of a boot that never reached userspace) and a 64K pmsg ring, into
+		 * which S03pmsglog copies the system log and sysupgrade its own run
+		 * while syslogd is stopped for the upgrade.
+		 */
+		ramoops@41f00000 {
+			compatible = "ramoops";
+			reg = <0x41f00000 0x20000>;
+			record-size = <0x4000>;
+			console-size = <0x8000>;
+			pmsg-size = <0x10000>;
+		};
+
+		/*
+		 * Boot-attempt counter shared with U-Boot, which keeps it at this
+		 * word (CONFIG_SYS_BOOTCOUNT_ADDR in the universal U-Boot of this
+		 * family, as of gk7205v200) and falls into failsafe past bootlimit.
+		 * no-map so userspace can clear it through /dev/mem under
+		 * CONFIG_STRICT_DEVMEM once a boot is healthy. It survives a warm
+		 * reset and is lost on power-off.
+		 */
+		bootcount@41f20000 {
+			reg = <0x41f20000 0x1000>;
+			no-map;
+		};
+	};
 };
 
 &uart0 {
