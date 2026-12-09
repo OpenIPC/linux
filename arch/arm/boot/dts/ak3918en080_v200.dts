@@ -173,8 +173,14 @@
 
 &spif0 {
 	spi-max-frequency = <20000000>;
-	spi-tx-bus-width = <4>;
-	spi-rx-bus-width = <4>;
+	/*
+	 * spiflash_pins only muxes CS/SCLK/DI/DO (GPIO 25, 26, 35, 36);
+	 * GPIO 34 (SPI0_WP) is wifi_en and GPIO 79 (SPI0_HOLD) is absent
+	 * on the 80-pin EV200. Quad reads sample IO2/IO3 stuck high
+	 * (| 0xCC) on any quad-capable NOR chip such as W25Q128.
+	 */
+	spi-tx-bus-width = <1>;
+	spi-rx-bus-width = <1>;
 	status = "okay";
 };
 
