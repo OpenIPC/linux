@@ -572,6 +572,16 @@
 			reset-names = "port_reset",
 					"macif_reset";
 
+			/*
+			 * Pins for a PHY wired as RMII (<offset value>, RMII0_CLK,
+			 * TXD0, TXD1, TXEN, RXD0, RXD1, RXDV), as U-Boot's
+			 * gmacv300 sets them. Used only when phy-mode is RGMII and
+			 * the PHY found is a 10/100 one known to be RMII.
+			 */
+			iocfg_regmap = <&ioconfig1>;
+			rmii-pins = <0x54 0x1212 0x4c 0x1221 0x48 0x1221 0x50 0x1221
+				     0x34 0x1601 0x30 0x1601 0x38 0x1601>;
+
 			mac-address = [00 00 00 00 00 00];
 		};
 
