@@ -369,6 +369,12 @@ static void ata_force_link_limits(struct ata_link *link)
 	if (ata_is_host_link(link))
 		linkno += 15;
 
+#ifdef CONFIG_XM530_SATA_XM8521DV200
+	/* The XM8521DV200's and XM8536E's vendor libata: at most 3.0 Gbps */
+	link->hw_sata_spd_limit = (1 << 2) - 1;
+	ata_link_notice(link, "FORCE: PHY spd limit set to %s\n", "3.0 Gbps");
+#endif
+
 	for (i = ata_force_tbl_size - 1; i >= 0; i--) {
 		const struct ata_force_ent *fe = &ata_force_tbl[i];
 
@@ -3564,6 +3570,17 @@ int sata_link_debounce(struct ata_link *link, const unsigned long *params,
  *	RETURNS:
  *	0 on success, -errno on failure.
  */
+#ifdef CONFIG_XM530_SATA_XM8521DV200
+/* arch/arm/mach-xm530/sata.c: the port's PHY clock around a link reset */
+extern void xm530_sata_phy_clk(struct ata_link *link, unsigned int val);
+#define XM530_SATA_PHY_CLK(link, val)	xm530_sata_phy_clk(link, val)
+/* DET=1 without disabling partial and slumber, as the vendor's libata */
+#define XM530_SATA_RESET_SCONTROL	0x001
+#else
+#define XM530_SATA_PHY_CLK(link, val)	do { } while (0)
+#define XM530_SATA_RESET_SCONTROL	0x301
+#endif
+
 int sata_link_resume(struct ata_link *link, const unsigned long *params,
 		     unsigned long deadline)
 {
@@ -3581,6 +3598,7 @@ int sata_link_resume(struct ata_link *link, const unsigned long *params,
 	 */
 	do {
 		scontrol = (scontrol & 0x0f0) | 0x300;
+		XM530_SATA_PHY_CLK(link, 7);
 		if ((rc = sata_scr_write(link, SCR_CONTROL, scontrol)))
 			return rc;
 		/*
@@ -3789,7 +3807,8 @@ int sata_link_hardreset(struct ata_link *link, const unsigned long *timing,
 	if ((rc = sata_scr_read(link, SCR_CONTROL, &scontrol)))
 		goto out;
 
-	scontrol = (scontrol & 0x0f0) | 0x301;
+	scontrol = (scontrol & 0x0f0) | XM530_SATA_RESET_SCONTROL;
+	XM530_SATA_PHY_CLK(link, 3);
 
 	if ((rc = sata_scr_write_flush(link, SCR_CONTROL, scontrol)))
 		goto out;

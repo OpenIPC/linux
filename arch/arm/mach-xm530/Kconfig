@@ -50,6 +50,22 @@ config XM530_V200
 	    rate cannot be derived from them the XM530's way: it is
 	    calibrated against the SP804 tick at boot.
 
+config XM8520V200
+	bool "XM8521DV200 and XM8536E (vendor machine xm8520v200)"
+	depends on XM530_V200
+	default n
+	help
+	  The XM8521DV200 DVR and XM8536E NVR, set up as their vendor
+	  kernels (mach-xm8520v200) set them up, where those differ from
+	  the other V200 chips':
+	  - the L2 cache is 16-way, 256 KB (AUX_CTRL 0x00430000);
+	  - the TWD's rate comes from the PLL that clocks the cores, and
+	    the ARM global timer is the clocksource;
+	  - pads 9-14 are not muxed for the flash;
+	  - no PL330 DMA controller is registered, and UART2 is;
+	  - CPU1 is released from reset without first being held in it.
+	  Their SATA is XM530_SATA_XM8521DV200.
+
 choice
 	prompt "SATA (the DVRs')"
 	default XM530_SATA_NONE
@@ -70,12 +86,15 @@ config XM530_SATA_XM8520D
 	  its clock and reset, its PHY, then CAP and PI.
 
 config XM530_SATA_XM8521DV200
-	bool "XM8521DV200: one port"
+	bool "XM8521DV200 and XM8536E: one port, with its PHY set-up"
 	depends on SATA_AHCI_PLATFORM
 	help
-	  A controller at 0x50500000 (IRQ 46), registered with no set-up,
-	  as its vendor kernel does; its firmware has no SATA module
-	  either.
+	  A controller at 0x50500000 (IRQ 46), set up as the vendor
+	  kernels (mach-xm8520v200) do: its clock and reset, an HBA reset
+	  around them, four PHY settings at 0x100e2000, then CAP and PI.
+	  As their libata does, the link is held to 3.0 Gbps, and a link
+	  reset cycles the port's PHY clock and leaves partial and slumber
+	  allowed (SControl 0x001).
 
 endchoice
 

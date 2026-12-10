@@ -10,6 +10,8 @@
 #include <linux/cnt32_to_63.h>
 #include <linux/io.h>
 #include <linux/clkdev.h>
+#include <linux/bitops.h>
+#include <asm/div64.h>
 #include <asm/sched_clock.h>
 
 #include <asm/system.h>
@@ -118,6 +120,9 @@ void __init xm530_gic_init_irq(void)
 
 XM_AMBA_DEVICE(uart0, "uart:0",  UART0,    NULL);
 XM_AMBA_DEVICE(uart1, "uart:1",  UART1,    NULL);
+#ifdef CONFIG_XM8520V200
+XM_AMBA_DEVICE(uart2, "uart:2",  UART2,    NULL);
+#endif
 //XM_AMBA_DEVICE(uart1, "uart:1",  UART1,    &uart1_plat_data);
 
 /*
@@ -143,6 +148,9 @@ static struct amba_device xm_ambadevice_wdt = {
 static struct amba_device *amba_devs[] __initdata = {
 	&XM_AMBADEV_NAME(uart0),
 	&XM_AMBADEV_NAME(uart1),
+#ifdef CONFIG_XM8520V200
+	&XM_AMBADEV_NAME(uart2),
+#endif
 	&xm_ambadevice_wdt,
 };
 
@@ -186,6 +194,10 @@ static struct clk_lookup lookups[] = {
 		.dev_id         = "uart:1",
 		.clk            = &uart_clk,
 	},
+	{       /* UART2 */
+		.dev_id         = "uart:2",
+		.clk            = &uart_clk,
+	},
 	{ /* SP804 timers */
 		.dev_id     = "sp804",
 		.clk        = &sp804_clk,
@@ -198,13 +210,46 @@ static struct clk_lookup lookups[] = {
 		.dev_id     = "sp805-wdt",
 		.clk        = &wdt_clk,
 	},
-#ifndef CONFIG_XM530_V200
+#if !defined(CONFIG_XM530_V200) || defined(CONFIG_XM8520V200)
 	{
 		.dev_id     = "smp_twd",
 		.clk        = &twd_clk,
 	},
 #endif
 };
+
+#ifdef CONFIG_XM8520V200
+/*
+ * The XM8521DV200's and XM8536E's PERIPHCLK (the TWD's and the global
+ * timer's), as their vendor kernels work it out: SYS +0x30 picks one of
+ * four PLLs ([18:17]) and divides it ([7:0] + 1, then 4 if bit 20 is set);
+ * PLL n's control word at +0x14 + 8n is 24 MHz times its integer [25:16]
+ * and fraction [15:0], plus 16, and its word at +0x10 + 8n divides the
+ * result by [14:9] + 1, then by 4 if [3:0] is not 0, else by 2.
+ */
+static unsigned long __init xm8520v200_periph_rate(void)
+{
+	u32 sel = readl(__io_address(SYS_CTRL_BASE + 0x30));
+	u32 n = (sel >> 17) & 3;
+	u32 ctl = readl(__io_address(SYS_CTRL_BASE + 0x14 + 8 * n));
+	u32 cfg = readl(__io_address(SYS_CTRL_BASE + 0x10 + 8 * n));
+	u64 rate;
+
+	rate = 24000000ULL * (((ctl >> 16) & 0x3ff) + 16) +
+	       ((24000000ULL * (ctl & 0xffff)) >> 16);
+	do_div(rate, ((cfg >> 9) & 0x3f) + 1);
+	do_div(rate, (cfg & 0xf) ? 4 : 2);
+	do_div(rate, (sel & 0xff) + 1);
+	if (sel & BIT(20))
+		do_div(rate, 4);
+	return rate;
+}
+
+unsigned long xm530_periph_rate(void)
+{
+	return twd_clk.rate;
+}
+#endif
 
 static void __init xm530_init_early(void)    
 {
@@ -218,6 +263,10 @@ static void __init xm530_init_early(void)
 
 	tmp = readl(__io_address(PLL_CPUCLK_CTRL));
 	twd_clk.rate = pllclk / ((tmp  & 0xFF) + 1) / (((tmp >> 20) & 0x1) == 0 ? 1 : 4);
+#elif defined(CONFIG_XM8520V200)
+	(void)tmp;
+	(void)pllclk;
+	twd_clk.rate = xm8520v200_periph_rate();
 #else
 	/*
 	 * The V200 series' PLLs are laid out differently, and not alike

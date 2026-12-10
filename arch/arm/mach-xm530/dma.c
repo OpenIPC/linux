@@ -47,6 +47,14 @@ static AMBA_AHB_DEVICE(xm530_dma, "dma-pl330", 0x00041330,
 
 static int __init xm530_dmac_init(void)
 {
+	/*
+	 * The XM8521DV200's and XM8536E's vendor kernels register no PL330:
+	 * their xm_dma.ko (and open_dma.ko) drive the controller alone, on
+	 * IRQ 50, not DMAC_IRQ.
+	 */
+	if (IS_ENABLED(CONFIG_XM8520V200))
+		return 0;
+
 	dma_cap_set(DMA_SLAVE, xm530_dma_platdata.cap_mask);
 	dma_cap_set(DMA_CYCLIC, xm530_dma_platdata.cap_mask);
 	xm530_dma_device.dev.platform_data = &xm530_dma_platdata;

@@ -9,9 +9,11 @@
  * them, two PHY settings (0x100e2000 for port 0, 0x100e3000 for port 1),
  * then CAP and PI, which this controller lets software write.
  *
- * XM8521DV200: one, at 0x50500000 (IRQ 46), registered with no set-up,
- * as its vendor kernel does (no SATA code but the device, and no SATA
- * module in its firmware).
+ * XM8521DV200 and XM8536E: one, at 0x50500000 (IRQ 46), set up as their
+ * vendor kernels (mach-xm8520v200) do: the clock and reset at +0x150 with
+ * an HBA reset inside, four PHY settings at 0x100e2000 between, then CAP
+ * and PI. Their libata also cycles the port's PHY clock around a link
+ * reset (xm530_sata_phy_clk below).
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -24,6 +26,9 @@
 #include <linux/ahci_platform.h>
 #include <linux/dma-mapping.h>
 #include <linux/platform_device.h>
+#include <linux/libata.h>
+#include <linux/module.h>
+#include <linux/string.h>
 #include <mach/hardware.h>
 
 #define SATA_SYS		0x20000000	/* system controller */
@@ -74,8 +79,33 @@ static struct ahci_platform_data xm_sata_pdata[] = {
 #define XM_SATA_IRQ1		94
 #define XM_SATA_PORTS		2
 #else /* CONFIG_XM530_SATA_XM8521DV200 */
+static int xm8521dv200_sata_init(struct device *dev, void __iomem *mmio)
+{
+	void __iomem *phy = __io_address(0x100e2000);
+
+	writel(1, __io_address(SATA_SYS + SATA_SYS_LOCK));
+	writel(0, __io_address(SATA_SYS + 0x150));
+	udelay(250);
+	writel(2, __io_address(SATA_SYS + 0x150));
+	writel(1, mmio + SATA_HOST_CTL);
+	udelay(250);
+	writel(3, __io_address(SATA_SYS + 0x150));
+	writel(0x00, phy + 0x014);
+	writel(0x20, phy + 0x210);
+	writel(0xf6, phy + 0x0e0);
+	writel(0x4d, phy + 0x0dc);
+	udelay(50);
+	writel(7, __io_address(SATA_SYS + 0x150));
+	writel(0, mmio + SATA_HOST_CTL);
+	writel(0, __io_address(SATA_SYS + SATA_SYS_LOCK));
+	writel(0x6f36ff80, mmio + SATA_HOST_CAP);
+	writel(1, mmio + SATA_HOST_PI);
+	msleep(1);
+	return 0;
+}
+
 static struct ahci_platform_data xm_sata_pdata[] = {
-	{ },
+	{ .init = xm8521dv200_sata_init },
 };
 #define XM_SATA_IRQ0		46
 #define XM_SATA_IRQ1		0
@@ -117,6 +147,24 @@ static struct platform_device xm_sata_dev[2] = {
 		},
 	},
 };
+
+#ifdef CONFIG_XM530_SATA_XM8521DV200
+/*
+ * Called by libata: 3 before a link reset (SControl DET=1), 7 before the
+ * link is resumed (DET=0), to the port's PHY clock (+0x150 for ahci.0,
+ * +0x154 for ahci.1), as the vendor's libata does.
+ */
+void xm530_sata_phy_clk(struct ata_link *link, unsigned int val)
+{
+	const char *name = dev_name(link->ap->host->dev);
+
+	if (!strcmp(name, "ahci.0"))
+		writel(val, __io_address(SATA_SYS + 0x150));
+	else if (!strcmp(name, "ahci.1"))
+		writel(val, __io_address(SATA_SYS + 0x154));
+}
+EXPORT_SYMBOL_GPL(xm530_sata_phy_clk);
+#endif
 
 void __init xm530_sata_init(void)
 {

@@ -66,7 +66,12 @@ void set_scu_boot_addr(unsigned int start_addr, unsigned int jump_addr)
 void xm530_scu_power_up(int cpu)
 {
 	writel(1, __io_address(SYS_CTRL_BASE + REG_SYS_SOFT_RSTEN));
-	if(readl(__io_address(SYS_CTRL_BASE + REG_CPU1_SOFT_RST)) == 1)
+	/*
+	 * The XM8521DV200's and XM8536E's vendor kernels only release CPU1:
+	 * they never hold it in reset first.
+	 */
+	if (!IS_ENABLED(CONFIG_XM8520V200) &&
+	    readl(__io_address(SYS_CTRL_BASE + REG_CPU1_SOFT_RST)) == 1)
 	{
 		writel(0XCA11C100, __io_address(SYS_CTRL_BASE + REG_CPU1_SOFT_RST));
 		udelay(1);
