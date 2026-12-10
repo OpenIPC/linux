@@ -465,7 +465,7 @@ struct mmc_nvt_host {
 	bool force_power_cycle;
 	int force_power_cycle_period;
 	int power_down_delay_ms;
-	/* SDIO2's pinmux config as found at the first power-down. */
+	/* SDIO2's pinmux config as found at probe. */
 	u32 pinmux_cfg;
 
 	/* Defines pad_driving of each mode, as:
@@ -623,6 +623,7 @@ extern void sdiohost_setdlyphase_sel(struct mmc_nvt_host *host, u32 sel);
 
 extern void sdiohost_setphyphase_cmpen(struct mmc_nvt_host *host, u32 sel);
 
+extern void sdiohost_pinmux_save(struct mmc_nvt_host *host);
 extern void sdiohost_power_down(struct mmc_nvt_host *host);
 
 extern void sdiohost_power_up(struct mmc_nvt_host *host);

@@ -1772,15 +1772,14 @@ void sdiohost_power_switch(struct mmc_nvt_host *host, bool enable)
 }
 
 /*
- * A board can route SDIO2 to its second or third pin set. Power-down
- * remembers where the function was, so that power-up puts it back on the
- * same pins.
+ * A board can route SDIO2 to its second or third pin set. Probe records
+ * where the function is, so that power-up puts it back on the same pins.
  */
-static void sdiohost_pinmux_save(struct mmc_nvt_host *host)
+void sdiohost_pinmux_save(struct mmc_nvt_host *host)
 {
 	PIN_GROUP_CONFIG pinmux_config[1];
 
-	if (host->pinmux_cfg)
+	if (host->id != SDIO_HOST_ID_2)
 		return;
 
 	pinmux_config->pin_function = PIN_FUNC_SDIO2;
@@ -1822,7 +1821,6 @@ void sdiohost_power_down(struct mmc_nvt_host *host)
 	} else if (host->id == SDIO_HOST_ID_2) {
 		int ret = 0;
 		PIN_GROUP_CONFIG pinmux_config[1];
-		sdiohost_pinmux_save(host);
 		pinmux_config->pin_function = PIN_FUNC_SDIO2;
 		pinmux_config->config = 0x0;
 		ret = nvt_pinmux_update(pinmux_config, 1);
