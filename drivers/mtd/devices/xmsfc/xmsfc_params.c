@@ -10,6 +10,7 @@ const struct xmsfc_params xmsfc_params_table[] = {
 	{"XM25Q64AHIG", 0x207017, _8M,  _64K,  	0xD8, 0x02, 0x03, 0x32, 0x6B, 0},  
 	{"XM25QH128A", 0x207018, _16M, _64K,  	0xD8, 0x02, 0x03, 0x32, 0x6B, 0},
 	{"XT25F64BSSI/HGU-S", 0x0b4017, _8M,  _64K,  	0xD8, 0x02, 0x03, 0x32, 0x6B, 0},
+	{ }	/* end of table: the lookup stops at a NULL name */
 };
 const struct xmsfc_params xmsfc_params_default = { 
 	"DEFAULT", 0x000000, _8M,  _64K,  0xD8,  0x02, 0x03, 0x00, 0x00, 0 
