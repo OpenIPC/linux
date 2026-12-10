@@ -1,7 +1,9 @@
 /*
  * oQo ICF001 Tivi: AK3918AV100N (AnyCloud39AV100), 64 MB RAM, 8 MB SPI NOR
- * (XM25QH64C), ImageDesign MIS4001 on 2-lane MIPI (I2C 0x30), RTL8733BU on
- * USB, microSD on mmc1.
+ * (XM25QH64C), ImageDesign MIS5001 on 2-lane MIPI (I2C 0x30), RTL8733BU on
+ * USB, microSD on mmc1.  The part reports the family chip id 0x1311 and is
+ * driven by the vendor's mis4001 driver and tuning files, which call it
+ * mis4001: both names point at this board.
  *
  * The board is the SDK's EVB_CBDM_AK3918AV100N design ("PCB-MINI190-A11MB-
  * MIS4-REV1_0") and reuses the EVB description; everything below is a
@@ -9,7 +11,7 @@
  *
  * Sources of the overrides:
  *  - MIPI lane order 0x532410: verified on hardware; the EVB default
- *    0x532140 breaks the MIS4001 link.
+ *    0x532140 breaks the MIS5001 link.
  *  - Sensor reset GPIO 23, no power-down, microSD card detect on GPIO 4
  *    and no inverted TF power: from the vendor flash DTB (offset 0x3e000).
  *    The sensor streams and the card enumerates with these values.
@@ -78,4 +80,20 @@
 /* this board has no Ethernet PHY */
 &ethernet {
 	status = "disable";
+};
+
+/*
+ * 2560x1440 with the sub stream and JPEG snapshots needs 35 MiB: two main
+ * capture frames (11.06 MB), the H.265 reference pool (12.14 MB), the sub
+ * stream (1.08 MB), JPEG at the main size and the ISP (~6.9 MB).  The family
+ * dtsi keeps 25.5 MB for the 1080p boards; libplat_vi refuses a channel depth
+ * below 2, so one capture frame is not an option.
+ */
+&dma_reserved {
+	size = <0x2300000>;
+	reg = <0x81400000 0x2300000>;
+};
+
+&dma_reserved_heap {
+	size = <0x2300000>;
 };
