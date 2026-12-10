@@ -60,6 +60,7 @@ struct ak_venc_rc {
 	u32 bucket_size;
 	u32 credit;			/* how far the bucket may run negative */
 	s32 bucket;
+	s32 gop_credit;			/* I-frame advance owed by P frames */
 	s32 seed_qp_q8;
 
 	u32 prev_bits[2];		/* [0] inter, [1] intra */
@@ -74,7 +75,8 @@ struct ak_venc_rc {
 	s32 qp_bias_q8;			/* coded QP minus asked-for QP, smoothed */
 	s32 evidence_q8;		/* sustained rate error, signed, QP units */
 	u32 skip_bits;			/* at or below this a picture coded nothing */
-	unsigned hold;			/* frames of reconstruction burst still owed */
+	unsigned hold;			/* frames of QP-cut burst still owed */
+	unsigned intra_hold;		/* post-IDR burst hold (1 frame) */
 	unsigned quiet;			/* the last inter frame coded nothing */
 
 	u32 bits_per_cw_q8;
