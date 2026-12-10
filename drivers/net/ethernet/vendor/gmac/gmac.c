@@ -30,6 +30,8 @@
 #include <linux/of_mdio.h>
 #include <linux/clk.h>
 #include <linux/reset.h>
+#include <linux/mfd/syscon.h>
+#include <linux/regmap.h>
 #include <linux/securec.h>
 #include "autoeee/autoeee.h"
 #include "gmac_ethtool_ops.h"
@@ -1641,11 +1643,82 @@ static int gmac_dev_probe_init(struct platform_device *pdev,
 	return 0;
 }
 
+/*
+ * 10/100 PHYs that boards wire as RMII: they have no RGMII. The same list
+ * as the hi3519v101 kernel's higmac and OpenIPC/u-boot-hi3519v101#4.
+ */
+#define PHY_ID_IP101A		0x02430c50	/* IC Plus IP101A/IP101G */
+#define PHY_ID_RTL8201F		0x001cc810
+
+static bool gmac_phy_is_rmii(u32 phy_id)
+{
+	u32 id = phy_id & 0xfffffff0;
+
+	return id == PHY_ID_KSZ8051MNL || id == PHY_ID_KSZ8081RNB ||
+	       id == PHY_ID_IP101A || id == PHY_ID_RTL8201F;
+}
+
+/*
+ * A board can carry a 10/100 PHY wired as RMII where the reference board,
+ * and so the DT, has an RGMII one (OpenIPC/firmware#3101: an RTL8201F at
+ * the same address). The MAC then runs RGMII over RGMII pins: a link, and
+ * no frame through. When the DT gives the RMII pin setup ("rmii-pins",
+ * <offset value> pairs in the "iocfg_regmap" syscon) and the PHY on the
+ * bus is one of these, set the pins for RMII and drive the MAC as RMII.
+ * U-Boot sets the pins only on a network command, so a normal boot leaves
+ * them as it was built.
+ */
+static void gmac_autodetect_phy_mode(struct gmac_netdev_local *priv,
+				     struct device_node *node, bool fixed_link)
+{
+	struct phy_device *phydev;
+	struct regmap *iocfg;
+	u32 phy_id;
+	int n, i;
+
+	if (fixed_link || !phy_interface_mode_is_rgmii(priv->phy_mode))
+		return;
+
+	n = of_property_count_u32_elems(node, "rmii-pins");
+	if (n <= 0 || n % 2)
+		return;
+
+	phydev = of_phy_find_device(priv->phy_node);
+	if (phydev == NULL)
+		return;
+	phy_id = phydev->phy_id;
+	put_device(&phydev->mdio.dev);
+	if (!gmac_phy_is_rmii(phy_id))
+		return;
+
+	iocfg = syscon_regmap_lookup_by_phandle(node, "iocfg_regmap");
+	if (IS_ERR(iocfg)) {
+		dev_warn(priv->dev, "PHY %08x is RMII, but no iocfg_regmap for its pins\n",
+			    phy_id);
+		return;
+	}
+
+	for (i = 0; i < n; i += 2) {
+		u32 off, val;
+
+		if (of_property_read_u32_index(node, "rmii-pins", i, &off) ||
+		    of_property_read_u32_index(node, "rmii-pins", i + 1, &val))
+			return;
+		regmap_write(iocfg, off, val);
+	}
+
+	dev_info(priv->dev, "PHY %08x is RMII, using rmii (DT: %s)\n",
+		    phy_id, phy_modes(priv->phy_mode));
+	priv->phy_mode = PHY_INTERFACE_MODE_RMII;
+}
+
 static int gmac_dev_probe_phy(struct platform_device *pdev,
 				struct gmac_netdev_local *priv, struct net_device *ndev,
 				bool fixed_link)
 {
 	int ret;
+
+	gmac_autodetect_phy_mode(priv, pdev->dev.of_node, fixed_link);
 
 	/* phy fix here?? other way ??? */
 	gmac_phy_register_fixups();
