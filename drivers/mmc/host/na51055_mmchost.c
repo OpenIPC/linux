@@ -332,7 +332,7 @@ void sdiohost_delay_chain(struct mmc_nvt_host *host, uint32_t clock_delay,
 	union SDIO_DLY0_REG delay_chain;
 	union SDIO_CLOCK_CTRL2_REG clock_ctrl;
 	union SDIO_PHY_REG phyreg, phyreg_read;
-	u8 i;
+	u32 i = 0;
 
 	clock_ctrl.reg = clock_delay;
 	sdiohost_setreg(host, host->id, SDIO_CLOCK_CTRL2_REG_OFS, \
@@ -358,7 +358,7 @@ void sdiohost_delay_chain(struct mmc_nvt_host *host, uint32_t clock_delay,
 #else
 	union SDIO_DLY0_REG delay_chain;
 	union SDIO_PHY_REG phyreg, phyreg_read;
-	u8 i;
+	u32 i = 0;
 
 	delay_chain.reg = delay_chain_setting;
 	delay_chain.bit.SAMPLE_CLK_EDGE = host->neg_sample_edge;
