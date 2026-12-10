@@ -1485,6 +1485,8 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 		}
 	}
 
+	sdiohost_pinmux_save(host);
+
 	if (host->force_power_cycle) {
 		/* In general, the power cycle takes 500ms to 1s */
 		dev_info(mmc_dev(host->mmc), "%s: force power cycle, delay %d ms\n", __func__, host->force_power_cycle_period);

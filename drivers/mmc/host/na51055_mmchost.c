@@ -332,7 +332,7 @@ void sdiohost_delay_chain(struct mmc_nvt_host *host, uint32_t clock_delay,
 	union SDIO_DLY0_REG delay_chain;
 	union SDIO_CLOCK_CTRL2_REG clock_ctrl;
 	union SDIO_PHY_REG phyreg, phyreg_read;
-	u8 i;
+	u32 i = 0;
 
 	clock_ctrl.reg = clock_delay;
 	sdiohost_setreg(host, host->id, SDIO_CLOCK_CTRL2_REG_OFS, \
@@ -358,7 +358,7 @@ void sdiohost_delay_chain(struct mmc_nvt_host *host, uint32_t clock_delay,
 #else
 	union SDIO_DLY0_REG delay_chain;
 	union SDIO_PHY_REG phyreg, phyreg_read;
-	u8 i;
+	u32 i = 0;
 
 	delay_chain.reg = delay_chain_setting;
 	delay_chain.bit.SAMPLE_CLK_EDGE = host->neg_sample_edge;
@@ -1771,6 +1771,30 @@ void sdiohost_power_switch(struct mmc_nvt_host *host, bool enable)
 		sdiohost_setpower(host, SDIO_HOST_SETPOWER_VOL_0);
 }
 
+/*
+ * A board can route SDIO2 to its second or third pin set. Probe records
+ * where the function is, so that power-up puts it back on the same pins.
+ */
+void sdiohost_pinmux_save(struct mmc_nvt_host *host)
+{
+	PIN_GROUP_CONFIG pinmux_config[1];
+
+	if (host->id != SDIO_HOST_ID_2)
+		return;
+
+	pinmux_config->pin_function = PIN_FUNC_SDIO2;
+	pinmux_config->config = 0x0;
+	if (!nvt_pinmux_capture(pinmux_config, 1))
+		host->pinmux_cfg = pinmux_config->config;
+}
+
+/* The pads power-down and power-up handle are those of the first pin set. */
+static bool sdiohost_on_first_pins(struct mmc_nvt_host *host)
+{
+	return !(host->pinmux_cfg &
+		 (PIN_SDIO_CFG_2ND_PINMUX | PIN_SDIO_CFG_3RD_PINMUX));
+}
+
 void sdiohost_power_down(struct mmc_nvt_host *host)
 {
 	if (host->id == SDIO_HOST_ID_1) {
@@ -1803,18 +1827,20 @@ void sdiohost_power_down(struct mmc_nvt_host *host)
 		if (ret)
 			pr_err("Switch SDIO2 pinmux error\n");
 
-		pad_set_pull_updown(PAD_PIN_CGPIO17, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLDOWN);
+		if (sdiohost_on_first_pins(host)) {
+			pad_set_pull_updown(PAD_PIN_CGPIO17, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLDOWN);
 
-		gpio_direction_output(C_GPIO(17), 0);
-		gpio_direction_output(C_GPIO(18), 0);
-		gpio_direction_output(C_GPIO(19), 0);
-		gpio_direction_output(C_GPIO(20), 0);
-		gpio_direction_output(C_GPIO(21), 0);
-		gpio_direction_output(C_GPIO(22), 0);
+			gpio_direction_output(C_GPIO(17), 0);
+			gpio_direction_output(C_GPIO(18), 0);
+			gpio_direction_output(C_GPIO(19), 0);
+			gpio_direction_output(C_GPIO(20), 0);
+			gpio_direction_output(C_GPIO(21), 0);
+			gpio_direction_output(C_GPIO(22), 0);
+		}
 	}
 
 	sdiohost_setpower(host, SDIO_HOST_SETPOWER_VOL_0);
@@ -1858,24 +1884,30 @@ void sdiohost_power_up(struct mmc_nvt_host *host)
 	} else if (host->id == SDIO_HOST_ID_2) {
 		int ret = 0;
 		PIN_GROUP_CONFIG pinmux_config[1];
-		gpio_direction_input(C_GPIO(17));
-		gpio_direction_input(C_GPIO(18));
-		gpio_direction_input(C_GPIO(19));
-		gpio_direction_input(C_GPIO(20));
-		gpio_direction_input(C_GPIO(21));
-		gpio_direction_input(C_GPIO(22));
+		bool first_pins = sdiohost_on_first_pins(host);
+
+		if (first_pins) {
+			gpio_direction_input(C_GPIO(17));
+			gpio_direction_input(C_GPIO(18));
+			gpio_direction_input(C_GPIO(19));
+			gpio_direction_input(C_GPIO(20));
+			gpio_direction_input(C_GPIO(21));
+			gpio_direction_input(C_GPIO(22));
+		}
 
 		pinmux_config->pin_function = PIN_FUNC_SDIO2;
-		pinmux_config->config = 0x1;
+		pinmux_config->config = host->pinmux_cfg ? host->pinmux_cfg : 0x1;
 		ret = nvt_pinmux_update(pinmux_config, 1);
 		if (ret)
 			pr_err("Switch SDIO2 pinmux error\n");
 
-		pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO22, PAD_PULLUP);
+		if (first_pins) {
+			pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO22, PAD_PULLUP);
+		}
 	}
 }
 
