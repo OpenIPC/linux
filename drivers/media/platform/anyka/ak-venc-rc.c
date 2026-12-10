@@ -287,7 +287,7 @@ static u32 rc_target_bits(const struct ak_venc_rc *rc, int intra)
 		lo = (s32)(base - base / 4);
 		hi = (s32)(base + base / 4);
 	} else {
-		lo = (s32)(base / 4);
+		lo = (s32)(base / 2);
 		hi = (s32)(base * 4);
 	}
 
@@ -352,8 +352,20 @@ static s32 rc_inter_qp(struct ak_venc_rc *rc, s32 want_q8)
 {
 	s32 err, steps;
 
-	if (rc->hold || rc->quiet)
+	if (rc->hold)
 		return rc->qp_hold_q8;
+	if (rc->quiet) {
+		s32 floor_q8;
+
+		if (!rc->have[1] || rc->bucket > 0)
+			return rc->qp_hold_q8;
+		floor_q8 = rc->prev_qp_q8[1] - rc->cfg.intra_qp_delta * RC_Q8;
+		floor_q8 = rc_clamp(floor_q8, (s32)rc->cfg.qp_min * RC_Q8,
+				    (s32)rc->cfg.qp_max * RC_Q8);
+		if (rc->qp_hold_q8 <= floor_q8)
+			return rc->qp_hold_q8;
+		want_q8 = floor_q8;
+	}
 
 	err = rc_clamp(want_q8 - rc->qp_hold_q8,
 		       -RC_EVID_STEP_Q8, RC_EVID_STEP_Q8);
@@ -407,8 +419,15 @@ void ak_venc_rc_before(struct ak_venc_rc *rc, int intra,
 		qp_q8 = 6 * (rc->cplx_q8[idx] -
 			     ak_venc_log2_q8(f->target_bits));
 
-		if (!intra)
+		if (!intra) {
 			qp_q8 = rc_inter_qp(rc, qp_q8);
+		} else if (rc->have[0] && !rc->quiet) {
+			s32 floor_q8 = rc->qp_hold_q8 +
+				       rc->cfg.intra_qp_delta * RC_Q8;
+
+			if (qp_q8 < floor_q8)
+				qp_q8 = floor_q8;
+		}
 	} else if (intra) {
 		qp_q8 = (rc->have[0] ? rc->qp_hold_q8 : rc->seed_qp_q8) +
 			rc->cfg.intra_qp_delta * RC_Q8;
@@ -440,12 +459,13 @@ void ak_venc_rc_before(struct ak_venc_rc *rc, int intra,
 
 	qp_q8 = rc_clamp(qp_q8, (s32)rc->cfg.qp_min * RC_Q8,
 			 (s32)rc->cfg.qp_max * RC_Q8);
-	rc->req_qp_q8[idx] = qp_q8;
 	f->qp = (unsigned)(qp_q8 >> 8);
+	rc->req_qp_q8[idx] = (s32)f->qp * RC_Q8;
 
 	switch (rc->cfg.mb_rc) {
 	case AK_VENC_MB_RC_MAD:
-		f->mad_qp_delta = rc->cfg.mad_qp_delta;
+		if (!intra)
+			f->mad_qp_delta = rc->cfg.mad_qp_delta;
 		break;
 	case AK_VENC_MB_RC_CHECKPOINT:
 		rc_checkpoints(rc, f->target_bits, f);
@@ -467,8 +487,9 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 
 	rc->prev_bits[idx] = r->bits;
 	rc->prev_qp_q8[idx] = (s32)((r->qp_sum_div2 * 2 * RC_Q8) / r->mb_count);
-	rc->qp_bias_q8 += (rc->prev_qp_q8[idx] - rc->req_qp_q8[idx] -
-			   rc->qp_bias_q8) / 4;
+	if (!intra)
+		rc->qp_bias_q8 += (rc->prev_qp_q8[idx] - rc->req_qp_q8[idx] -
+				   rc->qp_bias_q8) / 4;
 	rc->last_qp_q8 = rc->prev_qp_q8[idx];
 
 	/*
@@ -511,7 +532,7 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 	 * absorbed. So the credit side is bounded to a couple of frames while
 	 * the debit side keeps the whole CPB.
 	 */
-	drift = rc->bucket + (s32)r->bits - (s32)rc->bits_per_pic;
+	drift = rc->bucket + (s32)r->bits - (s32)rc_frame_budget(rc, intra);
 	rc->bucket = rc_clamp(drift, -(s32)rc->credit, (s32)rc->bucket_size);
 
 	/* Only inter frames carry the statistics the next inter frame will see. */
@@ -523,7 +544,7 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 					       (s32)rc->bits_per_cw_q8) / 4;
 	}
 
-	if (rc->cfg.mb_rc == AK_VENC_MB_RC_MAD && rc->cfg.mad_adapt) {
+	if (!intra && rc->cfg.mb_rc == AK_VENC_MB_RC_MAD && rc->cfg.mad_adapt) {
 		if (r->mad_under * 4 < r->mb_count) {
 			if (rc->mad_threshold < RC_MAD_MAX)
 				rc->mad_threshold++;
