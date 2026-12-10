@@ -152,11 +152,16 @@ static struct platform_device xm_sata_dev[2] = {
 /*
  * Called by libata: 3 before a link reset (SControl DET=1), 7 before the
  * link is resumed (DET=0), to the port's PHY clock (+0x150 for ahci.0,
- * +0x154 for ahci.1), as the vendor's libata does.
+ * +0x154 for ahci.1), as the vendor's libata does. Only for the
+ * controller's own link: a port multiplier's links are reset through it,
+ * and must not stop its PHY.
  */
 void xm530_sata_phy_clk(struct ata_link *link, unsigned int val)
 {
 	const char *name = dev_name(link->ap->host->dev);
+
+	if (!ata_is_host_link(link))
+		return;
 
 	if (!strcmp(name, "ahci.0"))
 		writel(val, __io_address(SATA_SYS + 0x150));
