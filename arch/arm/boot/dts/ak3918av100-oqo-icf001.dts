@@ -51,6 +51,16 @@
 	/delete-property/ power-inverted;
 };
 
+/*
+ * The board carries the 8 MiB part; anycloud_norflash.dtsi declares the
+ * 16 MiB sample (256 sectors) and the EVB only flips status to "okay".
+ * Without this the driver sizes the flash twice its real size and /init
+ * falls back to tmpfs instead of the jffs2 overlay.
+ */
+&xm25qh64c {
+	norflash-n-sectors = <128>;
+};
+
 /* the EVB's SDIO Wi-Fi host; this board has no SDIO device */
 &mmc2 {
 	status = "disable";
