@@ -110,7 +110,12 @@ static int __init l2_cache_init(void)
 	writel_relaxed(0, l2x0_virt_base + L2X0_TAG_LATENCY_CTRL);
 	writel_relaxed(0, l2x0_virt_base + L2X0_DATA_LATENCY_CTRL);
 
+#ifdef CONFIG_XM8520V200
+	/* 16-way, 16 KB ways (256 KB), as the vendor's mach-xm8520v200 */
+	l2x0_init(l2x0_virt_base, 0x00430000, 0xFFB0FFFF);
+#else
 	l2x0_init(l2x0_virt_base, 0x00420000, 0xFFB0FFFF);
+#endif
 
 	return 0;
 }

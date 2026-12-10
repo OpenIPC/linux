@@ -213,9 +213,11 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 	 * Pads 9-14 carry the flash bus on the XM510, XM530 and XM550. Not
 	 * on the V200 cameras (XM530V200, XM533, XM535, XM232): their vendor
 	 * kernels and U-Boots never mux them for the flash, and the U-Boots
-	 * set pad 14 (pad 12 on the XM232) to 0. The DVRs keep the mux.
+	 * set pad 14 (pad 12 on the XM232) to 0. Nor do the XM8521DV200's
+	 * and XM8536E's (XM8520V200). The XM8520D keeps the mux.
 	 */
-#if !defined(CONFIG_XM530_V200) || !defined(CONFIG_XM530_SATA_NONE)
+#if !defined(CONFIG_XM530_V200) || \
+	(!defined(CONFIG_XM530_SATA_NONE) && !defined(CONFIG_XM8520V200))
 	gpio_write(GPIO_DRIVE_8MA | GPIO_MUX2_EN, GPIO_FLASH_CLK);
 	gpio_write(GPIO_DRIVE_8MA | GPIO_MUX2_EN, GPIO_FLASH_CSN);
 	gpio_write(GPIO_DRIVE_8MA | GPIO_MUX2_EN, GPIO_FLASH_DI);

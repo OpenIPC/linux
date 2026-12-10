@@ -324,6 +324,53 @@ static void __init xm530_clocksource_init(void __iomem *base,
 }
 
 
+#ifdef CONFIG_XM8520V200
+/*
+ * The XM8521DV200's and XM8536E's vendor kernels take the ARM global
+ * timer, at PERIPHCLK, as their clocksource (the SP804 stays the
+ * sched_clock and the broadcast tick, the TWDs the CPUs' ticks).
+ */
+extern unsigned long xm530_periph_rate(void);
+
+#define XM_GT_BASE	(ARM_INTNL_BASE + 0x200)
+#define XM_GT_LO	0x00
+#define XM_GT_HI	0x04
+#define XM_GT_CTRL	0x08
+
+static cycle_t xm530_gt_read(struct clocksource *cs)
+{
+	void __iomem *gt = __io_address(XM_GT_BASE);
+	u32 hi, lo, again;
+
+	hi = readl_relaxed(gt + XM_GT_HI);
+	do {
+		again = hi;
+		lo = readl_relaxed(gt + XM_GT_LO);
+		hi = readl_relaxed(gt + XM_GT_HI);
+	} while (hi != again);
+	return ((cycle_t)hi << 32) | lo;
+}
+
+static struct clocksource xm530_gt_clocksource = {
+	.name	= "arm_global_timer",
+	.rating	= 300,
+	.read	= xm530_gt_read,
+	.mask	= CLOCKSOURCE_MASK(64),
+	.flags	= CLOCK_SOURCE_IS_CONTINUOUS,
+};
+
+static void __init xm530_gt_init(void)
+{
+	void __iomem *gt = __io_address(XM_GT_BASE);
+
+	writel(0, gt + XM_GT_CTRL);
+	writel(0, gt + XM_GT_LO);
+	writel(0, gt + XM_GT_HI);
+	writel(1, gt + XM_GT_CTRL);
+	clocksource_register_hz(&xm530_gt_clocksource, xm530_periph_rate());
+}
+#endif
+
 void __init xm530_timer_init(void)
 {
 
@@ -339,6 +386,9 @@ void __init xm530_timer_init(void)
 
 	sp804_clockevents_init((void *)TIMER(1)->addr,
 		TIMER(1)->irq.irq, TIMER(1)->name);
+#ifdef CONFIG_XM8520V200
+	xm530_gt_init();
+#endif
 
 }
 
