@@ -400,6 +400,7 @@ static void __init nvt_composite_mux_clk_init(struct device_node *np)
 	const char *clk_name = NULL;
 
 	mux_clk.keep_rate = 0;
+	mux_clk.max_rate = 0;
 	if (of_property_read_u32(np, "chip_id", &value)) {
 		mux_clk.is_ep_base = 0;
 	} else {
