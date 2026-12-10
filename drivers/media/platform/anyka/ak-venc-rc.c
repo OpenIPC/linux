@@ -218,6 +218,7 @@ int ak_venc_rc_reset(struct ak_venc_rc *rc, const struct ak_venc_rc_cfg *cfg)
 		return -1;
 
 	rc->bucket = 0;
+	rc->gop_credit = 0;
 	rc->bits_per_cw_q8 = 6 * RC_Q8;
 	rc->mad_threshold = cfg->mad_threshold;
 	rc->prev_bits[0] = 0;
@@ -237,6 +238,7 @@ int ak_venc_rc_reset(struct ak_venc_rc *rc, const struct ak_venc_rc_cfg *cfg)
 	rc->qp_bias_q8 = 0;
 	rc->evidence_q8 = 0;
 	rc->hold = 0;
+	rc->intra_hold = 0;
 	rc->quiet = 0;
 	return 0;
 }
@@ -244,8 +246,14 @@ int ak_venc_rc_reset(struct ak_venc_rc *rc, const struct ak_venc_rc_cfg *cfg)
 /* A control changed mid-stream: keep the history, re-derive the budget. */
 int ak_venc_rc_reconfig(struct ak_venc_rc *rc, const struct ak_venc_rc_cfg *cfg)
 {
+	enum ak_venc_mb_rc_mode old_mb_rc = rc->cfg.mb_rc;
+	int old_mad_delta = rc->cfg.mad_qp_delta;
+
 	if (rc_apply_cfg(rc, cfg))
 		return -1;
+
+	if (cfg->mb_rc != old_mb_rc || cfg->mad_qp_delta != old_mad_delta)
+		rc->qp_bias_q8 = 0;
 
 	rc->bucket = rc_clamp(rc->bucket, -(s32)rc->credit,
 			      (s32)rc->bucket_size);
@@ -287,7 +295,7 @@ static u32 rc_target_bits(const struct ak_venc_rc *rc, int intra)
 		lo = (s32)(base - base / 4);
 		hi = (s32)(base + base / 4);
 	} else {
-		lo = (s32)(base / 4);
+		lo = (s32)(base / 2);
 		hi = (s32)(base * 4);
 	}
 
@@ -350,10 +358,24 @@ static void rc_checkpoints(const struct ak_venc_rc *rc, u32 target,
  */
 static s32 rc_inter_qp(struct ak_venc_rc *rc, s32 want_q8)
 {
-	s32 err, steps;
+	s32 err, steps, floor_q8 = 0;
+	int quiet_relax = 0;
 
-	if (rc->hold || rc->quiet)
+	if (rc->hold)
 		return rc->qp_hold_q8;
+	if (rc->quiet) {
+		if (!rc->have[1] || rc->bucket > 0)
+			return rc->qp_hold_q8;
+		floor_q8 = rc->prev_qp_q8[1] - rc->cfg.intra_qp_delta * RC_Q8;
+		floor_q8 = rc_clamp(floor_q8, (s32)rc->cfg.qp_min * RC_Q8,
+				    (s32)rc->cfg.qp_max * RC_Q8);
+		if (rc->qp_hold_q8 <= floor_q8)
+			return rc->qp_hold_q8;
+		want_q8 = floor_q8;
+		quiet_relax = 1;
+	} else if (rc->intra_hold) {
+		return rc->qp_hold_q8;
+	}
 
 	err = rc_clamp(want_q8 - rc->qp_hold_q8,
 		       -RC_EVID_STEP_Q8, RC_EVID_STEP_Q8);
@@ -372,6 +394,11 @@ static s32 rc_inter_qp(struct ak_venc_rc *rc, s32 want_q8)
 			steps = RC_DOWN_MAX;
 		rc->evidence_q8 += steps * RC_EVID_DOWN_Q8;
 		rc->qp_hold_q8 -= steps * RC_Q8;
+		if (quiet_relax && rc->qp_hold_q8 <= floor_q8) {
+			rc->qp_hold_q8 = floor_q8;
+			if (rc->evidence_q8 < 0)
+				rc->evidence_q8 = 0;
+		}
 		rc->hold = RC_HOLD_FRAMES;
 	}
 
@@ -407,8 +434,15 @@ void ak_venc_rc_before(struct ak_venc_rc *rc, int intra,
 		qp_q8 = 6 * (rc->cplx_q8[idx] -
 			     ak_venc_log2_q8(f->target_bits));
 
-		if (!intra)
+		if (!intra) {
 			qp_q8 = rc_inter_qp(rc, qp_q8);
+		} else if (rc->have[0] && !rc->quiet) {
+			s32 floor_q8 = rc->qp_hold_q8 +
+				       rc->cfg.intra_qp_delta * RC_Q8;
+
+			if (qp_q8 < floor_q8)
+				qp_q8 = floor_q8;
+		}
 	} else if (intra) {
 		qp_q8 = (rc->have[0] ? rc->qp_hold_q8 : rc->seed_qp_q8) +
 			rc->cfg.intra_qp_delta * RC_Q8;
@@ -440,8 +474,8 @@ void ak_venc_rc_before(struct ak_venc_rc *rc, int intra,
 
 	qp_q8 = rc_clamp(qp_q8, (s32)rc->cfg.qp_min * RC_Q8,
 			 (s32)rc->cfg.qp_max * RC_Q8);
-	rc->req_qp_q8[idx] = qp_q8;
 	f->qp = (unsigned)(qp_q8 >> 8);
+	rc->req_qp_q8[idx] = (s32)f->qp * RC_Q8;
 
 	switch (rc->cfg.mb_rc) {
 	case AK_VENC_MB_RC_MAD:
@@ -460,6 +494,7 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 {
 	unsigned idx = intra ? 1 : 0;
 	unsigned learn;
+	u32 budget;
 	s32 drift;
 
 	if (!r->mb_count)
@@ -467,8 +502,9 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 
 	rc->prev_bits[idx] = r->bits;
 	rc->prev_qp_q8[idx] = (s32)((r->qp_sum_div2 * 2 * RC_Q8) / r->mb_count);
-	rc->qp_bias_q8 += (rc->prev_qp_q8[idx] - rc->req_qp_q8[idx] -
-			   rc->qp_bias_q8) / 4;
+	if (!intra)
+		rc->qp_bias_q8 += (rc->prev_qp_q8[idx] - rc->req_qp_q8[idx] -
+				   rc->qp_bias_q8) / 4;
 	rc->last_qp_q8 = rc->prev_qp_q8[idx];
 
 	/*
@@ -484,6 +520,10 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 		if (rc->hold) {
 			learn = 0;
 			rc->hold--;
+		}
+		if (rc->intra_hold) {
+			learn = 0;
+			rc->intra_hold = 0;
 		}
 	}
 
@@ -502,7 +542,7 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 	/* The picture the intra left behind is not the one the loop was holding
 	 * against, so the inter frame that follows it is a burst too. */
 	if (intra)
-		rc->hold = 1;
+		rc->intra_hold = 1;
 
 	/*
 	 * Underspend on a scene with nothing to code is not saved bitrate: there
@@ -510,8 +550,31 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 	 * the target up and the QP down until the scene comes back and cannot be
 	 * absorbed. So the credit side is bounded to a couple of frames while
 	 * the debit side keeps the whole CPB.
+	 *
+	 * Drain each scheduled GOP according to its I/P split so a normal
+	 * I-frame does not inject phantom debt into the bucket, while tracking
+	 * the unpaid I-frame advance in gop_credit so early/forced IDRs
+	 * reconcile the exact physical bitrate.
 	 */
-	drift = rc->bucket + (s32)r->bits - (s32)rc->bits_per_pic;
+	budget = rc_frame_budget(rc, intra);
+	if (intra) {
+		drift = rc->bucket + (s32)r->bits - (s32)budget +
+			rc->gop_credit;
+		rc->gop_credit = (s32)budget > (s32)rc->bits_per_pic ?
+				 (s32)budget - (s32)rc->bits_per_pic : 0;
+	} else {
+		s32 pay = (s32)rc->bits_per_pic - (s32)budget;
+
+		if (pay > 0) {
+			if (pay > rc->gop_credit)
+				pay = rc->gop_credit;
+			rc->gop_credit -= pay;
+		} else {
+			pay = 0;
+		}
+		drift = rc->bucket + (s32)r->bits -
+			((s32)rc->bits_per_pic - pay);
+	}
 	rc->bucket = rc_clamp(drift, -(s32)rc->credit, (s32)rc->bucket_size);
 
 	/* Only inter frames carry the statistics the next inter frame will see. */
@@ -523,7 +586,7 @@ void ak_venc_rc_after(struct ak_venc_rc *rc, int intra,
 					       (s32)rc->bits_per_cw_q8) / 4;
 	}
 
-	if (rc->cfg.mb_rc == AK_VENC_MB_RC_MAD && rc->cfg.mad_adapt) {
+	if (!intra && rc->cfg.mb_rc == AK_VENC_MB_RC_MAD && rc->cfg.mad_adapt) {
 		if (r->mad_under * 4 < r->mb_count) {
 			if (rc->mad_threshold < RC_MAD_MAX)
 				rc->mad_threshold++;
