@@ -2357,6 +2357,76 @@ static const struct clk_ops nvt_composite_mux_clk_ops = {
 	.get_phase = nvt_composite_mux_clk_get_phase,
 };
 
+#ifdef CONFIG_COMMON_CLK_NA51103
+/*
+ * keep_rate keeps the parent and divider the boot loader set, e.g. for a
+ * boot logo.  A boot loader that never set the clock up leaves the divider
+ * at 0, and the parent's full rate can be more than the block takes: the
+ * AHB80N04R-MH-V3's tree has the LCD210 (lcd2) on a 297 MHz PLL with a
+ * 148.5 MHz limit, and enabling it then fails.  In that case bring it to
+ * the tree's current_rate before the clock is registered: from the tree's
+ * parent if that one is enabled and runs, else from the selected one.  The
+ * divider is written before the mux, so the output never goes above what
+ * it was.  A clock whose parent cannot be looked up, or that cannot be
+ * divided down under its limit, is left as it is.  NA51103 only: its
+ * loader trees are the ones this has been checked against.
+ */
+static void nvt_composite_mux_clk_fix_kept_rate(struct nvt_composite_mux_clk *c,
+						void __iomem *base,
+						spinlock_t *lock)
+{
+	u32 mux_mask = (u32)(BIT(c->mux_bit_width) - 1);
+	u32 max_div = div_mask(c->div_bit_width) + 1;
+	unsigned long flags, prate;
+	struct clk *parent, *tree;
+	u32 reg, sel, idx, div;
+
+	if (!c->keep_rate || !c->max_rate || !c->current_rate ||
+	    !c->div_bit_width || !base ||
+	    c->div_reg_offset == SIEMCLK_COMM_CLK_DIV_REG0_OFFSET)
+		return;
+
+	sel = (readl(base + c->mux_reg_offset) >> c->mux_bit_idx) & mux_mask;
+	div = (readl(base + c->div_reg_offset) >> c->div_bit_idx) &
+	      div_mask(c->div_bit_width);
+	parent = sel < c->num_parents ? __clk_lookup(c->parent_names[sel]) : NULL;
+	if (!parent || clk_get_rate(parent) / (div + 1) <= c->max_rate)
+		return;
+
+	idx = sel;
+	if (mux_mask && c->parent_idx < c->num_parents && c->parent_idx != sel) {
+		tree = __clk_lookup(c->parent_names[c->parent_idx]);
+		if (tree && __clk_is_enabled(tree) && clk_get_rate(tree)) {
+			idx = c->parent_idx;
+			parent = tree;
+		}
+	}
+	prate = clk_get_rate(parent);
+	div = clamp_t(u32, DIV_ROUND_UP(prate, c->current_rate), 1, max_div);
+	if (prate / div > c->max_rate) {
+		pr_warn("%s: over %lu Hz as the boot loader left it, and %s cannot be divided down\n",
+			c->name, c->max_rate, c->parent_names[idx]);
+		return;
+	}
+
+	spin_lock_irqsave(lock, flags);
+	reg = readl(base + c->div_reg_offset);
+	reg &= ~(div_mask(c->div_bit_width) << c->div_bit_idx);
+	reg |= (div - 1) << c->div_bit_idx;
+	writel(reg, base + c->div_reg_offset);
+	if (idx != sel) {
+		reg = readl(base + c->mux_reg_offset);
+		reg &= ~(mux_mask << c->mux_bit_idx);
+		reg |= idx << c->mux_bit_idx;
+		writel(reg, base + c->mux_reg_offset);
+	}
+	spin_unlock_irqrestore(lock, flags);
+
+	pr_info("%s: not set up by the boot loader, %lu Hz from %s\n",
+		c->name, prate / div, c->parent_names[idx]);
+}
+#endif
+
 int nvt_composite_mux_clk_register(struct nvt_composite_mux_clk
 								   composite_mux_clks[], int array_size,
 								   spinlock_t *cg_spinlock)
@@ -2364,6 +2434,9 @@ int nvt_composite_mux_clk_register(struct nvt_composite_mux_clk
 	struct clk *clk;
 	struct clk_init_data init;
 	struct nvt_composite_mux_clk *p_cmux_clk;
+#ifdef CONFIG_COMMON_CLK_NA51103
+	void __iomem *base;
+#endif
 	int i, ret = 0;
 
 	for (i = 0; i < array_size; i++) {
@@ -2415,6 +2488,13 @@ int nvt_composite_mux_clk_register(struct nvt_composite_mux_clk
 		p_cmux_clk->mux.lock = cg_spinlock;
 		p_cmux_clk->mux.table = NULL;
 		p_cmux_clk->mux.hw.init = &init;
+
+#ifdef CONFIG_COMMON_CLK_NA51103
+		base = !p_cmux_clk->is_ep_base ? cg_base :
+		       cg_ep_idx >= 0 ? cg_ep_base[cg_ep_idx] : NULL;
+		nvt_composite_mux_clk_fix_kept_rate(&composite_mux_clks[i], base,
+						    cg_spinlock);
+#endif
 
 		list_add_tail(&p_cmux_clk->list, &nvt_clk_mux_list);
 
