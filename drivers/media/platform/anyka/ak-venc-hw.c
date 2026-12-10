@@ -157,7 +157,7 @@ void akcam_h8290_h264_defaults(struct akcam_h8290_h264 *c)
 	c->pps_qp = AK_VENC_DEF_QP;
 	c->frame_num = 0;
 	c->idr_pic_id = 0;
-	c->chroma_qp_index_offset = 2;
+	c->chroma_qp_index_offset = 0;
 	c->deblocking_mode = 0;
 	c->constrained_intra_pred = 0;
 	c->filter_alpha_offset_div2 = 0;

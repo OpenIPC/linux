@@ -157,7 +157,7 @@ void akcam_h264_sps_defaults(struct akcam_h264_sps *s)
 void akcam_h264_pps_defaults(struct akcam_h264_pps *p)
 {
 	memset(p, 0, sizeof(*p));
-	p->chroma_qp_index_offset = 2;
+	p->chroma_qp_index_offset = 0;
 	p->deblocking_filter_control_present = 1;
 }
 

@@ -369,7 +369,7 @@ static void ak_venc_build_sps(struct ak_venc_ctx *ctx,
 }
 
 static int ak_venc_write_headers(struct ak_venc_ctx *ctx,
-				 struct vb2_buffer *dst, unsigned qp,
+				 struct vb2_buffer *dst,
 				 u32 *msb, u32 *lsb, unsigned *rem)
 {
 	struct ak_venc_buffer *dbuf = to_ak_buf(dst);
@@ -384,7 +384,9 @@ static int ak_venc_write_headers(struct ak_venc_ctx *ctx,
 				    ak_venc_h8290_rotation(ctx->rotate)))
 		return -EINVAL;
 	akcam_h264_pps_defaults(&pps);
-	pps.pic_init_qp_minus26 = (int)qp - 26;
+	/* Keep pic_init_qp_minus26 constant so out-of-band PPS (fMP4 avcC,
+	 * RTSP SDP) never goes stale when IDR QP changes across GOPs. */
+	pps.pic_init_qp_minus26 = (int)ctx->pps_qp - 26;
 
 	ctx->hdr_bytes = ak_venc_headers(hdr, sizeof(hdr), &sps, &pps);
 	if (!ctx->hdr_bytes)
@@ -396,7 +398,6 @@ static int ak_venc_write_headers(struct ak_venc_ctx *ctx,
 
 	memcpy_toio(dbuf->map, hdr, ctx->hdr_bytes);
 	*rem = ak_venc_hdr_remainder(hdr, ctx->hdr_bytes, msb, lsb);
-	ctx->pps_qp = qp;
 	return 0;
 }
 
@@ -506,8 +507,7 @@ static int ak_venc_program(struct ak_venc_ctx *ctx, struct vb2_buffer *src,
 	 * start code, so an inter frame has nothing to prepend. */
 	ctx->hdr_bytes = 0;
 	if (intra) {
-		int ret = ak_venc_write_headers(ctx, dst, ctx->rc_frame.qp,
-						&msb, &lsb, &rem);
+		int ret = ak_venc_write_headers(ctx, dst, &msb, &lsb, &rem);
 		if (ret)
 			return ret;
 	}
@@ -1689,7 +1689,7 @@ static int ak_venc_open(struct file *file)
 	ctx->mb_rc_mode = AK_VENC_MB_RC_MODE_MAD;
 	ctx->profile = V4L2_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_BASELINE;
 	ctx->level_idc = 30;
-	ctx->pps_qp = AK_VENC_DEF_QP;
+	ctx->pps_qp = 26;
 	ak_venc_set_default_fmt(ctx);
 
 	v4l2_fh_init(&ctx->fh, dev->vfd);
