@@ -1650,12 +1650,22 @@ static int gmac_dev_probe_init(struct platform_device *pdev,
 #define PHY_ID_IP101A		0x02430c50	/* IC Plus IP101A/IP101G */
 #define PHY_ID_RTL8201F		0x001cc810
 
-static bool gmac_phy_is_rmii(u32 phy_id)
+static bool gmac_phy_is_rmii(struct phy_device *phydev)
 {
-	u32 id = phy_id & 0xfffffff0;
+	u32 id = phydev->phy_id & 0xfffffff0;
+	int bmsr;
 
-	return id == PHY_ID_KSZ8051MNL || id == PHY_ID_KSZ8081RNB ||
-	       id == PHY_ID_IP101A || id == PHY_ID_RTL8201F;
+	/*
+	 * The KSZ8794/8795/8765 switches report the KSZ8051's ID, and their
+	 * host port can be RGMII. As in the micrel driver, only the PHY has
+	 * the extended register set.
+	 */
+	if (id == PHY_ID_KSZ8051MNL) {
+		bmsr = phy_read(phydev, MII_BMSR);
+		return bmsr >= 0 && (bmsr & BMSR_ERCAP);
+	}
+	return id == PHY_ID_KSZ8081RNB || id == PHY_ID_IP101A ||
+	       id == PHY_ID_RTL8201F;
 }
 
 /*
@@ -1666,50 +1676,62 @@ static bool gmac_phy_is_rmii(u32 phy_id)
  * <offset value> pairs in the "iocfg_regmap" syscon) and the PHY on the
  * bus is one of these, set the pins for RMII and drive the MAC as RMII.
  * U-Boot sets the pins only on a network command, so a normal boot leaves
- * them as it was built.
+ * them as it was built. Returns 0, or an errno when the pins could not be
+ * set: the port would then be RMII on half-set pins.
  */
-static void gmac_autodetect_phy_mode(struct gmac_netdev_local *priv,
-				     struct device_node *node, bool fixed_link)
+static int gmac_autodetect_phy_mode(struct gmac_netdev_local *priv,
+				    struct device_node *node, bool fixed_link)
 {
 	struct phy_device *phydev;
 	struct regmap *iocfg;
+	bool rmii;
 	u32 phy_id;
-	int n, i;
+	int n, i, ret;
 
 	if (fixed_link || !phy_interface_mode_is_rgmii(priv->phy_mode))
-		return;
+		return 0;
 
 	n = of_property_count_u32_elems(node, "rmii-pins");
-	if (n <= 0 || n % 2)
-		return;
+	if (n <= 0)
+		return 0;
+	if (n % 2) {
+		dev_err(priv->dev, "rmii-pins: <offset value> pairs expected\n");
+		return -EINVAL;
+	}
 
 	phydev = of_phy_find_device(priv->phy_node);
 	if (phydev == NULL)
-		return;
+		return 0;
 	phy_id = phydev->phy_id;
+	rmii = gmac_phy_is_rmii(phydev);
 	put_device(&phydev->mdio.dev);
-	if (!gmac_phy_is_rmii(phy_id))
-		return;
+	if (!rmii)
+		return 0;
 
 	iocfg = syscon_regmap_lookup_by_phandle(node, "iocfg_regmap");
-	if (IS_ERR(iocfg)) {
-		dev_warn(priv->dev, "PHY %08x is RMII, but no iocfg_regmap for its pins\n",
-			    phy_id);
-		return;
-	}
+	if (IS_ERR(iocfg))
+		return dev_err_probe(priv->dev, PTR_ERR(iocfg),
+				     "PHY %08x is RMII, but iocfg_regmap for its pins is not there\n",
+				     phy_id);
 
 	for (i = 0; i < n; i += 2) {
 		u32 off, val;
 
-		if (of_property_read_u32_index(node, "rmii-pins", i, &off) ||
-		    of_property_read_u32_index(node, "rmii-pins", i + 1, &val))
-			return;
-		regmap_write(iocfg, off, val);
+		ret = of_property_read_u32_index(node, "rmii-pins", i, &off);
+		if (!ret)
+			ret = of_property_read_u32_index(node, "rmii-pins", i + 1, &val);
+		if (!ret)
+			ret = regmap_write(iocfg, off, val);
+		if (ret) {
+			dev_err(priv->dev, "rmii-pins: pin %d not set: %d\n", i / 2, ret);
+			return ret;
+		}
 	}
 
 	dev_info(priv->dev, "PHY %08x is RMII, using rmii (DT: %s)\n",
-		    phy_id, phy_modes(priv->phy_mode));
+		 phy_id, phy_modes(priv->phy_mode));
 	priv->phy_mode = PHY_INTERFACE_MODE_RMII;
+	return 0;
 }
 
 static int gmac_dev_probe_phy(struct platform_device *pdev,
@@ -1718,7 +1740,9 @@ static int gmac_dev_probe_phy(struct platform_device *pdev,
 {
 	int ret;
 
-	gmac_autodetect_phy_mode(priv, pdev->dev.of_node, fixed_link);
+	ret = gmac_autodetect_phy_mode(priv, pdev->dev.of_node, fixed_link);
+	if (ret)
+		return ret;
 
 	/* phy fix here?? other way ??? */
 	gmac_phy_register_fixups();
