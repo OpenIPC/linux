@@ -1771,6 +1771,31 @@ void sdiohost_power_switch(struct mmc_nvt_host *host, bool enable)
 		sdiohost_setpower(host, SDIO_HOST_SETPOWER_VOL_0);
 }
 
+/*
+ * A board can route SDIO2 to its second or third pin set. Power-down
+ * remembers where the function was, so that power-up puts it back on the
+ * same pins.
+ */
+static void sdiohost_pinmux_save(struct mmc_nvt_host *host)
+{
+	PIN_GROUP_CONFIG pinmux_config[1];
+
+	if (host->pinmux_cfg)
+		return;
+
+	pinmux_config->pin_function = PIN_FUNC_SDIO2;
+	pinmux_config->config = 0x0;
+	if (!nvt_pinmux_capture(pinmux_config, 1))
+		host->pinmux_cfg = pinmux_config->config;
+}
+
+/* The pads power-down and power-up handle are those of the first pin set. */
+static bool sdiohost_on_first_pins(struct mmc_nvt_host *host)
+{
+	return !(host->pinmux_cfg &
+		 (PIN_SDIO_CFG_2ND_PINMUX | PIN_SDIO_CFG_3RD_PINMUX));
+}
+
 void sdiohost_power_down(struct mmc_nvt_host *host)
 {
 	if (host->id == SDIO_HOST_ID_1) {
@@ -1797,24 +1822,27 @@ void sdiohost_power_down(struct mmc_nvt_host *host)
 	} else if (host->id == SDIO_HOST_ID_2) {
 		int ret = 0;
 		PIN_GROUP_CONFIG pinmux_config[1];
+		sdiohost_pinmux_save(host);
 		pinmux_config->pin_function = PIN_FUNC_SDIO2;
 		pinmux_config->config = 0x0;
 		ret = nvt_pinmux_update(pinmux_config, 1);
 		if (ret)
 			pr_err("Switch SDIO2 pinmux error\n");
 
-		pad_set_pull_updown(PAD_PIN_CGPIO17, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLDOWN);
-		pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLDOWN);
+		if (sdiohost_on_first_pins(host)) {
+			pad_set_pull_updown(PAD_PIN_CGPIO17, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLDOWN);
+			pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLDOWN);
 
-		gpio_direction_output(C_GPIO(17), 0);
-		gpio_direction_output(C_GPIO(18), 0);
-		gpio_direction_output(C_GPIO(19), 0);
-		gpio_direction_output(C_GPIO(20), 0);
-		gpio_direction_output(C_GPIO(21), 0);
-		gpio_direction_output(C_GPIO(22), 0);
+			gpio_direction_output(C_GPIO(17), 0);
+			gpio_direction_output(C_GPIO(18), 0);
+			gpio_direction_output(C_GPIO(19), 0);
+			gpio_direction_output(C_GPIO(20), 0);
+			gpio_direction_output(C_GPIO(21), 0);
+			gpio_direction_output(C_GPIO(22), 0);
+		}
 	}
 
 	sdiohost_setpower(host, SDIO_HOST_SETPOWER_VOL_0);
@@ -1858,24 +1886,30 @@ void sdiohost_power_up(struct mmc_nvt_host *host)
 	} else if (host->id == SDIO_HOST_ID_2) {
 		int ret = 0;
 		PIN_GROUP_CONFIG pinmux_config[1];
-		gpio_direction_input(C_GPIO(17));
-		gpio_direction_input(C_GPIO(18));
-		gpio_direction_input(C_GPIO(19));
-		gpio_direction_input(C_GPIO(20));
-		gpio_direction_input(C_GPIO(21));
-		gpio_direction_input(C_GPIO(22));
+		bool first_pins = sdiohost_on_first_pins(host);
+
+		if (first_pins) {
+			gpio_direction_input(C_GPIO(17));
+			gpio_direction_input(C_GPIO(18));
+			gpio_direction_input(C_GPIO(19));
+			gpio_direction_input(C_GPIO(20));
+			gpio_direction_input(C_GPIO(21));
+			gpio_direction_input(C_GPIO(22));
+		}
 
 		pinmux_config->pin_function = PIN_FUNC_SDIO2;
-		pinmux_config->config = 0x1;
+		pinmux_config->config = host->pinmux_cfg ? host->pinmux_cfg : 0x1;
 		ret = nvt_pinmux_update(pinmux_config, 1);
 		if (ret)
 			pr_err("Switch SDIO2 pinmux error\n");
 
-		pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLUP);
-		pad_set_pull_updown(PAD_PIN_CGPIO22, PAD_PULLUP);
+		if (first_pins) {
+			pad_set_pull_updown(PAD_PIN_CGPIO18, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO19, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO20, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO21, PAD_PULLUP);
+			pad_set_pull_updown(PAD_PIN_CGPIO22, PAD_PULLUP);
+		}
 	}
 }
 

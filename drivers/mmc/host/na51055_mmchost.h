@@ -465,6 +465,8 @@ struct mmc_nvt_host {
 	bool force_power_cycle;
 	int force_power_cycle_period;
 	int power_down_delay_ms;
+	/* SDIO2's pinmux config as found at the first power-down. */
+	u32 pinmux_cfg;
 
 	/* Defines pad_driving of each mode, as:
 	 * DS_MODE_CLK
