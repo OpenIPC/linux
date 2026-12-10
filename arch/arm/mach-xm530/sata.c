@@ -9,6 +9,11 @@
  * them, two PHY settings (0x100e2000 for port 0, 0x100e3000 for port 1),
  * then CAP and PI, which this controller lets software write.
  *
+ * Each COMRESET must also hold the port's reset step (bit 2 of its clock and
+ * reset register) for as long as SControl.DET is 1, as the vendor's libata
+ * does it: at 1.5 Gbps the PHY otherwise never sees the device's COMINIT, so
+ * a 1.5 Gbps-only disk never links.
+ *
  * XM8521DV200 and XM8536E: one, at 0x50500000 (IRQ 46), set up as their
  * vendor kernels (mach-xm8520v200) do: the clock and reset at +0x150 with
  * an HBA reset inside, four PHY settings at 0x100e2000 between, then CAP
@@ -30,6 +35,7 @@
 #include <linux/module.h>
 #include <linux/string.h>
 #include <mach/hardware.h>
+#include "ahci.h"
 
 #define SATA_SYS		0x20000000	/* system controller */
 #define SATA_SYS_LOCK		0x000
@@ -71,9 +77,46 @@ static int xm8520d_sata1_init(struct device *dev, void __iomem *mmio)
 	return 0;
 }
 
+/*
+ * SControl.DET = 1 starts a COMRESET and DET = 0 ends it: clear the port's
+ * reset step (3) for its length and set it again (7) before it ends.
+ */
+static int xm8520d_sata_scr_write(struct ata_link *link, unsigned int sc_reg,
+				  u32 val)
+{
+	struct platform_device *pdev = to_platform_device(link->ap->host->dev);
+	unsigned int clk = pdev->id ? 0x154 : 0x150;
+
+	if (sc_reg == SCR_CONTROL) {
+		if ((val & 0xf) == 1)
+			writel(3, __io_address(SATA_SYS + clk));
+		else if ((val & 0xf) == 0)
+			writel(7, __io_address(SATA_SYS + clk));
+	}
+	return ahci_ops.scr_write(link, sc_reg, val);
+}
+
+static struct ata_port_operations xm8520d_sata_ops = {
+	.inherits	= &ahci_ops,
+	.scr_write	= xm8520d_sata_scr_write,
+};
+
+static const struct ata_port_info xm8520d_sata_port_info = {
+	.flags		= AHCI_FLAG_COMMON,
+	.pio_mask	= ATA_PIO4,
+	.udma_mask	= ATA_UDMA6,
+	.port_ops	= &xm8520d_sata_ops,
+};
+
 static struct ahci_platform_data xm_sata_pdata[] = {
-	{ .init = xm8520d_sata0_init },
-	{ .init = xm8520d_sata1_init },
+	{
+		.init		= xm8520d_sata0_init,
+		.ata_port_info	= &xm8520d_sata_port_info,
+	},
+	{
+		.init		= xm8520d_sata1_init,
+		.ata_port_info	= &xm8520d_sata_port_info,
+	},
 };
 #define XM_SATA_IRQ0		93
 #define XM_SATA_IRQ1		94
