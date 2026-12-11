@@ -1096,7 +1096,7 @@ static int nvt_flash_setup(struct platform_device *pdev,
 
 	nvt_read_sfdp(dev->info);
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin at 0x50000 or 0x60000: its own partitions */
 	ret = mtd_split_layout_register(&flash->mtd);
 	if (ret == -EBUSY) {
 		/*
