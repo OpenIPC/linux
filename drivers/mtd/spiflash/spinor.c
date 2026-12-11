@@ -635,6 +635,11 @@ static int nvt_flash_setup(struct platform_device *pdev,
 		return flash_index;
 	}
 
+	/* The write protection a vendor bootloader left (nvt_flash_spi_cmd.c) */
+	mutex_lock(&dev->lock);
+	spinor_global_unlock(dev->info);
+	mutex_unlock(&dev->lock);
+
 	/* map the memory for nor flash chip */
 	flash->base_addr = kzalloc(PAGE_SIZE, GFP_KERNEL);
 	if (!flash->base_addr)
