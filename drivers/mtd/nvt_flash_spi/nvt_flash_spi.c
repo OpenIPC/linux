@@ -264,7 +264,8 @@ int nand_host_receive_data(struct drv_nand_dev_info *info, uint8_t *buffer,
 int nand_host_transmit_data(struct drv_nand_dev_info *info, uint8_t *buffer, uint32_t length, uint32_t trans_mode)
 {
 	int32_t index;
-#if defined(CONFIG_NVT_IVOT_PLAT_NA51055) || defined(CONFIG_NVT_IVOT_PLAT_NA51089) || defined(CONFIG_NVT_IVOT_PLAT_NA51102)
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51055) || defined(CONFIG_NVT_IVOT_PLAT_NA51089) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || \
+	defined(CONFIG_NVT_IVOT_PLAT_NA51103)
 	BOOL not_aligned = (length%4)?1:0;
 	uint32_t temp, delay, sLen = length;
 #endif
@@ -293,7 +294,8 @@ int nand_host_transmit_data(struct drv_nand_dev_info *info, uint8_t *buffer, uin
 				}
 			}
 		}
-#if defined(CONFIG_NVT_IVOT_PLAT_NA51055) || defined(CONFIG_NVT_IVOT_PLAT_NA51089) || defined(CONFIG_NVT_IVOT_PLAT_NA51102)
+#if defined(CONFIG_NVT_IVOT_PLAT_NA51055) || defined(CONFIG_NVT_IVOT_PLAT_NA51089) || defined(CONFIG_NVT_IVOT_PLAT_NA51102) || \
+	defined(CONFIG_NVT_IVOT_PLAT_NA51103)
 		if(not_aligned) {
 			delay = (sLen*8+10)*100/(info->flash_freq/1000000);
 			delay = (delay/100) + (delay%100?1:0);
