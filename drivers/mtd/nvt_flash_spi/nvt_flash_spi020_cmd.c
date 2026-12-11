@@ -1313,3 +1313,156 @@ void flash_copy_info(struct drv_nand_dev_info *info)
 {
 	drvdump_info = *info;
 }
+
+/* One register of the SPI NOR, read by @cmd; 0xff when the read failed */
+static u8 spinor_unlock_read(struct drv_nand_dev_info *info, u8 cmd)
+{
+	FTSPI_TRANS_T trans = {0};
+	UINT8 buffer[1] = {0};
+	UINT8 val = 0xff;
+
+	trans.cs_sel = info->flash_info->chip_sel;
+	trans.ctrl_mode = FCTRL_OP_READ_STATUS;
+	trans.io_mode = FCTRL_IO_SERIAL;
+	trans.command = cmd;
+	trans.data_buf = (UINT32)buffer;
+	trans.data_dir = FIFO_DIR_READ;
+	trans.data_len = 0;
+	trans.p_status = &val;
+	if (nand_host_issue_transfer(info, &trans) != E_OK)
+		return 0xff;
+	return val;
+}
+
+static void spinor_unlock_cmd(struct drv_nand_dev_info *info, u8 cmd)
+{
+	spi_nor_send_cmd(info, cmd);
+}
+
+/*
+ * WREN (not spiflash_enableWriteLatch(), whose EWSR + WRSR would rewrite
+ * SR1 first), then @cmd with @len (0 to 2) bytes of @data, MSB first, sent
+ * in the address phase the way spinor_write_status() sends a status byte,
+ * and the wait for the part to be ready.
+ */
+static int spinor_unlock_write(struct drv_nand_dev_info *info, u8 cmd,
+			       u32 data, int len)
+{
+	FTSPI_TRANS_T trans = {0};
+	UINT8 buffer[1] = {0};
+	u8 status;
+	int ret;
+
+	ret = spi_nor_send_cmd(info, FLASH_CMD_WREN);
+	if (ret != E_OK)
+		return -EIO;
+	trans.cs_sel = info->flash_info->chip_sel;
+	trans.ctrl_mode = FCTRL_OP_NORMAL;
+	trans.io_mode = FCTRL_IO_SERIAL;
+	trans.command = cmd;
+	trans.flash_addr = data;
+	trans.flash_addr_count = len;
+	trans.data_buf = (UINT32)buffer;
+	trans.data_dir = FIFO_DIR_WRITE;
+	trans.data_len = 0;
+	if (nand_host_issue_transfer(info, &trans) != E_OK ||
+	    spiflash_waitReady(info, &status) != E_OK)
+		return -EIO;
+	return 0;
+}
+
+/*
+ * Lift the write protection a vendor bootloader left on the SPI NOR, as
+ * OpenIPC's other spi-nor kernels do (hifmc100 on hisilicon-hi3521a, fmc100
+ * on goke-gk7206v100): a part the bootloader locked takes every erase and
+ * program of a protected block and drops it, so a "saved" jffs2 overlay is
+ * gone on the next boot. In order: Global Block Unlock (98h), for the
+ * volatile per-block locks of Winbond's WPS and Macronix's WPSEL modes (it
+ * must come while WPS is still set); SR1's BP/TB/SEC and SRP0 (on parts
+ * without SR2 -- Macronix and the rest -- BP3..0 and SRWD, bit 6 being QE
+ * there), with SR2's CMP and SRP1 cleared in the same two-byte WRSR, QE and
+ * the one-time LB bits written back as read (WRSR2 as well for a part whose
+ * WRSR takes SR1 alone); then SR3's WPS on Winbond and XMC. Macronix keeps
+ * its own opcodes: 15h is its RDCR and 2Bh RDSCUR, and 35h/31h/11h are never
+ * sent to it. A WRDI ends it, so an opcode the part lacks does not leave
+ * WEL set. Nothing is written to the status registers of a part that has
+ * no protection set. The registers are logged before and after, and a part
+ * that keeps a protection bit (WP# held low, a status register locked for
+ * good) is reported as still protected.
+ */
+#define UNLOCK_MID_WINBOND	0xef
+#define UNLOCK_MID_GD		0xc8
+#define UNLOCK_MID_XMC		0x20
+#define UNLOCK_MID_ZBIT		0x5e
+#define UNLOCK_MID_BOYA		0x68
+#define UNLOCK_MID_MXIC		0xc2
+
+#define UNLOCK_CMD_GBULK	0x98
+#define UNLOCK_CMD_RDSR3	0x15	/* Macronix: RDCR */
+#define UNLOCK_CMD_WRSR3	0x11
+#define UNLOCK_CMD_RDSCUR	0x2b	/* Macronix */
+
+void spinor_global_unlock(struct drv_nand_dev_info *info)
+{
+	u8 id[8] = {0}, mid, sr1, sr2 = 0, sr3 = 0, clear, bp;
+	bool sr2f, wps, mx;
+	int err = 0;
+
+	if (nand_cmd_read_id(id, info))
+		return;
+	mid = id[0];
+	mx = mid == UNLOCK_MID_MXIC;
+	/* SR2 (35h/31h): QE, CMP, SRP1; SR1 bit 6 is BP4 or SEC */
+	sr2f = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_GD ||
+	       mid == UNLOCK_MID_XMC || mid == UNLOCK_MID_ZBIT ||
+	       mid == UNLOCK_MID_BOYA;
+	/* SR3 (15h/11h) with WPS */
+	wps = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_XMC;
+	clear = sr2f ? 0xfc : 0xbc;
+	bp = sr2f ? 0x7c : 0x3c;
+
+	sr1 = spinor_unlock_read(info, FLASH_CMD_RDSR);
+	if (sr1 == 0xff)
+		return;
+	if (sr2f || mx)
+		sr2 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSR3 :
+					 FLASH_CMD_RDSR2);
+	if (wps || mx)
+		sr3 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSCUR :
+					 UNLOCK_CMD_RDSR3);
+	pr_info("nvt_flash: flash %#x status SR1 %#x SR2/CR %#x SR3/SCUR %#x\n",
+		mid, sr1, sr2, sr3);
+
+	err |= spinor_unlock_write(info, UNLOCK_CMD_GBULK, 0, 0);
+	if ((sr1 & clear) || (sr2f && (sr2 & 0x41))) {
+		u8 s1 = sr1 & ~clear & ~0x03;	/* WIP, WEL: read only */
+
+		if (sr2f)
+			err |= spinor_unlock_write(info, FLASH_CMD_WRSR,
+						   s1 << 8 | (sr2 & ~0x41), 2);
+		else
+			err |= spinor_unlock_write(info, FLASH_CMD_WRSR, s1, 1);
+		if (sr2f && (spinor_unlock_read(info, FLASH_CMD_RDSR2) & 0x41))
+			err |= spinor_unlock_write(info, FLASH_CMD_WRSR2,
+						   sr2 & ~0x41, 1);
+	}
+	if (wps && (sr3 & 0x04))
+		err |= spinor_unlock_write(info, UNLOCK_CMD_WRSR3,
+					   sr3 & ~0x04, 1);
+	spinor_unlock_cmd(info, FLASH_CMD_WRDI);
+
+	sr1 = spinor_unlock_read(info, FLASH_CMD_RDSR);
+	if (sr2f || mx)
+		sr2 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSR3 :
+					 FLASH_CMD_RDSR2);
+	if (wps || mx)
+		sr3 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSCUR :
+					 UNLOCK_CMD_RDSR3);
+	if (err || (sr1 & bp) || (sr2f && (sr2 & 0x40)) ||
+	    (wps && (sr3 & 0x04)))
+		pr_warn("nvt_flash: still protected%s, SR1 %#x SR2/CR %#x SR3/SCUR %#x\n",
+			err ? " (a command failed)" : "", sr1, sr2, sr3);
+	else
+		pr_info("nvt_flash: unlocked, SR1 %#x SR2/CR %#x SR3/SCUR %#x\n",
+			sr1, sr2, sr3);
+}
