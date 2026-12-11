@@ -1231,6 +1231,8 @@ int	nand_cmd_read_ecc_corrected(struct drv_nand_dev_info *info);
 int     spinor_read_status(struct drv_nand_dev_info *info, u8 status_set, u8* status);
 
 int     spinor_write_status(struct drv_nand_dev_info *info, u8 status_set, u8 status);
+/* Lift the write protection a vendor bootloader left on the SPI NOR */
+void spinor_global_unlock(struct drv_nand_dev_info *info);
 
 int     nand_host_issue_transfer(struct drv_nand_dev_info *info, PFTSPI_TRANS p_trans);
 
