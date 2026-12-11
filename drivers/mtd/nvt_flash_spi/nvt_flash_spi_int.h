@@ -1007,6 +1007,8 @@ int nand_host_setup_address_cycle(struct drv_nand_dev_info *info, NAND_ADDRESS_C
 uint32_t nand_host_get_multi_page_select(struct drv_nand_dev_info *info);
 int nand_host_set_spi_io(struct drv_nand_dev_info *info, NAND_SPI_CS_POLARITY cs_pol, NAND_SPI_BUS_WIDTH bus_width, NAND_SPI_IO_ORDER io_order);
 int spi_nand_unlock_bp(struct drv_nand_dev_info *info);
+/* Lift the write protection a vendor bootloader left on the SPI NOR */
+void spinor_global_unlock(struct drv_nand_dev_info *info);
 int nand_host_set_cs_active(struct drv_nand_dev_info *info, \
 				NAND_SPI_CS_LEVEL level);
 int nand_host_config_cs_opmode(struct drv_nand_dev_info *info, \
