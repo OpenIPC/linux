@@ -909,7 +909,8 @@ struct host_sp_queues {
 
 extern int  __printf(1, 0) (*sh_css_printf)(const char *fmt, va_list args);
 
-static inline void  __printf(1, 2) sh_css_print(const char *fmt, ...)
+/* not inline: GCC never inlines a function that calls va_start (FORCE_INLINING) */
+static __maybe_unused void __printf(1, 2) sh_css_print(const char *fmt, ...)
 {
 	va_list ap;
 

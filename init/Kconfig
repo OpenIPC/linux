@@ -1331,6 +1331,7 @@ endchoice
 
 config FORCE_INLINING
 	bool "Always inline functions marked inline"
+	depends on !COMPILE_TEST
 	default n
 	help
 	  4.19 behaviour, -Os out-of-lines tiny helpers.
