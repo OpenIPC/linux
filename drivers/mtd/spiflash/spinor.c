@@ -1069,6 +1069,14 @@ static int nvt_flash_setup(struct platform_device *pdev,
 	}
 #endif
 
+	/*
+	 * The write protection a vendor bootloader left (nvt_flash_spi_cmd.c),
+	 * with WP# driven high above, before the partitions are registered
+	 */
+	mutex_lock(dev->lock);
+	spinor_global_unlock(dev->info);
+	mutex_unlock(dev->lock);
+
 #ifndef CONFIG_OF
 	if (flash_info->partitions) {
 		parts = flash_info->partitions;

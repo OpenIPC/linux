@@ -1238,6 +1238,8 @@ int spinor_erase_sector(struct drv_nand_dev_info *info, u8 cmd, u32 addr);
 
 int spinor_read_sfdp(struct drv_nand_dev_info *info, u32 addr, u32 byte_size, u8 *pbuf);
 int spinor_read_status(struct drv_nand_dev_info *info, u8 status_set, u8 *status);
+/* Lift the write protection a vendor bootloader left on the SPI NOR */
+void spinor_global_unlock(struct drv_nand_dev_info *info);
 int spinor_write_status(struct drv_nand_dev_info *info, u8 status_set, u8 status);
 int spi_nor_set_status_half_word(struct drv_nand_dev_info *info, u16 hstatus);
 
