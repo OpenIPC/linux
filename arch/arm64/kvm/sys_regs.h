@@ -62,8 +62,9 @@ struct sys_reg_desc {
 #define REG_HIDDEN		(1 << 0) /* hidden from userspace and guest */
 #define REG_RAZ			(1 << 1) /* RAZ from userspace and guest */
 
+/* not inline: GCC never inlines a function that calls va_start (FORCE_INLINING) */
 static __printf(2, 3)
-inline void print_sys_reg_msg(const struct sys_reg_params *p,
+__maybe_unused void print_sys_reg_msg(const struct sys_reg_params *p,
 				       char *fmt, ...)
 {
 	va_list va;

@@ -1329,6 +1329,24 @@ config CC_OPTIMIZE_FOR_SIZE
 
 endchoice
 
+config FORCE_INLINING
+	bool "Always inline functions marked inline"
+	depends on !COMPILE_TEST
+	default n
+	help
+	  4.19 behaviour, -Os out-of-lines tiny helpers.
+
+	  Since 5.4 the compiler decides whether a function marked inline is
+	  inlined. With -Os, GCC keeps many tiny helpers as calls
+	  (__kern_my_cpu_offset, __raw_spin_lock_irqsave, arch_local_irq_*,
+	  test_bit and the like), each with a copy per object file. A kernel
+	  that ran with 4.19's forced inlining then spends more time in those
+	  calls; under emulation the extra calls and returns also cost more.
+	  Say Y to give every inline function __always_inline again, as 4.19
+	  did without CONFIG_OPTIMIZE_INLINING. The kernel grows a little.
+
+	  If unsure, say N.
+
 config HAVE_LD_DEAD_CODE_DATA_ELIMINATION
 	bool
 	help

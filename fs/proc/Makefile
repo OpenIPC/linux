@@ -6,6 +6,13 @@
 obj-y   += proc.o
 
 CFLAGS_task_mmu.o	+= $(call cc-option,-Wno-override-init,)
+# FORCE_INLINING: once proc_entry_rundown()'s helpers are inlined, GCC 12+
+# warns that the on-stack completion it waits on is stored in the entry
+# (it is only used until the wait returns); later kernels disable
+# -Wdangling-pointer altogether for such false positives
+ifdef CONFIG_FORCE_INLINING
+CFLAGS_inode.o		+= $(call cc-disable-warning,dangling-pointer)
+endif
 proc-y			:= nommu.o task_nommu.o
 proc-$(CONFIG_MMU)	:= task_mmu.o
 

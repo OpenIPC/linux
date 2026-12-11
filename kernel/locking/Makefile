@@ -5,6 +5,13 @@ KCOV_INSTRUMENT		:= n
 
 obj-y += mutex.o semaphore.o rwsem.o percpu-rwsem.o
 
+# FORCE_INLINING: __down_common() is inlined into each __down*() then, and
+# GCC 12+ repeats its -Wdangling-pointer false positive for the on-stack
+# waiter (unlinked before it returns) at every copy
+ifdef CONFIG_FORCE_INLINING
+CFLAGS_semaphore.o += $(call cc-disable-warning,dangling-pointer)
+endif
+
 # Avoid recursion lockdep -> KCSAN -> ... -> lockdep.
 KCSAN_SANITIZE_lockdep.o := n
 
