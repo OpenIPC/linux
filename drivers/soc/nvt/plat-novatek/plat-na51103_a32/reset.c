@@ -15,6 +15,7 @@
 #include <linux/delay.h>
 
 #include <asm/io.h>
+#include <asm/system_misc.h>
 
 #include <linux/soc/nvt/nvt-io.h>
 #include <plat/hardware.h>
@@ -26,23 +27,15 @@
 #define WDT_RST_BIT       12
 #define WDT_MAN_OFS       0xC
 #define REG_REMAP_SIZE	  256
+static void __iomem *CG_BASE;
+static void __iomem *WDT_BASE;
+
 static void nvt_trigger_wdt_external(void)
 {
 	uint32_t reg;
-	void __iomem *CG_BASE = NULL;
-	void __iomem *WDT_BASE = NULL;
 
-	CG_BASE = ioremap(NVT_CG_BASE_PHYS, REG_REMAP_SIZE);
-	if (CG_BASE == NULL) {
-		printk("%s: remap CG base 0x%lx fail\r\n", __func__, (unsigned long)NVT_CG_BASE_PHYS);
-		goto exit;
-	}
-	WDT_BASE = ioremap(NVT_WDT_BASE_PHYS, REG_REMAP_SIZE);
-	if (WDT_BASE == NULL) {
-		printk("%s: remap WDT base 0x%lx fail\r\n", __func__, (unsigned long)NVT_WDT_BASE_PHYS);
-		goto exit;
-	}
-
+	if (CG_BASE == NULL || WDT_BASE == NULL)
+		return;
 
 	reg = nvt_readl(CG_BASE + WDT_CG_RESET_OFS);
 	reg &= ~(0x1 << WDT_RST_BIT);
@@ -65,10 +58,6 @@ static void nvt_trigger_wdt_external(void)
 	nvt_writel(0x5a960113, WDT_BASE);
 
 	nvt_writel(0x1, WDT_BASE + WDT_MAN_OFS);
-
-exit:
-	if (CG_BASE) iounmap(CG_BASE);
-	if (WDT_BASE) iounmap(WDT_BASE);
 }
 
 static int nvt_notify_reboot(struct notifier_block *nb, unsigned long action, void *data)
@@ -99,23 +88,33 @@ static void nvt_power_off_done(void)
 	pr_info(" Power off \n");
 }
 
-static int __init nvt_poweroff_setup(void)
-{
-	pr_info("*** %s \n", __func__);
-
-	pm_power_off = nvt_power_off_done;
-        pm_power_off_prepare = nvt_power_off_prepare;
-	register_reboot_notifier(&nvt_reboot_notifier);
-
-	return 0;
-}
-
 /* It will be executed when restart done */
 void nvt_ivot_restart(enum reboot_mode mode, const char *cmd)
 {
 	pr_info("done\n");
 	/* Waiting for core0 rtc flow ready */
 	mdelay(5000);
+
+	nvt_trigger_wdt_external();
+}
+
+static int __init nvt_poweroff_setup(void)
+{
+	pr_info("*** %s \n", __func__);
+
+	CG_BASE = ioremap(NVT_CG_BASE_PHYS, REG_REMAP_SIZE);
+	if (CG_BASE == NULL)
+		printk("%s: remap CG base 0x%lx fail\r\n", __func__, (unsigned long)NVT_CG_BASE_PHYS);
+	WDT_BASE = ioremap(NVT_WDT_BASE_PHYS, REG_REMAP_SIZE);
+	if (WDT_BASE == NULL)
+		printk("%s: remap WDT base 0x%lx fail\r\n", __func__, (unsigned long)NVT_WDT_BASE_PHYS);
+
+	arm_pm_restart = nvt_ivot_restart;
+	pm_power_off = nvt_power_off_done;
+        pm_power_off_prepare = nvt_power_off_prepare;
+	register_reboot_notifier(&nvt_reboot_notifier);
+
+	return 0;
 }
 
 arch_initcall(nvt_poweroff_setup);
