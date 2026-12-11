@@ -1,18 +1,25 @@
 /*
  * The split NOR layout, for kernels without a device tree.
  *
- * OpenIPC writes one firmware.bin at the start of the firmware area (0x50000,
- * after a 256K bootloader and its 64K environment): a legacy uImage, then the
- * root squashfs at the next 64 KiB boundary. Nothing records where one ends
- * and the next starts but the images themselves, and on the device tree
- * kernels mtdsplit reads them to divide the "firmware" partition at boot.
- * Without a device tree there is nothing to hang mtdsplit on, so this reads
- * the same two headers and registers the partitions mtdsplit would have
- * made: boot, env, firmware (to the end of the chip) and, inside it, kernel,
- * rootfs and rootfs_data, in the order and with the names the device tree
- * kernels give them. Whatever the bootloader passes in mtdparts= describes
- * its own idea of the flash and is ignored, as on those kernels; so is a
- * root= naming an MTD device (init/do_mounts.c).
+ * OpenIPC writes one firmware.bin at the start of the firmware area: a legacy
+ * uImage, then the root squashfs at the next 64 KiB boundary. The area starts
+ * right after the bootloader's 64K environment: at 0x50000 behind OpenIPC
+ * U-Boot (256K), at 0xB0000 behind the vendor U-Boot Xiongmai's NA51068
+ * recorders keep (loader, device tree and U-Boot in 640K), which the coupler
+ * leaves in place, writing firmware.bin behind it byte for byte. Nothing
+ * records where one ends and the next starts but the images themselves, and on
+ * the device tree kernels mtdsplit reads them to divide the "firmware"
+ * partition at boot. Without a device tree there is nothing to hang mtdsplit
+ * on, so this reads the same two headers and registers the partitions mtdsplit
+ * would have made: boot (everything before the environment), env, firmware (to
+ * the end of the chip) and, inside it, kernel, rootfs and rootfs_data, in the
+ * order and with the names the device tree kernels give them. 0x50000 is
+ * looked at first: behind OpenIPC U-Boot 0xB0000 is inside the kernel, and
+ * behind the vendor's 0x50000 is U-Boot itself, which would also have to start
+ * with the uImage magic and be followed by a squashfs to be taken. Whatever
+ * the bootloader passes in mtdparts= describes its own idea of the flash and
+ * is ignored, as on those kernels; so is a root= naming an MTD device
+ * (init/do_mounts.c).
  *
  * Any other flash contents -- the fixed kernel and rootfs slots above all,
  * whose squashfs sits at the 2 MiB slot boundary rather than right after the
@@ -31,10 +38,14 @@
 
 #include "mtdcore.h"
 
-#define SPLIT_BOOT_SIZE		0x40000ULL
 #define SPLIT_ENV_SIZE		0x10000ULL
-#define SPLIT_FW_START		(SPLIT_BOOT_SIZE + SPLIT_ENV_SIZE)
 #define SPLIT_BLOCK		0x10000ULL
+
+/* Where firmware.bin may start, in the order looked at (see above). */
+static const u64 split_fw_starts[] = {
+	0x50000ULL,	/* OpenIPC U-Boot: 256K, then its env */
+	0xB0000ULL,	/* Xiongmai NA51068's own: loader, tree, U-Boot in 640K, env */
+};
 
 #define UIMAGE_HDR_SIZE		64
 #define UIMAGE_MAGIC		0x27051956
@@ -76,9 +87,10 @@ static u32 le32_at(const u8 *p)
 
 /*
  * Where the kernel image ends and the rootfs starts, and where the rootfs
- * ends, when the firmware area holds this layout; -ENOENT when it does not.
+ * ends, when a firmware area at start holds this layout; -ENOENT when it
+ * does not.
  */
-static int split_find(struct mtd_info *mtd, u64 *rootfs, u64 *data)
+static int split_find(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 {
 	u8 buf[UIMAGE_HDR_SIZE];
 	u64 used;
@@ -86,15 +98,15 @@ static int split_find(struct mtd_info *mtd, u64 *rootfs, u64 *data)
 
 	if (mtd->type != MTD_NORFLASH || !mtd->erasesize ||
 	    SPLIT_BLOCK % mtd->erasesize ||
-	    mtd->size < SPLIT_FW_START + 2 * SPLIT_BLOCK)
+	    mtd->size < start + 2 * SPLIT_BLOCK)
 		return -ENOENT;
 
-	err = split_read(mtd, SPLIT_FW_START, UIMAGE_HDR_SIZE, buf);
+	err = split_read(mtd, start, UIMAGE_HDR_SIZE, buf);
 	if (err)
 		return err;
 	if (be32_at(buf) != UIMAGE_MAGIC || !be32_at(buf + 12))
 		return -ENOENT;
-	*rootfs = split_round(SPLIT_FW_START + UIMAGE_HDR_SIZE + be32_at(buf + 12));
+	*rootfs = split_round(start + UIMAGE_HDR_SIZE + be32_at(buf + 12));
 	if (*rootfs + SPLIT_BLOCK > mtd->size)
 		return -ENOENT;
 
@@ -130,10 +142,20 @@ int mtd_split_layout_register(struct mtd_info *master)
 	static const char *no_parsers[] = { NULL };
 #endif
 	struct mtd_partition *parts;
-	u64 rootfs, data;
-	int n = 0, i = 0, err, root;
+	u64 start = 0, rootfs, data;
+	int n = 0, i = 0, err = -ENOENT, first = -ENOENT, root;
 
-	err = split_find(master, &rootfs, &data);
+	for (i = 0; i < ARRAY_SIZE(split_fw_starts); i++) {
+		start = split_fw_starts[i];
+		err = split_find(master, start, &rootfs, &data);
+		if (!err)
+			break;
+		if (first == -ENOENT)
+			first = err;
+	}
+	if (err)
+		err = first;
+	i = 0;
 	if (err == -ENOENT)
 		return 1;
 	if (err) {
@@ -147,16 +169,16 @@ int mtd_split_layout_register(struct mtd_info *master)
 		return -ENOMEM;
 	parts[n].name = "boot";
 	parts[n].offset = 0;
-	parts[n++].size = SPLIT_BOOT_SIZE;
+	parts[n++].size = start - SPLIT_ENV_SIZE;
 	parts[n].name = "env";
-	parts[n].offset = SPLIT_BOOT_SIZE;
+	parts[n].offset = start - SPLIT_ENV_SIZE;
 	parts[n++].size = SPLIT_ENV_SIZE;
 	parts[n].name = "firmware";
-	parts[n].offset = SPLIT_FW_START;
-	parts[n++].size = master->size - SPLIT_FW_START;
+	parts[n].offset = start;
+	parts[n++].size = master->size - start;
 	parts[n].name = "kernel";
-	parts[n].offset = SPLIT_FW_START;
-	parts[n++].size = rootfs - SPLIT_FW_START;
+	parts[n].offset = start;
+	parts[n++].size = rootfs - start;
 	parts[n].name = "rootfs";
 	parts[n].offset = rootfs;
 	parts[n++].size = data - rootfs;
@@ -169,7 +191,7 @@ int mtd_split_layout_register(struct mtd_info *master)
 
 	printk(KERN_NOTICE "%s: split NOR layout, kernel 0x%llx-0x%llx, "
 	       "rootfs 0x%llx-0x%llx, rootfs_data from 0x%llx\n", master->name,
-	       SPLIT_FW_START, rootfs, rootfs, data, data);
+	       start, rootfs, rootfs, data, data);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
 	err = mtd_device_parse_register(master, no_parsers, NULL, parts, n);
 #else
