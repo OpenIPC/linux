@@ -29,6 +29,21 @@
 #define REG_REMAP_SIZE	  256
 static void __iomem *CG_BASE;
 static void __iomem *WDT_BASE;
+static void (*nvt_fw_restart)(enum reboot_mode mode, const char *cmd);
+
+static void nvt_map_wdt(void)
+{
+	if (CG_BASE == NULL) {
+		CG_BASE = ioremap(NVT_CG_BASE_PHYS, REG_REMAP_SIZE);
+		if (CG_BASE == NULL)
+			printk("%s: remap CG base 0x%lx fail\r\n", __func__, (unsigned long)NVT_CG_BASE_PHYS);
+	}
+	if (WDT_BASE == NULL) {
+		WDT_BASE = ioremap(NVT_WDT_BASE_PHYS, REG_REMAP_SIZE);
+		if (WDT_BASE == NULL)
+			printk("%s: remap WDT base 0x%lx fail\r\n", __func__, (unsigned long)NVT_WDT_BASE_PHYS);
+	}
+}
 
 static void nvt_trigger_wdt_external(void)
 {
@@ -64,6 +79,7 @@ static int nvt_notify_reboot(struct notifier_block *nb, unsigned long action, vo
 {
 	if (action == SYS_RESTART) {
 		pr_info("restarting.....\n");
+		nvt_map_wdt();
 		nvt_trigger_wdt_external();
 	}
 
@@ -91,6 +107,9 @@ static void nvt_power_off_done(void)
 /* It will be executed when restart done */
 void nvt_ivot_restart(enum reboot_mode mode, const char *cmd)
 {
+	if (nvt_fw_restart)
+		nvt_fw_restart(mode, cmd);
+
 	pr_info("done\n");
 	/* Waiting for core0 rtc flow ready */
 	mdelay(5000);
@@ -102,13 +121,10 @@ static int __init nvt_poweroff_setup(void)
 {
 	pr_info("*** %s \n", __func__);
 
-	CG_BASE = ioremap(NVT_CG_BASE_PHYS, REG_REMAP_SIZE);
-	if (CG_BASE == NULL)
-		printk("%s: remap CG base 0x%lx fail\r\n", __func__, (unsigned long)NVT_CG_BASE_PHYS);
-	WDT_BASE = ioremap(NVT_WDT_BASE_PHYS, REG_REMAP_SIZE);
-	if (WDT_BASE == NULL)
-		printk("%s: remap WDT base 0x%lx fail\r\n", __func__, (unsigned long)NVT_WDT_BASE_PHYS);
+	nvt_map_wdt();
 
+	if (arm_pm_restart != nvt_ivot_restart)
+		nvt_fw_restart = arm_pm_restart;
 	arm_pm_restart = nvt_ivot_restart;
 	pm_power_off = nvt_power_off_done;
         pm_power_off_prepare = nvt_power_off_prepare;
