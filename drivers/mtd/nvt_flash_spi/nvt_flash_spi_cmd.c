@@ -2530,8 +2530,8 @@ void nand_drvdump(void)
 EXPORT_SYMBOL(nand_drvdump);
 #endif
 
-/* One register of the SPI NOR, read by @cmd; 0xff when the read failed */
-static u8 spinor_unlock_read(struct drv_nand_dev_info *info, u8 cmd)
+/* One register of the SPI NOR, read by @cmd, or a negative error */
+static int spinor_unlock_read(struct drv_nand_dev_info *info, u8 cmd)
 {
 	struct smc_setup_trans trans_param = {0};
 
@@ -2542,11 +2542,11 @@ static u8 spinor_unlock_read(struct drv_nand_dev_info *info, u8 cmd)
 	nand_host_setup_transfer(info, &trans_param, 0, 0, _SINGLE_PAGE);
 	nand_host_send_command(info, cmd, FALSE);
 	if (nand_cmd_wait_complete(info))
-		return 0xff;
-	return NAND_GETREG(info, NAND_CTRL_STS_REG_OFS);
+		return -EIO;
+	return NAND_GETREG(info, NAND_CTRL_STS_REG_OFS) & 0xff;
 }
 
-static void spinor_unlock_cmd(struct drv_nand_dev_info *info, u8 cmd)
+static int spinor_unlock_cmd(struct drv_nand_dev_info *info, u8 cmd)
 {
 	struct smc_setup_trans trans_param = {0};
 
@@ -2556,7 +2556,7 @@ static void spinor_unlock_cmd(struct drv_nand_dev_info *info, u8 cmd)
 	trans_param.cs = info->flash_info->chip_sel;
 	nand_host_setup_transfer(info, &trans_param, 0, 0, _SINGLE_PAGE);
 	nand_host_send_command(info, cmd, FALSE);
-	nand_cmd_wait_complete(info);
+	return nand_cmd_wait_complete(info) ? -EIO : 0;
 }
 
 /*
@@ -2605,15 +2605,18 @@ static int spinor_unlock_write(struct drv_nand_dev_info *info, u8 cmd,
  * its own opcodes: 15h is its RDCR and 2Bh RDSCUR, and 35h/31h/11h are never
  * sent to it. A WRDI ends it, so an opcode the part lacks does not leave
  * WEL set. Nothing is written to the status registers of a part that has
- * no protection set. The registers are logged before and after, and a part
- * that keeps a protection bit (WP# held low, a status register locked for
- * good) is reported as still protected.
+ * no protection set, nor to any whose registers could not all be read. The
+ * registers are logged before and after, and a part that keeps a
+ * protection bit (WP# held low, a status register locked for good) or WEL
+ * is reported as still protected. Macronix's individual block locks are
+ * cleared by the Global Block Unlock but not read back.
  */
 #define UNLOCK_MID_WINBOND	0xef
 #define UNLOCK_MID_GD		0xc8
-#define UNLOCK_MID_XMC		0x20
+#define UNLOCK_MID_XMC		0x20	/* ST and Micron too: told by the type */
 #define UNLOCK_MID_ZBIT		0x5e
 #define UNLOCK_MID_BOYA		0x68
+#define UNLOCK_MID_PUYA		0x85
 #define UNLOCK_MID_MXIC		0xc2
 
 #define UNLOCK_CMD_GBULK	0x98
@@ -2623,52 +2626,65 @@ static int spinor_unlock_write(struct drv_nand_dev_info *info, u8 cmd,
 
 void spinor_global_unlock(struct drv_nand_dev_info *info)
 {
-	u8 id[8] = {0}, mid, sr1, sr2 = 0, sr3 = 0, clear, bp;
-	bool sr2f, wps, mx;
-	int err = 0;
+	u8 id[8] = {0}, mid, clear, bp;
+	int sr1, sr2 = 0, sr3 = 0, err = 0;
+	bool sr2f, wps, mx, xmc;
 
 	if (nand_cmd_read_id(id, info))
 		return;
 	mid = id[0];
 	mx = mid == UNLOCK_MID_MXIC;
+	/* XMC's memory types; ST's M25P (0x20) and Micron's (0xba, 0xbb) differ */
+	xmc = mid == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x50 ||
+					id[1] == 0x60 || id[1] == 0x70);
 	/* SR2 (35h/31h): QE, CMP, SRP1; SR1 bit 6 is BP4 or SEC */
-	sr2f = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_GD ||
-	       mid == UNLOCK_MID_XMC || mid == UNLOCK_MID_ZBIT ||
-	       mid == UNLOCK_MID_BOYA;
+	sr2f = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_GD || xmc ||
+	       mid == UNLOCK_MID_ZBIT || mid == UNLOCK_MID_BOYA ||
+	       mid == UNLOCK_MID_PUYA;
 	/* SR3 (15h/11h) with WPS */
-	wps = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_XMC;
+	wps = mid == UNLOCK_MID_WINBOND || xmc;
 	clear = sr2f ? 0xfc : 0xbc;
 	bp = sr2f ? 0x7c : 0x3c;
+	/* GD25Q256: SR1 bit 6 is its QE */
+	if (mid == UNLOCK_MID_GD && id[1] == 0x40 && id[2] == 0x19) {
+		clear = 0xbc;
+		bp = 0x3c;
+	}
 
 	sr1 = spinor_unlock_read(info, FLASH_CMD_RDSR);
-	if (sr1 == 0xff)
-		return;
-	if (sr2f || mx)
+	if (sr1 >= 0 && (sr2f || mx))
 		sr2 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSR3 :
 					 FLASH_CMD_RDSR2);
-	if (wps || mx)
+	if (sr1 >= 0 && sr2 >= 0 && (wps || mx))
 		sr3 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSCUR :
 					 UNLOCK_CMD_RDSR3);
+	if (sr1 < 0 || sr1 == 0xff || sr2 < 0 || sr3 < 0) {
+		pr_warn("nvt_flash: flash %#x status unreadable, left as it is\n",
+			mid);
+		return;
+	}
 	pr_info("nvt_flash: flash %#x status SR1 %#x SR2/CR %#x SR3/SCUR %#x\n",
 		mid, sr1, sr2, sr3);
 
 	err |= spinor_unlock_write(info, UNLOCK_CMD_GBULK, 0, 0);
 	if ((sr1 & clear) || (sr2f && (sr2 & 0x41))) {
 		u8 s1 = sr1 & ~clear & ~0x03;	/* WIP, WEL: read only */
+		int now;
 
 		if (sr2f)
 			err |= spinor_unlock_write(info, FLASH_CMD_WRSR,
 						   s1 << 8 | (sr2 & ~0x41), 2);
 		else
 			err |= spinor_unlock_write(info, FLASH_CMD_WRSR, s1, 1);
-		if (sr2f && (spinor_unlock_read(info, FLASH_CMD_RDSR2) & 0x41))
+		now = sr2f ? spinor_unlock_read(info, FLASH_CMD_RDSR2) : 0;
+		if (now > 0 && (now & 0x41))
 			err |= spinor_unlock_write(info, FLASH_CMD_WRSR2,
 						   sr2 & ~0x41, 1);
 	}
 	if (wps && (sr3 & 0x04))
 		err |= spinor_unlock_write(info, UNLOCK_CMD_WRSR3,
 					   sr3 & ~0x04, 1);
-	spinor_unlock_cmd(info, FLASH_CMD_WRDI);
+	err |= spinor_unlock_cmd(info, FLASH_CMD_WRDI);
 
 	sr1 = spinor_unlock_read(info, FLASH_CMD_RDSR);
 	if (sr2f || mx)
@@ -2677,8 +2693,10 @@ void spinor_global_unlock(struct drv_nand_dev_info *info)
 	if (wps || mx)
 		sr3 = spinor_unlock_read(info, mx ? UNLOCK_CMD_RDSCUR :
 					 UNLOCK_CMD_RDSR3);
-	if (err || (sr1 & bp) || (sr2f && (sr2 & 0x40)) ||
-	    (wps && (sr3 & 0x04)))
+	if (sr1 < 0 || sr2 < 0 || sr3 < 0)
+		pr_warn("nvt_flash: status unreadable after the unlock\n");
+	else if (err || (sr1 & (bp | 0x02)) || (sr2f && (sr2 & 0x40)) ||
+		 (wps && (sr3 & 0x04)))
 		pr_warn("nvt_flash: still protected%s, SR1 %#x SR2/CR %#x SR3/SCUR %#x\n",
 			err ? " (a command failed)" : "", sr1, sr2, sr3);
 	else

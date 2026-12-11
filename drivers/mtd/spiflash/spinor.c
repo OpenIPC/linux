@@ -951,11 +951,6 @@ static int nvt_flash_setup(struct platform_device *pdev,
 		return flash_index;
 	}
 
-	/* The write protection a vendor bootloader left (nvt_flash_spi_cmd.c) */
-	mutex_lock(dev->lock);
-	spinor_global_unlock(dev->info);
-	mutex_unlock(dev->lock);
-
 	/* map the memory for nor flash chip */
 #if 1 //def CONFIG_NVT_IVOT_PLAT_NA51103
 	#if defined(CONFIG_ZONE_DMA32)
@@ -1073,6 +1068,14 @@ static int nvt_flash_setup(struct platform_device *pdev,
 		}
 	}
 #endif
+
+	/*
+	 * The write protection a vendor bootloader left (nvt_flash_spi_cmd.c),
+	 * with WP# driven high above, before the partitions are registered
+	 */
+	mutex_lock(dev->lock);
+	spinor_global_unlock(dev->info);
+	mutex_unlock(dev->lock);
 
 #ifndef CONFIG_OF
 	if (flash_info->partitions) {
