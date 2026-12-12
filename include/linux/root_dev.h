@@ -27,4 +27,7 @@ extern dev_t ROOT_DEV;
  */
 extern bool root_dev_from_flash;
 
+/* The flash root's filesystem type, or NULL: mount_root() tries only it. */
+extern const char *root_dev_flash_fstype;
+
 #endif
