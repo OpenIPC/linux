@@ -819,8 +819,8 @@ void deregister_mtd_parser(struct mtd_part_parser *p)
 EXPORT_SYMBOL_GPL(deregister_mtd_parser);
 
 #ifdef CONFIG_MTD_SPLIT_LAYOUT
-int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
-			     u64 *offset)
+int mtd_split_cmdline(struct mtd_info *master, const char *alias, u64 *start,
+		      u64 *env, u64 *env_size)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
 	struct mtd_part_parser *parser = mtd_part_parser_get("cmdlinepart");
@@ -829,8 +829,10 @@ int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
 	struct mtd_part_parser *parser = get_partition_parser("cmdlinepart");
 	struct mtd_partition *parts = NULL;
 #endif
-	int n, i, err = -ENOENT;
+	const char *name = master->name;
+	int n, i, kernel = -1, firmware = -1, err = -ENOENT;
 
+	*env_size = 0;
 	if (!parser)
 		return -ENOENT;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
@@ -838,12 +840,29 @@ int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
 #else
 	n = (*parser->parse_fn)(master, &parts, 0);
 #endif
-	for (i = 0; i < n; i++)
-		if (!strcmp(parts[i].name, name)) {
-			*offset = parts[i].offset;
-			err = 0;
-			break;
+	if (!n && alias) {
+		master->name = alias;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
+		n = (*parser->parse_fn)(master, &parts, NULL);
+#else
+		n = (*parser->parse_fn)(master, &parts, 0);
+#endif
+		master->name = name;
+	}
+	for (i = 0; i < n; i++) {
+		if (!strcmp(parts[i].name, "kernel") && kernel < 0)
+			kernel = i;
+		else if (!strcmp(parts[i].name, "firmware") && firmware < 0)
+			firmware = i;
+		else if (!strcmp(parts[i].name, "env") && !*env_size) {
+			*env = parts[i].offset;
+			*env_size = parts[i].size;
 		}
+	}
+	if (kernel >= 0 || firmware >= 0) {
+		*start = parts[kernel >= 0 ? kernel : firmware].offset;
+		err = 0;
+	}
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
 	if (n > 0)
 		parser->cleanup(parts, n);
