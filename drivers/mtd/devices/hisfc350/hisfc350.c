@@ -1047,7 +1047,7 @@ static int hisfc350_driver_probe(struct platform_device *plat_dev)
 
 	hisfc_probe_spi_size(host, mtd);
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin: its own partitions, not the command line's */
 	ret = mtd_split_layout_register(host->mtd);
 	if (!ret) {
 		host->add_partition = 1;
