@@ -226,16 +226,6 @@ static int split_at(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 	return split_find(mtd, start, rootfs, data);
 }
 
-/* del_mtd_device() keeps add_mtd_device()'s mark: clear it for a second add */
-static void split_unmark(struct mtd_info *master)
-{
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 16, 0)
-	master->dev.type = NULL;
-#else
-	master->backing_dev_info = NULL;
-#endif
-}
-
 /* The root is the "rootfs" just registered, as MTD_ROOTFS_ROOT_DEV does it. */
 static void split_set_root(int index)
 {
@@ -360,8 +350,6 @@ int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 	if (err == -ENODEV && device_is_registered(&master->dev)) {
 		if (del_mtd_device(master))
 			err = -EBUSY;
-		else
-			split_unmark(master);
 	}
 	/* none of the table left, or -EBUSY: some of it still on master */
 	if (err)
