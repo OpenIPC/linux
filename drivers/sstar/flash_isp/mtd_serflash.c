@@ -505,7 +505,7 @@ static int serflash_probe(struct platform_device *pdev)
 
     /* firmware.bin: its own partitions, not the command line's */
     {
-        int split = mtd_split_layout_register(&flash->mtd);
+        int split = mtd_split_layout_register_alias(&flash->mtd, "nor0");
 
         if (!split)
         {
