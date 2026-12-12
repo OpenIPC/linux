@@ -250,22 +250,7 @@ static struct arasan_platform_data xm_wifi_pdata = {
 	.p_powerup = xm_wifi_powerup,
 };
 
-static struct resource xm_wifi_resource[2];
-
-static void xm_wifi_release(struct device *dev)
-{
-}
-
-static struct platform_device xm_wifi_device = {
-	.name = ARASAN_DRIVER_NAME,
-	.num_resources = ARRAY_SIZE(xm_wifi_resource),
-	.resource = xm_wifi_resource,
-	.dev = {
-		.coherent_dma_mask = DMA_BIT_MASK(32),
-		.platform_data = &xm_wifi_pdata,
-		.release = xm_wifi_release,
-	},
-};
+static struct platform_device *xm_wifi_device;
 
 static bool xm_slot_taken(int id)
 {
@@ -282,6 +267,7 @@ static bool xm_slot_taken(int id)
 
 static int __init xm_wifi_init(void)
 {
+	struct resource res[2] = {};
 	int i, ret;
 
 	for (i = 0; i < ARRAY_SIZE(xm_wifi_slots); i++) {
@@ -315,15 +301,14 @@ static int __init xm_wifi_init(void)
 		goto unmap;
 	}
 
-	xm_wifi_resource[0].name = "sdio_addr";
-	xm_wifi_resource[0].start = xm_wifi->base;
-	xm_wifi_resource[0].end = xm_wifi->base + 0x100000 - 1;
-	xm_wifi_resource[0].flags = IORESOURCE_MEM;
-	xm_wifi_resource[1].name = "sdio_irq";
-	xm_wifi_resource[1].start = xm_wifi->irq;
-	xm_wifi_resource[1].end = xm_wifi->irq;
-	xm_wifi_resource[1].flags = IORESOURCE_IRQ;
-	xm_wifi_device.id = xm_wifi->slot;
+	res[0].name = "sdio_addr";
+	res[0].start = xm_wifi->base;
+	res[0].end = xm_wifi->base + 0x100000 - 1;
+	res[0].flags = IORESOURCE_MEM;
+	res[1].name = "sdio_irq";
+	res[1].start = xm_wifi->irq;
+	res[1].end = xm_wifi->irq;
+	res[1].flags = IORESOURCE_IRQ;
 
 	if (xm_slot_taken(xm_wifi->slot)) {
 		pr_err("xm_v200_sdio_wifi: slot %d is registered already\n",
@@ -331,9 +316,21 @@ static int __init xm_wifi_init(void)
 		ret = -EBUSY;
 		goto unmap;
 	}
-	ret = platform_device_register(&xm_wifi_device);
+	xm_wifi_device = platform_device_alloc(ARASAN_DRIVER_NAME, xm_wifi->slot);
+	if (!xm_wifi_device) {
+		ret = -ENOMEM;
+		goto unmap;
+	}
+	xm_wifi_device->dev.coherent_dma_mask = DMA_BIT_MASK(32);
+	ret = platform_device_add_resources(xm_wifi_device, res, ARRAY_SIZE(res));
+	if (!ret)
+		ret = platform_device_add_data(xm_wifi_device, &xm_wifi_pdata,
+					       sizeof(xm_wifi_pdata));
+	if (!ret)
+		ret = platform_device_add(xm_wifi_device);
 	if (!ret)
 		return 0;
+	platform_device_put(xm_wifi_device);
 unmap:
 	if (xm_sys)
 		iounmap(xm_sys);
@@ -344,7 +341,7 @@ unmap:
 
 static void __exit xm_wifi_exit(void)
 {
-	platform_device_unregister(&xm_wifi_device);
+	platform_device_unregister(xm_wifi_device);
 	if (value)
 		writel(xm_pad_level(false), xm_power_pad());
 	iounmap(xm_sys);

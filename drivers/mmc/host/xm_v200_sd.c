@@ -60,6 +60,7 @@ struct xm_sd_chip {
 	unsigned int clk_phase_reg;
 	u32 clk_phase_default;
 	unsigned int clk_phase_reg2;	/* also set to the default, or 0 */
+	bool clk_phase2_fixed;		/* the default there even with clk_phase */
 	unsigned int data_phase_reg;	/* four registers from here */
 	u32 data_phase_default;
 	int pad_2a0;			/* 1: set +0x2a0 to 0x80; 2: if muxed */
@@ -134,7 +135,7 @@ static const struct xm_sd_chip xm_sd_chips[] = {
 		.clk_pad = 84, .cmd_pad = 85, .data_pad = { 80, 81, 82, 83 },
 		.mux = GPIO_MUX3_EN, .drive_default = GPIO_DRIVE_4MA,
 		.clk_phase_reg = 0xc34, .clk_phase_default = 8,
-		.clk_phase_reg2 = 0xc3c,
+		.clk_phase_reg2 = 0xc3c, .clk_phase2_fixed = true,
 		.data_phase_reg = 0xcb0, .data_phase_default = 0,
 	},
 	{	/* sdio0_sd.ko of an X6S-WEQ-H (XM232W1), V5.03.C01 */
@@ -228,6 +229,8 @@ static void xm_sd_powerup(void)
 
 	if (clk_phase != -1) {
 		writel(clk_phase, xm_pads + c->clk_phase_reg);
+		if (c->clk_phase2_fixed)
+			writel(c->clk_phase_default, xm_pads + c->clk_phase_reg2);
 	} else {
 		writel(c->clk_phase_default, xm_pads + c->clk_phase_reg);
 		if (c->clk_phase_reg2)
@@ -275,22 +278,7 @@ static struct arasan_platform_data xm_sd_pdata = {
 	.p_powerup = xm_sd_powerup,
 };
 
-static struct resource xm_sd_resource[2];
-
-static void xm_sd_release(struct device *dev)
-{
-}
-
-static struct platform_device xm_sd_device = {
-	.name = ARASAN_DRIVER_NAME,
-	.num_resources = ARRAY_SIZE(xm_sd_resource),
-	.resource = xm_sd_resource,
-	.dev = {
-		.coherent_dma_mask = DMA_BIT_MASK(32),
-		.platform_data = &xm_sd_pdata,
-		.release = xm_sd_release,
-	},
-};
+static struct platform_device *xm_sd_device;
 
 static bool xm_slot_taken(int id)
 {
@@ -307,6 +295,7 @@ static bool xm_slot_taken(int id)
 
 static int __init xm_sd_init(void)
 {
+	struct resource res[2] = {};
 	int i, ret;
 
 	for (i = 0; i < ARRAY_SIZE(xm_sd_chips); i++) {
@@ -345,24 +334,35 @@ static int __init xm_sd_init(void)
 	xm_sd_pdata.need_detect = detect && xm_sd->cd_pad;
 	xm_sd_pdata.sdio_4bit_data = bit == 4;
 
-	xm_sd_resource[0].name = "sd_addr";
-	xm_sd_resource[0].start = xm_sd->base;
-	xm_sd_resource[0].end = xm_sd->base + 0x100000 - 1;
-	xm_sd_resource[0].flags = IORESOURCE_MEM;
-	xm_sd_resource[1].name = "sd_irq";
-	xm_sd_resource[1].start = xm_sd->irq;
-	xm_sd_resource[1].end = xm_sd->irq;
-	xm_sd_resource[1].flags = IORESOURCE_IRQ;
-	xm_sd_device.id = xm_sd->slot;
+	res[0].name = "sd_addr";
+	res[0].start = xm_sd->base;
+	res[0].end = xm_sd->base + 0x100000 - 1;
+	res[0].flags = IORESOURCE_MEM;
+	res[1].name = "sd_irq";
+	res[1].start = xm_sd->irq;
+	res[1].end = xm_sd->irq;
+	res[1].flags = IORESOURCE_IRQ;
 
 	if (xm_slot_taken(xm_sd->slot)) {
 		pr_err("xm_v200_sd: slot %d is registered already\n", xm_sd->slot);
 		ret = -EBUSY;
 		goto unmap;
 	}
-	ret = platform_device_register(&xm_sd_device);
+	xm_sd_device = platform_device_alloc(ARASAN_DRIVER_NAME, xm_sd->slot);
+	if (!xm_sd_device) {
+		ret = -ENOMEM;
+		goto unmap;
+	}
+	xm_sd_device->dev.coherent_dma_mask = DMA_BIT_MASK(32);
+	ret = platform_device_add_resources(xm_sd_device, res, ARRAY_SIZE(res));
+	if (!ret)
+		ret = platform_device_add_data(xm_sd_device, &xm_sd_pdata,
+					       sizeof(xm_sd_pdata));
+	if (!ret)
+		ret = platform_device_add(xm_sd_device);
 	if (!ret)
 		return 0;
+	platform_device_put(xm_sd_device);
 unmap:
 	if (xm_sys)
 		iounmap(xm_sys);
@@ -373,7 +373,7 @@ unmap:
 
 static void __exit xm_sd_exit(void)
 {
-	platform_device_unregister(&xm_sd_device);
+	platform_device_unregister(xm_sd_device);
 	/* the arasan driver's remove only powers down the controller itself */
 	if (pdn)
 		xm_sd_power(false);
