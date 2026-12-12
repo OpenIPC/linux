@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
 /*
  * The split NOR layout, for kernels without device tree partitions.
  *
@@ -83,13 +84,22 @@ static u32 le32_at(const u8 *p)
 	return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)p[3] << 24);
 }
 
-/* a compressor id this kernel's squashfs is built to read; LZMA (2) never is */
+/* a compressor id this kernel's built-in squashfs can read */
 static bool split_compressor(unsigned int id)
 {
+#ifndef CONFIG_SQUASHFS
+	return false;
+#endif
 	switch (id) {
 	case 1:
 #if defined(CONFIG_SQUASHFS_ZLIB) || \
     LINUX_VERSION_CODE < KERNEL_VERSION(3, 4, 0)
+		return true;
+#else
+		return false;
+#endif
+	case 2:
+#ifdef CONFIG_SQUASHFS_LZMA
 		return true;
 #else
 		return false;
@@ -125,10 +135,10 @@ static bool split_compressor(unsigned int id)
 /*
  * The squashfs superblock at off, as squashfs_fill_super() will judge it
  * (version 4.0, a block size of 4K-1M that matches its log, a compressor it
- * is built with) and inside the chip: its bytes_used, 0 when it is none,
- * -errno when reading failed.
+ * is built with, unless any compressor will do) and inside the chip: its
+ * bytes_used, 0 when it is none, -errno when reading failed.
  */
-static s64 split_squashfs_at(struct mtd_info *mtd, u64 off)
+static s64 split_squashfs_at(struct mtd_info *mtd, u64 off, bool any)
 {
 	u8 sb[SQUASHFS_SB_READ];
 	u64 used;
@@ -143,7 +153,7 @@ static s64 split_squashfs_at(struct mtd_info *mtd, u64 off)
 	    le16_at(sb + 28) != 4 || le16_at(sb + 30) != 0 ||
 	    le16_at(sb + 22) < 12 || le16_at(sb + 22) > 20 ||
 	    le32_at(sb + 12) != 1U << le16_at(sb + 22) ||
-	    !split_compressor(le16_at(sb + 20)))
+	    (!any && !split_compressor(le16_at(sb + 20))))
 		return 0;
 	/* bytes_used: 64 bits, so a corrupt high word cannot wrap past the chip */
 	used = le32_at(sb + 40) | ((u64)le32_at(sb + 44) << 32);
@@ -184,7 +194,7 @@ static int split_find(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 	if (*rootfs + SPLIT_BLOCK > mtd->size)
 		return -ENOENT;
 
-	used = split_squashfs_at(mtd, *rootfs);
+	used = split_squashfs_at(mtd, *rootfs, false);
 	if (used < 0)
 		return used;
 	if (!used)
@@ -196,7 +206,7 @@ static int split_find(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 	 * The fixed slots are what the bootloader boots then.
 	 */
 	if (*rootfs < fixed && *rootfs + used > fixed) {
-		slot = split_squashfs_at(mtd, fixed);
+		slot = split_squashfs_at(mtd, fixed, true);
 		if (slot < 0)
 			return slot;
 		if (slot)
@@ -214,6 +224,16 @@ static int split_at(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 	if (start < SPLIT_FW_MIN || (start & (SPLIT_BLOCK - 1)))
 		return -ENOENT;
 	return split_find(mtd, start, rootfs, data);
+}
+
+/* del_mtd_device() keeps add_mtd_device()'s mark: clear it for a second add */
+static void split_unmark(struct mtd_info *master)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 16, 0)
+	master->dev.type = NULL;
+#else
+	master->backing_dev_info = NULL;
+#endif
 }
 
 /* The root is the "rootfs" just registered, as MTD_ROOTFS_ROOT_DEV does it. */
@@ -235,9 +255,11 @@ int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 	struct mtd_partition *parts;
 	const char *how = "mtdparts";
 	u64 start, cmdline = 0, env = 0, env_size = 0, rootfs, data;
+	u32 env_mask = 0;
 	int n = 0, i = 0, err = -ENOENT, first = -ENOENT, root;
 
-	if (!mtd_split_cmdline(master, alias, &cmdline, &env, &env_size))
+	if (!mtd_split_cmdline(master, alias, &cmdline, &env, &env_size,
+			       &env_mask))
 		err = first = split_at(master, cmdline, &rootfs, &data);
 	start = cmdline;
 	if (err && cmdline != SPLIT_FW_DEFAULT) {
@@ -271,10 +293,12 @@ int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 	}
 	printk(KERN_NOTICE "split NOR layout: firmware at 0x%llx (%s)\n", start,
 	       how);
-	if (!env_size || env + env_size > start ||
+	/* the command line's env, when it is whole blocks wholly before the start */
+	if (!env_size || env + env_size < env || env + env_size > start ||
 	    ((env | env_size) & (master->erasesize - 1))) {
 		env = start - SPLIT_ENV_SIZE;
 		env_size = SPLIT_ENV_SIZE;
+		env_mask = 0;
 	}
 
 	parts = kzalloc(6 * sizeof(*parts), GFP_KERNEL);
@@ -287,6 +311,7 @@ int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 	}
 	parts[n].name = "env";
 	parts[n].offset = env;
+	parts[n].mask_flags = env_mask;
 	parts[n++].size = env_size;
 	parts[n].name = "firmware";
 	parts[n].offset = start;
@@ -332,9 +357,12 @@ int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 	 * its partitions (mtd_device_parse_register()), and the caller's
 	 * fallback would add it a second time: it goes too.
 	 */
-	if (err == -ENODEV && device_is_registered(&master->dev) &&
-	    del_mtd_device(master))
-		err = -EBUSY;
+	if (err == -ENODEV && device_is_registered(&master->dev)) {
+		if (del_mtd_device(master))
+			err = -EBUSY;
+		else
+			split_unmark(master);
+	}
 	/* none of the table left, or -EBUSY: some of it still on master */
 	if (err)
 		return err;
