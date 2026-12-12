@@ -306,11 +306,43 @@ struct gk_gpio_inst gk_gpio_insts[CONFIG_GK_GPIO_INSTANCES] =
     },
 };
 
+/*
+ * The board pin table the bootloader hands over holds GK_GPIO_FUNC_E
+ * function IDs, not packed GPIO_TYPE_* values. Translate each entry once,
+ * here at table-parse time; anything >= GK_GPIO_FUN_ALL is already a packed
+ * type. gk_gpio_func_config() itself must not translate: its numeric space
+ * also carries the SW/HW mode selectors (GPIO_FUNC_SW_INPUT/SW_OUTPUT/HW)
+ * used by runtime callers, and those are not table IDs.
+ */
+static GPIO_TYPE_E gk_gpio_boot_type(u32 func)
+{
+    if (func >= GK_GPIO_FUN_ALL)
+        return (GPIO_TYPE_E)func;
+    return gk_gpio_table[func];
+}
+
+/*
+ * The board roles (SD detect, SPI CS, PWM...) parsed in gk_init_gpio() are
+ * consumed as raw pin numbers by the SD/SPI/PWM/USB/PMU code: a pin outside
+ * the registered range would make those consumers drive an unrelated GPIO.
+ * Reset such a role to "undefined" instead; roles absent from the table
+ * already carry the "undefined" marker and are only logged.
+ */
+static void __init gk_gpio_check_role(const char *name, u32 *pin)
+{
+    if ((*pin == gk_all_gpio_cfg.gpio_count) || (*pin < CONFIG_ARCH_NR_GPIO))
+        return;
+    printk("[GPIO CFG] %s pin %u out of range, ignored\n", name, *pin);
+    *pin = gk_all_gpio_cfg.gpio_count;
+}
+
 int __init gk_init_gpio(void)
 {
     int     retval = 0;
+    int     ret;
     int     i, index;
     int     gpio_count;
+    GPIO_TYPE_E gpio_type;
 
     const char chip_type[][8] =
     {
@@ -331,18 +363,21 @@ int __init gk_init_gpio(void)
     memcpy((u8*)&gk_all_gpio_cfg, (u8*)usrmemphyaddr, (u32)(&gk_all_gpio_cfg.first) - (u32)(&gk_all_gpio_cfg.gpio_count));
 
     gk_all_gpio_cfg.board_type[31] = '\0';
-    /*get gpio configure infor*/
+    /*
+     * The counts come from the bootloader's RAM table: never trust them.
+     * Clamp the struct fields themselves: they double as the "undefined"
+     * marker for the board roles parsed below and are printed at boot.
+     */
+    if (gk_all_gpio_cfg.gpio_count > ARRAY_SIZE(gk_all_gpio_cfg.gpio_chip))
+        gk_all_gpio_cfg.gpio_count = ARRAY_SIZE(gk_all_gpio_cfg.gpio_chip);
+    if (gk_all_gpio_cfg.intphy_gpio_count > ARRAY_SIZE(gk_all_gpio_cfg.int_phy_gpio))
+        gk_all_gpio_cfg.intphy_gpio_count = ARRAY_SIZE(gk_all_gpio_cfg.int_phy_gpio);
+    if (gk_all_gpio_cfg.extphy_gpio_count > ARRAY_SIZE(gk_all_gpio_cfg.ext_phy_gpio))
+        gk_all_gpio_cfg.extphy_gpio_count = ARRAY_SIZE(gk_all_gpio_cfg.ext_phy_gpio);
+
     gpio_count = gk_all_gpio_cfg.gpio_count;
     intphy_gpio_count = gk_all_gpio_cfg.intphy_gpio_count;
     extphy_gpio_count = gk_all_gpio_cfg.extphy_gpio_count;
-
-    /* the counts come from the bootloader's RAM table: never trust them */
-    if (gpio_count > ARRAY_SIZE(gk_all_gpio_cfg.gpio_chip))
-        gpio_count = ARRAY_SIZE(gk_all_gpio_cfg.gpio_chip);
-    if (intphy_gpio_count > ARRAY_SIZE(gk_all_gpio_cfg.int_phy_gpio))
-        intphy_gpio_count = ARRAY_SIZE(gk_all_gpio_cfg.int_phy_gpio);
-    if (extphy_gpio_count > ARRAY_SIZE(gk_all_gpio_cfg.ext_phy_gpio))
-        extphy_gpio_count = ARRAY_SIZE(gk_all_gpio_cfg.ext_phy_gpio);
 
     gk_all_gpio_cfg.ir_led_ctl      = gk_all_gpio_cfg.gpio_count;
     gk_all_gpio_cfg.ir_cut1         = gk_all_gpio_cfg.gpio_count;
@@ -410,6 +445,30 @@ int __init gk_init_gpio(void)
         if(gk_all_gpio_cfg.gpio_chip[i].type == GK_GPIO_SDIO1_POWER)
             gk_all_gpio_cfg.sd1_power   = gk_all_gpio_cfg.gpio_chip[i].pin;
     }
+
+    gk_gpio_check_role("IR LED CTL",    &gk_all_gpio_cfg.ir_led_ctl);
+    gk_gpio_check_role("IR CUT1",       &gk_all_gpio_cfg.ir_cut1);
+    gk_gpio_check_role("IR CUT2",       &gk_all_gpio_cfg.ir_cut2);
+    gk_gpio_check_role("SENSOR Reset",  &gk_all_gpio_cfg.sensor_reset);
+    gk_gpio_check_role("PHY Reset",     &gk_all_gpio_cfg.phy_reset);
+    gk_gpio_check_role("PHY Speed Led", &gk_all_gpio_cfg.phy_speed_led);
+    gk_gpio_check_role("SPI0 EN",       &gk_all_gpio_cfg.spi0_en0);
+    gk_gpio_check_role("SPI1 EN",       &gk_all_gpio_cfg.spi1_en0);
+    gk_gpio_check_role("pwm0",          &gk_all_gpio_cfg.pwm0);
+    gk_gpio_check_role("pwm1",          &gk_all_gpio_cfg.pwm1);
+    gk_gpio_check_role("pwm2",          &gk_all_gpio_cfg.pwm2);
+    gk_gpio_check_role("pwm3",          &gk_all_gpio_cfg.pwm3);
+    gk_gpio_check_role("pwm4",          &gk_all_gpio_cfg.pwm4);
+    gk_gpio_check_role("pwm5",          &gk_all_gpio_cfg.pwm5);
+    gk_gpio_check_role("pwm6",          &gk_all_gpio_cfg.pwm6);
+    gk_gpio_check_role("pwm7",          &gk_all_gpio_cfg.pwm7);
+    gk_gpio_check_role("USB HOST",      &gk_all_gpio_cfg.usb_host);
+    gk_gpio_check_role("SD Detect",     &gk_all_gpio_cfg.sd_detect);
+    gk_gpio_check_role("SD Power",      &gk_all_gpio_cfg.sd_power);
+    gk_gpio_check_role("SD1 Detect",    &gk_all_gpio_cfg.sd1_detect);
+    gk_gpio_check_role("SD1 Power",     &gk_all_gpio_cfg.sd1_power);
+    /* pmu_ctl comes from the bootloader data as is, with no parse pass */
+    gk_gpio_check_role("PMU CTL",       &gk_all_gpio_cfg.pmu_ctl);
 #if 1
     printk("###################################\n");
     if(gk_all_gpio_cfg.soc_type >= sizeof(chip_type)/ sizeof(chip_type[0]))
@@ -602,21 +661,37 @@ int __init gk_init_gpio(void)
     printk("[GPIO]#############################\n");
 #endif
 
-    goke_init_gpio();
+    retval = goke_init_gpio();
+    if (retval)
+        return retval;
 
+    /*
+     * The table entries hold GK_GPIO_FUNC_E function IDs: translate each one
+     * to its packed GPIO_TYPE_* descriptor here, once, so that
+     * gk_gpio_func_config() only ever sees packed types. Report entries this
+     * generation has no mapping for or that carry an invalid pin instead of
+     * printing them as configured.
+     */
     for(index=0; index < gpio_count; index++)
     {
-        if(gk_all_gpio_cfg.gpio_chip[index].type != GPIO_TYPE_UNDEFINED)
+        if(gk_all_gpio_cfg.gpio_chip[index].type == GPIO_TYPE_UNDEFINED)
+            continue;
+
+        gpio_type = gk_gpio_boot_type(gk_all_gpio_cfg.gpio_chip[index].type);
+        ret = gk_gpio_func_config(gk_all_gpio_cfg.gpio_chip[index].pin, gpio_type);
+        if (ret)
         {
-            gk_gpio_func_config(gk_all_gpio_cfg.gpio_chip[index].pin, gk_all_gpio_cfg.gpio_chip[index].type);
-            if (gk_all_gpio_cfg.gpio_chip[index].type < GK_GPIO_FUN_ALL)
-                printk("[GPIO CFG] gpio_%02d=%s\n", gk_all_gpio_cfg.gpio_chip[index].pin,
-                    gk_gpio_name_table[gk_all_gpio_cfg.gpio_chip[index].type]);
-            else
-                printk("[GPIO CFG] gpio_%02d=<id %u out of range>\n",
-                    gk_all_gpio_cfg.gpio_chip[index].pin,
-                    gk_all_gpio_cfg.gpio_chip[index].type);
+            printk("[GPIO CFG] gpio_%02d entry %d rejected (%d)\n",
+                gk_all_gpio_cfg.gpio_chip[index].pin, index, ret);
+            continue;
         }
+        if (gk_all_gpio_cfg.gpio_chip[index].type < GK_GPIO_FUN_ALL)
+            printk("[GPIO CFG] gpio_%02d=%s\n", gk_all_gpio_cfg.gpio_chip[index].pin,
+                gk_gpio_name_table[gk_all_gpio_cfg.gpio_chip[index].type]);
+        else
+            printk("[GPIO CFG] gpio_%02d=<id %u out of range>\n",
+                gk_all_gpio_cfg.gpio_chip[index].pin,
+                gk_all_gpio_cfg.gpio_chip[index].type);
     }
 
     if(cmdline_phytype == 0)
@@ -624,10 +699,13 @@ int __init gk_init_gpio(void)
         gpio_count = intphy_gpio_count;
         for(index=0; index < gpio_count; index++)
         {
-            if(gk_all_gpio_cfg.int_phy_gpio[index].type != GPIO_TYPE_UNDEFINED)
-            {
-                gk_gpio_func_config(gk_all_gpio_cfg.int_phy_gpio[index].pin, gk_all_gpio_cfg.int_phy_gpio[index].type);
-            }
+            if(gk_all_gpio_cfg.int_phy_gpio[index].type == GPIO_TYPE_UNDEFINED)
+                continue;
+            gpio_type = gk_gpio_boot_type(gk_all_gpio_cfg.int_phy_gpio[index].type);
+            ret = gk_gpio_func_config(gk_all_gpio_cfg.int_phy_gpio[index].pin, gpio_type);
+            if (ret)
+                printk("[GPIO CFG] int phy gpio_%02d entry %d rejected (%d)\n",
+                    gk_all_gpio_cfg.int_phy_gpio[index].pin, index, ret);
         }
     }
     else
@@ -635,10 +713,13 @@ int __init gk_init_gpio(void)
         gpio_count = extphy_gpio_count;
         for(index=0; index < gpio_count; index++)
         {
-            if(gk_all_gpio_cfg.ext_phy_gpio[index].type != GPIO_TYPE_UNDEFINED)
-            {
-                gk_gpio_func_config(gk_all_gpio_cfg.ext_phy_gpio[index].pin, gk_all_gpio_cfg.ext_phy_gpio[index].type);
-            }
+            if(gk_all_gpio_cfg.ext_phy_gpio[index].type == GPIO_TYPE_UNDEFINED)
+                continue;
+            gpio_type = gk_gpio_boot_type(gk_all_gpio_cfg.ext_phy_gpio[index].type);
+            ret = gk_gpio_func_config(gk_all_gpio_cfg.ext_phy_gpio[index].pin, gpio_type);
+            if (ret)
+                printk("[GPIO CFG] ext phy gpio_%02d entry %d rejected (%d)\n",
+                    gk_all_gpio_cfg.ext_phy_gpio[index].pin, index, ret);
         }
     }
 

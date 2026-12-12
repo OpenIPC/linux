@@ -284,10 +284,6 @@ char gk_gpio_name_table[GK_GPIO_FUN_ALL][20] =
 };
 
 static DEFINE_MUTEX(gk_gpio_mtx);
-#ifdef CONFIG_GK_GPIO_V1_30
-/* Function ID -> packed type table for the v1_30 GPIO generation. */
-extern GPIO_TYPE_E gk_gpio_table[GK_GPIO_FUN_ALL];
-#endif
 extern struct gk_gpio_inst gk_gpio_insts[CONFIG_GK_GPIO_INSTANCES];
 
 void GH_GPIO_set_INPUT_CFG_in_sel(u8 index, u8 data)
@@ -419,19 +415,13 @@ int gk_gpio_func_config(u32 pin, u32 func)
         pr_err("%s: invalid GPIO %d for func %d.\n", __func__, pin, func);
         return -EINVAL;
     }
-#ifdef CONFIG_GK_GPIO_V1_30
     /*
-     * The board pin table the bootloader hands over holds GK_GPIO_FUNC_E
-     * function IDs, not packed GPIO_TYPE_* values. Translate them the way
-     * the vendor kernel does; anything >= GK_GPIO_FUN_ALL is already packed.
+     * `func` is a packed GPIO_TYPE_* descriptor here. The board-table
+     * function IDs are translated to packed types by the table owner (the
+     * active generation's gk_init_gpio()) before they reach this function:
+     * the SW/HW mode selectors (GPIO_FUNC_SW_INPUT/SW_OUTPUT/HW) used by
+     * runtime callers share the ID numeric range and are not table IDs.
      */
-    if (func < GK_GPIO_FUN_ALL) {
-        func = gk_gpio_table[func];
-        if (func == GPIO_TYPE_UNDEFINED)
-            return 0;          /* nothing to mux; the lock is not held yet */
-    }
-#endif
-
     spin_lock_irqsave(&bank->lock, flags);
 
     if(GPIO_GET_FUNC(func) > GPIO_FUNC_INOUT)
@@ -626,6 +616,12 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
     case GPIO_FUNC_IN:     // in
         if(GPIO_GET_IN_SEL(type) >= 2)
         {
+            if ((GPIO_GET_IN_SEL(type) - 2) >= CONFIG_GK_GPIO_MAX_INPUT_TYPE)
+            {
+                pr_err("%s: input selector %u out of range for GPIO:%u.\n",
+                    __func__, GPIO_GET_IN_SEL(type), pin);
+                return -EINVAL;
+            }
             out_data.bitc.out_sel   = GPIO_GET_OUT_SEL(type);
             out_data.bitc.oen_sel   = GPIO_GET_OEN_SEL(type);
             in_data.all             = gk_gpio_insts[bank->index].input_cfg[GPIO_GET_IN_SEL(type) - 2];
@@ -642,6 +638,13 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
         break;
     case GPIO_FUNC_INOUT:     // in+out
         // don't change, otherwise if out_sel at first might output a 0, then change to 1
+        if ((GPIO_GET_IN_SEL(type) < 2) ||
+            ((GPIO_GET_IN_SEL(type) - 2) >= CONFIG_GK_GPIO_MAX_INPUT_TYPE))
+        {
+            pr_err("%s: input selector %u out of range for GPIO:%u.\n",
+                __func__, GPIO_GET_IN_SEL(type), pin);
+            return -EINVAL;
+        }
         in_data.all             = gk_gpio_insts[bank->index].input_cfg[GPIO_GET_IN_SEL(type) - 2];
         in_data.bitc.in_sel     = pin;
         gk_gpio_writel(bank->base_reg + REG_GPIO_INPUT_CFG_OFFSET + ((GPIO_GET_IN_SEL(type) - 2) * 0x4),
@@ -745,30 +748,41 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
     /*
      * GK7102C keeps the per-pin pull/drive nibbles in a different register
      * and in a different order than gk710xs: the word sits at +3 and the
-     * nibble order rotates. Taken from the vendor's gk_gpio.c (#else//gk7102c).
+     * nibble order rotates. Taken from the vendor's gk_gpio.c
+     * (#else//gk7102c), which only describes pins below 44: for the upper
+     * pins the register layout is unknown, so the electrical settings are
+     * not applied and that is reported instead of a silent false success.
      */
-    io_data.all = gk_gpio_readl((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)));
-    if(pin<40)
+    if (pin < 44)
     {
-        switch(pin%4)
+        io_data.all = gk_gpio_readl((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)));
+        if(pin<40)
         {
-        case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
-        case 1: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
-        case 2: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
-        case 3: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
+            switch(pin%4)
+            {
+            case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
+            case 1: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
+            case 2: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
+            case 3: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
+            }
         }
+        else
+        {
+            switch(pin%4)
+            {
+            case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
+            case 1: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
+            case 2: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
+            case 3: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
+            }
+        }
+        gk_gpio_writel((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)), io_data.all);
     }
-    else if(pin<44)
+    else
     {
-        switch(pin%4)
-        {
-        case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
-        case 1: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
-        case 2: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
-        case 3: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
-        }
+        pr_warn("%s: pin %u: pull/drive settings not applied, unknown for GK7102C pins >= 44.\n",
+            __func__, pin);
     }
-    gk_gpio_writel((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)), io_data.all);
 #else
     io_data.all = gk_gpio_readl((bank->io_reg - (((pin-bank->chip.base)/0x04) * 0x04)));
     switch(pin%4)
