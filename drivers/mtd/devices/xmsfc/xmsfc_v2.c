@@ -291,7 +291,7 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 	mtd->size = params->size;
 	mtd->erasesize = params->erasesize;
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin: its own partitions, not the command line's */
 	ret = mtd_split_layout_register(mtd);
 	if (!ret)
 		return 0;
