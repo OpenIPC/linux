@@ -1,6 +1,8 @@
 #ifndef __MTD_SPLIT_LAYOUT_H__
 #define __MTD_SPLIT_LAYOUT_H__
 
+#include <linux/types.h>
+
 struct mtd_info;
 
 /*
@@ -11,6 +13,9 @@ struct mtd_info;
  */
 #ifdef CONFIG_MTD_SPLIT_LAYOUT
 int mtd_split_layout_register(struct mtd_info *master);
+/* where mtdparts= puts master's partition name, else -ENOENT (mtdpart.c) */
+int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
+			     u64 *offset);
 #else
 static inline int mtd_split_layout_register(struct mtd_info *master)
 {

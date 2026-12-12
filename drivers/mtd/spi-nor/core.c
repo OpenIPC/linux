@@ -3623,7 +3623,7 @@ static int spi_nor_probe(struct spi_mem *spimem)
 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_MISC))
 		spi_nor_add_misc(nor);
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin: its own partitions, not the command line's */
 	ret = mtd_split_layout_register(&nor->mtd);
 	if (!ret)
 		return 0;
