@@ -16,6 +16,7 @@
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
+#include <linux/version.h>
 #include <linux/err.h>
 #include <linux/of.h>
 
@@ -440,6 +441,12 @@ err_del_partitions:
 }
 
 #ifdef CONFIG_MTD_SPLIT_LAYOUT
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 16, 0)
+#define mtd_split_slave_master(slave)	((slave)->parent)
+#else
+#define mtd_split_slave_master(slave)	((slave)->master)
+#endif
+
 /*
  * master's partition named name, if add_mtd_device() took it: the split
  * layout checks its table by this, since add_mtd_partitions() reports
@@ -448,6 +455,7 @@ err_del_partitions:
  */
 int mtd_split_part(struct mtd_info *master, const char *name)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
 	struct mtd_info *child;
 	int found = -ENODEV;
 
@@ -460,6 +468,21 @@ int mtd_split_part(struct mtd_info *master, const char *name)
 			break;
 		}
 	mutex_unlock(&mtd_get_master(master)->master.partitions_lock);
+#else
+	struct mtd_part *slave;
+	int found = -ENODEV;
+
+	/* the index, read under the lock: a pointer could be freed under it */
+	mutex_lock(&mtd_partitions_mutex);
+	list_for_each_entry(slave, &mtd_partitions, list)
+		if (mtd_split_slave_master(slave) == master &&
+		    !strcmp(slave->mtd.name, name) &&
+		    device_is_registered(&slave->mtd.dev)) {
+			found = slave->mtd.index;
+			break;
+		}
+	mutex_unlock(&mtd_partitions_mutex);
+#endif
 	return found;
 }
 
@@ -471,6 +494,7 @@ int mtd_split_part(struct mtd_info *master, const char *name)
  */
 int mtd_split_del_parts(struct mtd_info *master)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
 	struct mtd_info *child, *next;
 	int ret, err = 0;
 
@@ -488,6 +512,26 @@ int mtd_split_del_parts(struct mtd_info *master)
 		free_partition(child);
 	}
 	mutex_unlock(&mtd_get_master(master)->master.partitions_lock);
+#else
+	struct mtd_part *slave, *next;
+	int ret, err = 0;
+
+	mutex_lock(&mtd_partitions_mutex);
+	list_for_each_entry_safe(slave, next, &mtd_partitions, list)
+		if (mtd_split_slave_master(slave) == master) {
+			if (device_is_registered(&slave->mtd.dev)) {
+				ret = del_mtd_device(&slave->mtd);
+				if (ret < 0) {
+					if (!err)
+						err = ret;
+					continue;
+				}
+			}
+			list_del(&slave->list);
+			free_partition(slave);
+		}
+	mutex_unlock(&mtd_partitions_mutex);
+#endif
 	return err;
 }
 #endif
@@ -551,25 +595,60 @@ void deregister_mtd_parser(struct mtd_part_parser *p)
 EXPORT_SYMBOL_GPL(deregister_mtd_parser);
 
 #ifdef CONFIG_MTD_SPLIT_LAYOUT
-int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
-			     u64 *offset)
+int mtd_split_cmdline(struct mtd_info *master, const char *alias, u64 *start,
+		      u64 *env, u64 *env_size, u32 *env_mask)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
 	struct mtd_part_parser *parser = mtd_part_parser_get("cmdlinepart");
 	const struct mtd_partition *parts = NULL;
-	int n, i, err = -ENOENT;
+#else
+	struct mtd_part_parser *parser = get_partition_parser("cmdlinepart");
+	struct mtd_partition *parts = NULL;
+#endif
+	const char *name = master->name;
+	int n, i, kernel = -1, firmware = -1, err = -ENOENT;
 
+	*env_size = 0;
 	if (!parser)
 		return -ENOENT;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
 	n = (*parser->parse_fn)(master, &parts, NULL);
-	for (i = 0; i < n; i++)
-		if (!strcmp(parts[i].name, name)) {
-			*offset = parts[i].offset;
-			err = 0;
-			break;
+#else
+	n = (*parser->parse_fn)(master, &parts, 0);
+#endif
+	if (!n && alias) {
+		master->name = alias;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
+		n = (*parser->parse_fn)(master, &parts, NULL);
+#else
+		n = (*parser->parse_fn)(master, &parts, 0);
+#endif
+		master->name = name;
+	}
+	for (i = 0; i < n; i++) {
+		if (!strcmp(parts[i].name, "kernel") && kernel < 0)
+			kernel = i;
+		else if (!strcmp(parts[i].name, "firmware") && firmware < 0)
+			firmware = i;
+		else if (!strcmp(parts[i].name, "env") && !*env_size) {
+			*env = parts[i].offset;
+			*env_size = parts[i].size;
+			*env_mask = parts[i].mask_flags;
 		}
+	}
+	if (kernel >= 0 || firmware >= 0) {
+		*start = parts[kernel >= 0 ? kernel : firmware].offset;
+		err = 0;
+	}
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
 	if (n > 0)
 		parser->cleanup(parts, n);
 	mtd_part_parser_put(parser);
+#else
+	if (n > 0)
+		kfree(parts);
+	put_partition_parser(parser);
+#endif
 	return err;
 }
 #endif
