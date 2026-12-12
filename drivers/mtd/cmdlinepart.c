@@ -311,31 +311,25 @@ static int parse_cmdline_partitions(struct mtd_info *master,
 	int i, err;
 	struct cmdline_mtd_partition *part;
 	const char *mtd_id = master->name;
-	char *tmp = cmdline;
+	char *tmp;
 	char cmdline_actual[1024];
-	char colon_position=0;
 
 	if(cmdline) {
-		strcpy(cmdline_actual,cmdline);
-		for(;*tmp != '\0';) {
-			if(*(tmp) == ';')
-				break;
-			colon_position++;
-			tmp++;
-		}
-
-		if(master->sfc_index == 0) {
-			*(cmdline_actual+colon_position) = '\0';
-		} else if(master->sfc_index == 1) {
-			for(i=0;*tmp != '\0';i++) {
-				tmp++;
-				*(cmdline_actual+i) = *tmp;
-			}
-		}
+		strlcpy(cmdline_actual, cmdline, sizeof(cmdline_actual));
+		tmp = strchr(cmdline_actual, ';');
+		if(tmp && master->sfc_index == 0)
+			*tmp = '\0';
+		else if(tmp && master->sfc_index == 1)
+			memmove(cmdline_actual, tmp + 1, strlen(tmp + 1) + 1);
 	}
 	/* parse command line */
 	if (!cmdline_parsed) {
-		err = mtdpart_setup_real(cmdline_actual);
+		while (partitions) {
+			part = partitions->next;
+			kfree(partitions->parts);
+			partitions = part;
+		}
+		err = mtdpart_setup_real(cmdline ? cmdline_actual : NULL);
 		if (err)
 			return err;
 	}
