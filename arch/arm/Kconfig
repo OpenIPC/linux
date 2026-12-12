@@ -804,7 +804,8 @@ config ARCH_GK710XS
 	select GK_GPIO
 #	select GK_GPIO_V1_00
 #	select GK_GPIO_V1_10
-	select GK_GPIO_V1_20
+	select GK_GPIO_V1_20 if !GK_GPIO_GK7102C
+	select GK_GPIO_V1_30 if GK_GPIO_GK7102C
 	select GK_UART
 	select GK_UART_V1_00
 #	select GK_UART_V1_10
