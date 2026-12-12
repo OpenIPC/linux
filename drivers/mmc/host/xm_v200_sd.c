@@ -23,7 +23,9 @@
  * negative pad number is active high; 0 for none), bit (bus width, 4 or
  * 1), clk_phase and data_phase (-1 for the chip's default), detect_gpio
  * and hw_reset (accepted; this kernel's arasan driver has no use for
- * them). chip selects the table and defaults to this build's machine.
+ * them). chip selects the table and defaults to this build's machine;
+ * slot picks the controller (0: 0x50000000, 1: 0x50200000) and defaults
+ * to the one the chip's boards usually wire the card to.
  */
 #include <linux/module.h>
 #include <linux/init.h>
@@ -66,6 +68,14 @@ struct xm_sd_chip {
 	bool rst_unlock;		/* REG_SYS_SOFT_RSTEN around it */
 };
 
+/*
+ * A chip's first entry is its default slot. The XM533's slot 0 and the
+ * XM535's slot 1 have no vendor SD module: their pads and phase registers
+ * are those the vendor wifi_pdn.ko sets up on that slot, the defaults
+ * those of the other chips' sdio0_sd.ko / sdio1_sd.ko there. They have no
+ * card-detect pad (the card must be in when the module loads) and no
+ * controller reset.
+ */
 static const struct xm_sd_chip xm_sd_chips[] = {
 	{	/* sdio0_sd.ko of an X6C-WEQ, V5.04.R02.20241125 */
 		.name = "xm530v200", .slot = 0,
@@ -78,6 +88,16 @@ static const struct xm_sd_chip xm_sd_chips[] = {
 		.pad_2a0 = 1,
 		.rst_reg = 0x108, .rst_val = 0x5d101000,
 	},
+	{	/* sdio1_sd.ko of an X2S-WR-BL / X2-WQ-BL, V5.00.R02 */
+		.name = "xm530v200", .slot = 1,
+		.base = 0x50200000, .irq = 74,
+		.clk_pad = 84, .cmd_pad = 85, .data_pad = { 80, 81, 82, 83 },
+		.cd_pad = 232, .cd_val = GPIO_DRIVE_8MA | GPIO_MUX1_EN,
+		.mux = GPIO_MUX3_EN, .drive_default = GPIO_DRIVE_8MA,
+		.clk_phase_reg = 0xc34, .clk_phase_default = 0x1a0,
+		.data_phase_reg = 0xcb0, .data_phase_default = 0x10,
+		.rst_reg = 0x110, .rst_val = 0x5d103000, .rst_unlock = true,
+	},
 	{	/* sdio1_sd.ko of an X3-WQ-B, V5.04.R02.20250828 */
 		.name = "xm533", .slot = 1,
 		.base = 0x50200000, .irq = 74,
@@ -87,6 +107,14 @@ static const struct xm_sd_chip xm_sd_chips[] = {
 		.clk_phase_reg = 0xc34, .clk_phase_default = 0x1a0,
 		.data_phase_reg = 0xcb0, .data_phase_default = 0x10,
 		.rst_reg = 0x110, .rst_val = 0x5d103000, .rst_unlock = true,
+	},
+	{	/* pads of wifi_pdn.ko (sdio0_wifi) of an X3-WQ-B, V5.00.R02 */
+		.name = "xm533", .slot = 0,
+		.base = 0x50000000, .irq = 73,
+		.clk_pad = 160, .cmd_pad = 161, .data_pad = { 162, 163, 164, 165 },
+		.mux = GPIO_MUX1_EN, .drive_default = GPIO_DRIVE_8MA,
+		.clk_phase_reg = 0xc30, .clk_phase_default = 0x1a0,
+		.data_phase_reg = 0xca0, .data_phase_default = 0x10,
 	},
 	{	/* sdio0_sd.ko of an X6E-WEQ (D1), V5.07.X02.20250906 */
 		.name = "xm535", .slot = 0,
@@ -99,6 +127,15 @@ static const struct xm_sd_chip xm_sd_chips[] = {
 		.data_phase_reg = 0xca0, .data_phase_default = 0,
 		.pad_2a0 = 2,
 		.rst_reg = 0x108, .rst_val = 0x5d101000,
+	},
+	{	/* pads of wifi_pdn.ko (sdio1_wifi) of an X4C-WER-A (D1), V5.00.R02 */
+		.name = "xm535", .slot = 1,
+		.base = 0x50200000, .irq = 74,
+		.clk_pad = 84, .cmd_pad = 85, .data_pad = { 80, 81, 82, 83 },
+		.mux = GPIO_MUX3_EN, .drive_default = GPIO_DRIVE_4MA,
+		.clk_phase_reg = 0xc34, .clk_phase_default = 8,
+		.clk_phase_reg2 = 0xc3c,
+		.data_phase_reg = 0xcb0, .data_phase_default = 0,
 	},
 	{	/* sdio0_sd.ko of an X6S-WEQ-H (XM232W1), V5.03.C01 */
 		.name = "xm232", .slot = 0,
@@ -115,6 +152,7 @@ static const struct xm_sd_chip xm_sd_chips[] = {
 };
 
 static char *chip = CONFIG_XM530_MACHINE_NAME;
+static int slot = -1;
 static int detect;
 static int sdiocur;
 static int clk;
@@ -125,6 +163,7 @@ static int data_phase = -1;
 static int detect_gpio = -1;
 static int hw_reset = 1;
 module_param(chip, charp, S_IRUGO);
+module_param(slot, int, S_IRUGO);
 module_param(detect, int, S_IRUGO);
 module_param(sdiocur, int, S_IRUGO);
 module_param(clk, int, S_IRUGO);
@@ -135,6 +174,7 @@ module_param(data_phase, int, S_IRUGO);
 module_param(detect_gpio, int, S_IRUGO);
 module_param(hw_reset, int, S_IRUGO);
 MODULE_PARM_DESC(chip, "xm530v200, xm533, xm535d1/d2/w1 or xm232");
+MODULE_PARM_DESC(slot, "controller: 0 or 1; -1: the chip's usual one");
 MODULE_PARM_DESC(pdn, "card power pad, active low; negative: active high; 0: none");
 
 static const struct xm_sd_chip *xm_sd;
@@ -202,7 +242,7 @@ static void xm_sd_powerup(void)
 	 * because it then polls that GPIO instead. This module does not, so the
 	 * controller's card detect is all there is, and its pad is always muxed.
 	 */
-	if (detect)
+	if (detect && c->cd_pad)
 		writel(c->cd_val ? c->cd_val : GPIO_DRIVE_8MA | c->mux,
 		       xm_pads + XM_PAD(c->cd_pad));
 
@@ -215,6 +255,8 @@ static void xm_sd_powerup(void)
 		msleep(20);
 	}
 
+	if (!c->rst_reg)
+		return;
 	if (c->rst_unlock)
 		writel(1, xm_sys + REG_SYS_SOFT_RSTEN);
 	writel(c->rst_val, xm_sys + c->rst_reg);
@@ -250,19 +292,41 @@ static struct platform_device xm_sd_device = {
 	},
 };
 
+static bool xm_slot_taken(int id)
+{
+	char name[16];
+	struct device *dev;
+
+	snprintf(name, sizeof(name), "%s.%d", ARASAN_DRIVER_NAME, id);
+	dev = bus_find_device_by_name(&platform_bus_type, NULL, name);
+	if (!dev)
+		return false;
+	put_device(dev);
+	return true;
+}
+
 static int __init xm_sd_init(void)
 {
 	int i, ret;
 
-	for (i = 0; i < ARRAY_SIZE(xm_sd_chips); i++)
+	for (i = 0; i < ARRAY_SIZE(xm_sd_chips); i++) {
 		/* xm535 covers the XM535D1, D2 and W1: one pad layout */
-		if (!strncmp(chip, xm_sd_chips[i].name,
-			     strlen(xm_sd_chips[i].name)))
+		if (strncmp(chip, xm_sd_chips[i].name,
+			    strlen(xm_sd_chips[i].name)))
+			continue;
+		if (slot == -1 || slot == xm_sd_chips[i].slot) {
 			xm_sd = &xm_sd_chips[i];
+			break;
+		}
+	}
 	if (!xm_sd) {
-		pr_err("xm_v200_sd: no SD slot known for chip %s\n", chip);
+		pr_err("xm_v200_sd: no SD slot %d known for chip %s\n",
+		       slot, chip);
 		return -ENODEV;
 	}
+	if (detect && !xm_sd->cd_pad)
+		pr_warn("xm_v200_sd: slot %d has no known card-detect pad, the card must be in now\n",
+			xm_sd->slot);
 	/* pdn is a pad number, and its register must fall inside xm_pads */
 	if (pdn <= -XM_PADS || pdn >= XM_PADS) {
 		pr_err("xm_v200_sd: pdn %d is not a pad\n", pdn);
@@ -278,7 +342,7 @@ static int __init xm_sd_init(void)
 		goto unmap;
 	}
 
-	xm_sd_pdata.need_detect = !!detect;
+	xm_sd_pdata.need_detect = detect && xm_sd->cd_pad;
 	xm_sd_pdata.sdio_4bit_data = bit == 4;
 
 	xm_sd_resource[0].name = "sd_addr";
@@ -291,6 +355,11 @@ static int __init xm_sd_init(void)
 	xm_sd_resource[1].flags = IORESOURCE_IRQ;
 	xm_sd_device.id = xm_sd->slot;
 
+	if (xm_slot_taken(xm_sd->slot)) {
+		pr_err("xm_v200_sd: slot %d is registered already\n", xm_sd->slot);
+		ret = -EBUSY;
+		goto unmap;
+	}
 	ret = platform_device_register(&xm_sd_device);
 	if (!ret)
 		return 0;
