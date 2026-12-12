@@ -1298,7 +1298,7 @@ static int __init jz_sfc_probe(struct platform_device *pdev)
 
 	printk(KERN_INFO "JZ SFC Controller for SFC channel %d driver register\n",flash->chnl);
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin: its own partitions, not the command line's */
 	ret = mtd_split_layout_register(&flash->mtd);
 	if (ret == -EBUSY) {
 		/*
