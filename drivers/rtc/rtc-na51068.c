@@ -35,7 +35,7 @@ unsigned int _REGIOBASE;
 #define unl_cpu() up(&rtc_sem);
 
 //void rtc_wait_pwr_alarm_done(void);
-void rtc_trigger_cset(void);
+int rtc_trigger_cset(void);
 
 static const unsigned short rtc_ydays[2][13] = {
 	/* Normal years */
@@ -115,6 +115,21 @@ static struct rtc_time default_tm = {
 };
 */
 
+static void rtc_not_responding(void)
+{
+	pr_err_once("nvt_rtc: RTC not responding, plz check RTC 32K osc\n");
+}
+
+static int rtc_wait_cset_done(void)
+{
+	if (wait_for_completion_timeout(&cset_completion,
+					msecs_to_jiffies(1000)))
+		return 0;
+	rtc_not_responding();
+	complete(&cset_completion);
+	return -ETIMEDOUT;
+}
+
 static irqreturn_t rtc_update_handler(int irq, void *data)
 {
 	union RTC_STATUS_REG status_reg;
@@ -146,19 +161,24 @@ static irqreturn_t rtc_update_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-void rtc_trigger_cset(void)
+int rtc_trigger_cset(void)
 {
 	union RTC_STATUS_REG status_reg;
 	union RTC_CTRL_REG ctrl_reg;
+	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
 
 	/*Wait for RTC SRST done*/
 	do {
 		status_reg.reg = rtc_getreg(RTC_STATUS_REG_OFS);
+		if (status_reg.bit.srst_sts && time_after_eq(jiffies, timeout))
+			goto stuck;
 	} while (status_reg.bit.srst_sts == 1);
 
 	/*Wait for RTC is ready for next CSET*/
 	do {
 		ctrl_reg.reg = rtc_getreg(RTC_CTRL_REG_OFS);
+		if (ctrl_reg.bit.cset && time_after_eq(jiffies, timeout))
+			goto stuck;
 	} while (ctrl_reg.bit.cset == 1);
 
 	/*Trigger CSET*/
@@ -166,6 +186,12 @@ void rtc_trigger_cset(void)
 	ctrl_reg.bit.cset = 1;
 	ctrl_reg.bit.cset_inten = 1;
 	rtc_setreg(RTC_CTRL_REG_OFS, ctrl_reg.reg);
+	return 0;
+
+stuck:
+	rtc_not_responding();
+	complete(&cset_completion);
+	return -ETIMEDOUT;
 }
 
 #if 0
@@ -265,18 +291,22 @@ static int nvt_rtc_proc(struct device *dev, struct seq_file *seq)
 
 static int nvt_rtc_reset(struct device *dev)
 {
-	ulong timeout;
+	ulong timeout = jiffies + msecs_to_jiffies(1000);
 	union RTC_STATUS_REG status_reg;
 	union RTC_CTRL_REG ctrl_reg;
 
 	// Wait for previous SRST done
 	do {
 		status_reg.reg = rtc_getreg(RTC_STATUS_REG_OFS);
+		if (status_reg.bit.srst_sts && time_after_eq(jiffies, timeout))
+			goto busy;
 	} while (status_reg.bit.srst_sts);
 
 	// Wait for RTC is ready for next CSET
 	do {
 		ctrl_reg.reg = rtc_getreg(RTC_CTRL_REG_OFS);
+		if (ctrl_reg.bit.cset && time_after_eq(jiffies, timeout))
+			goto busy;
 	} while (ctrl_reg.bit.cset);
 
 	// Do software reset
@@ -296,6 +326,10 @@ static int nvt_rtc_reset(struct device *dev)
 	} while(ctrl_reg.bit.srst);
 
 	return 0;
+
+busy:
+	dev_err(dev, "RTC busy, plz check RTC 32K osc\n");
+	return -ETXTBSY;
 }
 
 static int nvt_rtc_chk_power(struct device *dev)
@@ -340,7 +374,11 @@ static int nvt_rtc_chk_power(struct device *dev)
 	loc_cpu();
 
 	/*wait for cset done*/
-	wait_for_completion(&cset_completion);
+	ret = rtc_wait_cset_done();
+	if (ret) {
+		unl_cpu();
+		return ret;
+	}
 
 	ctrl_reg.reg = rtc_getreg(RTC_CTRL_REG_OFS);
 	ctrl_reg.bit.cset = 0;
@@ -363,7 +401,7 @@ static int nvt_rtc_chk_power(struct device *dev)
 	daykey_reg.bit.day = days;
 	rtc_setreg(RTC_DAYKEY_REG_OFS, daykey_reg.reg);
 
-	rtc_trigger_cset();
+	ret = rtc_trigger_cset();
 
 	unl_cpu();
 
@@ -452,7 +490,11 @@ static int nvt_rtc_set_time(struct device *dev, struct rtc_time *tm)
 	loc_cpu();
 
 	/*wait for cset done*/
-	wait_for_completion(&cset_completion);
+	ret = rtc_wait_cset_done();
+	if (ret) {
+		unl_cpu();
+		return ret;
+	}
 
 	ctrl_reg.reg = rtc_getreg(RTC_CTRL_REG_OFS);
 	ctrl_reg.bit.cset = 0;
@@ -470,7 +512,7 @@ static int nvt_rtc_set_time(struct device *dev, struct rtc_time *tm)
 	daykey_reg.bit.day = days;
 	rtc_setreg(RTC_DAYKEY_REG_OFS, daykey_reg.reg);
 
-	rtc_trigger_cset();
+	ret = rtc_trigger_cset();
 
 	unl_cpu();
 
@@ -581,7 +623,9 @@ static int nvt_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alrm)
 		return E_PAR;
 	}
 
-	wait_for_completion(&cset_completion);
+	ret = rtc_wait_cset_done();
+	if (ret)
+		return ret;
 
 	ctrl_reg.reg = rtc_getreg(RTC_CTRL_REG_OFS);
 	ctrl_reg.bit.cset = 0;
@@ -602,7 +646,9 @@ static int nvt_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alrm)
 	oscan_reg.bit.osc_analogcfg = RTC_INT_OSC_ANALOG_CFG;
 	rtc_setreg(RTC_OSCAN_REG_OFS, oscan_reg.reg);
 
-	rtc_trigger_cset();
+	ret = rtc_trigger_cset();
+	if (ret)
+		return ret;
 
 //	rtc_wait_pwr_alarm_done();
 
@@ -691,7 +737,11 @@ static int nvt_rtc_probe(struct platform_device *pdev)
 	sema_init(&rtc_sem, 1);
 	complete(&cset_completion);
 
-	nvt_rtc_chk_power(&pdev->dev);
+	ret = nvt_rtc_chk_power(&pdev->dev);
+	if (ret) {
+		dev_err(&pdev->dev, "no working RTC, not registering it\n");
+		goto out;
+	}
 
 	rtc = rtc_device_register("nvt_rtc", &pdev->dev,
 				  &nvt_rtc_ops, THIS_MODULE);
