@@ -1,11 +1,11 @@
 /*
- * The split NOR layout, for kernels without a device tree.
+ * The split NOR layout, for kernels without device tree partitions.
  *
  * OpenIPC's firmware.bin is a legacy uImage, then the root squashfs at the next
  * 64 KiB boundary, written in one piece behind the bootloader and its 64K
  * environment. On the device tree kernels mtdsplit divides the "firmware"
- * partition from these two headers. Without a device tree this looks for them
- * where the command line's mtdparts= puts the "kernel" partition (or
+ * partition from these two headers. Without device tree partitions this looks
+ * for them where the command line's mtdparts= puts the "kernel" partition (or
  * "firmware", without one), then at 0x50000, where OpenIPC U-Boot (256K, env at
  * 0x40000) leaves firmware.bin, then at each other 64 KiB boundary from 0x40000
  * on (boot and env take at least 256K), and takes the first that holds them. It
@@ -14,7 +14,9 @@
  * the chip) and, inside it, kernel, rootfs and rootfs_data. The bootloader's
  * mtdparts= is otherwise ignored, as on those kernels; so is a root= naming an
  * MTD device (init/do_mounts.c). Any other flash contents, the fixed kernel and
- * rootfs slots among them, keep the driver's partitions.
+ * rootfs slots among them, keep the driver's partitions; so does a fixed-slot
+ * image written over an older firmware.bin, whose stale squashfs still follows
+ * the kernel.
  */
 
 #include <linux/kernel.h>
@@ -27,15 +29,20 @@
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
 
+#include "mtdcore.h"
+
 #define SPLIT_ENV_SIZE		0x10000ULL
 #define SPLIT_BLOCK		0x10000ULL
 #define SPLIT_FW_MIN		0x40000ULL
 #define SPLIT_FW_DEFAULT	0x50000ULL
+/* where the fixed-slot layout keeps its rootfs: after a 2 MiB kernel slot */
+#define SPLIT_FIXED_ROOTFS	0x200000ULL
 
 #define UIMAGE_HDR_SIZE		64
 #define UIMAGE_MAGIC		0x27051956
 #define SQUASHFS_MAGIC_LE	0x73717368	/* "hsqs" */
 #define SQUASHFS_SB_READ	48		/* through bytes_used */
+#define SQUASHFS_SB_SIZE	96		/* struct squashfs_super_block */
 
 static u64 split_round(u64 x)
 {
@@ -62,7 +69,7 @@ static int split_read(struct mtd_info *mtd, loff_t from, size_t len, u_char *buf
 
 static u32 be32_at(const u8 *p)
 {
-	return (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
+	return ((u32)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
 }
 
 static u16 le16_at(const u8 *p)
@@ -76,16 +83,47 @@ static u32 le32_at(const u8 *p)
 }
 
 /*
+ * The squashfs superblock at off, as squashfs_fill_super() will judge it
+ * (version 4.0, a block size of 4K-1M that matches its log, a compressor it
+ * knows) and inside the chip: its bytes_used, 0 when it is none, -errno when
+ * reading failed.
+ */
+static s64 split_squashfs_at(struct mtd_info *mtd, u64 off)
+{
+	u8 sb[SQUASHFS_SB_READ];
+	u64 used;
+	int err;
+
+	if (off + SPLIT_BLOCK > mtd->size)
+		return 0;
+	err = split_read(mtd, off, sizeof(sb), sb);
+	if (err)
+		return err;
+	if (le32_at(sb) != SQUASHFS_MAGIC_LE ||
+	    le16_at(sb + 28) != 4 || le16_at(sb + 30) != 0 ||
+	    le16_at(sb + 22) < 12 || le16_at(sb + 22) > 20 ||
+	    le32_at(sb + 12) != 1U << le16_at(sb + 22) ||
+	    !le16_at(sb + 20) || le16_at(sb + 20) > 6)
+		return 0;
+	/* bytes_used: 64 bits, so a corrupt high word cannot wrap past the chip */
+	used = le32_at(sb + 40) | ((u64)le32_at(sb + 44) << 32);
+	if (used < SQUASHFS_SB_SIZE || used > mtd->size - off)
+		return 0;
+	return used;
+}
+
+/*
  * Where the kernel image ends and the rootfs starts, and where the rootfs
  * ends, when a firmware area at start holds this layout: a uImage whose header
- * checksum holds, then a squashfs 4.0 superblock with a block size and
- * compressor the kernel can mount. -ENOENT when it does not.
+ * checksum holds, then a squashfs split_squashfs_at() accepts. -ENOENT when it
+ * does not.
  */
 static int split_find(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 {
 	u8 buf[UIMAGE_HDR_SIZE];
+	u64 fixed = start + SPLIT_FIXED_ROOTFS;
+	s64 used, slot;
 	u32 hcrc;
-	u64 used;
 	int err;
 
 	if (mtd->type != MTD_NORFLASH || !mtd->erasesize ||
@@ -106,18 +144,24 @@ static int split_find(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 	if (*rootfs + SPLIT_BLOCK > mtd->size)
 		return -ENOENT;
 
-	err = split_read(mtd, *rootfs, SQUASHFS_SB_READ, buf);
-	if (err)
-		return err;
-	if (le32_at(buf) != SQUASHFS_MAGIC_LE || le16_at(buf + 28) != 4 ||
-	    le16_at(buf + 22) < 12 || le16_at(buf + 22) > 20 ||
-	    le32_at(buf + 12) != 1U << le16_at(buf + 22) ||
-	    !le16_at(buf + 20) || le16_at(buf + 20) > 6)
+	used = split_squashfs_at(mtd, *rootfs);
+	if (used < 0)
+		return used;
+	if (!used)
 		return -ENOENT;
-	/* bytes_used: 64 bits, so a corrupt high word cannot wrap past the chip */
-	used = le32_at(buf + 40) | ((u64)le32_at(buf + 44) << 32);
-	if (!used || used > mtd->size - *rootfs)
-		return -ENOENT;
+	/*
+	 * A squashfs right after the kernel that runs on over the fixed rootfs
+	 * slot, where another superblock starts: a fixed-slot image over an
+	 * older split one, whose stale squashfs the slot's own has overwritten.
+	 * The fixed slots are what the bootloader boots then.
+	 */
+	if (*rootfs < fixed && *rootfs + used > fixed) {
+		slot = split_squashfs_at(mtd, fixed);
+		if (slot < 0)
+			return slot;
+		if (slot)
+			return -ENOENT;
+	}
 	*data = split_round(*rootfs + used);
 	if (*data > mtd->size)
 		return -ENOENT;
@@ -133,13 +177,13 @@ static int split_at(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 }
 
 /* The root is the "rootfs" just registered, as MTD_ROOTFS_ROOT_DEV does it. */
-static void split_set_root(struct mtd_info *r)
+static void split_set_root(int index)
 {
-	ROOT_DEV = MKDEV(MTD_BLOCK_MAJOR, r->index);
+	ROOT_DEV = MKDEV(MTD_BLOCK_MAJOR, index);
 	root_dev_from_flash = true;
 	/* split_find() only accepts a rootfs that opens with squashfs */
 	root_dev_flash_fstype = "squashfs";
-	printk(KERN_NOTICE "split NOR layout: root on mtdblock%d\n", r->index);
+	printk(KERN_NOTICE "split NOR layout: root on mtdblock%d\n", index);
 }
 
 int mtd_split_layout_register(struct mtd_info *master)
@@ -151,7 +195,7 @@ int mtd_split_layout_register(struct mtd_info *master)
 	struct mtd_partition *parts;
 	const char *how = "mtdparts";
 	u64 start, cmdline = 0, rootfs, data;
-	int n = 0, i = 0, err = -ENOENT, first = -ENOENT;
+	int n = 0, i = 0, err = -ENOENT, first = -ENOENT, root;
 
 	if (!mtd_split_cmdline_offset(master, "kernel", &cmdline) ||
 	    !mtd_split_cmdline_offset(master, "firmware", &cmdline))
@@ -230,17 +274,28 @@ int mtd_split_layout_register(struct mtd_info *master)
 	 * only when every partition of it is there, on this flash.
 	 */
 	while (!err && i < n) {
-		if (!mtd_split_part(master, parts[i].name))
+		if (mtd_split_part(master, parts[i].name) < 0)
 			err = -ENODEV;
 		i++;
 	}
 	kfree(parts);
 	if (err == -ENODEV && mtd_split_del_parts(master))
 		err = -EBUSY;
+	/*
+	 * A table that could not be copied registers master itself in place of
+	 * its partitions (mtd_device_parse_register()), and the caller's
+	 * fallback would add it a second time: it goes too.
+	 */
+	if (err == -ENODEV && device_is_registered(&master->dev) &&
+	    del_mtd_device(master))
+		err = -EBUSY;
 	/* none of the table left, or -EBUSY: some of it still on master */
 	if (err)
 		return err;
-	split_set_root(mtd_split_part(master, "rootfs"));
+	/* gone since the check above only if something deleted it: no root then */
+	root = mtd_split_part(master, "rootfs");
+	if (root >= 0)
+		split_set_root(root);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(mtd_split_layout_register);
