@@ -1,0 +1,100 @@
+/*
+ * oQo ICF001 Tivi: AK3918AV100N (AnyCloud39AV100), 64 MB RAM, 8 MB SPI NOR
+ * (XM25QH64C), ImageDesign MIS5001 on 2-lane MIPI (I2C 0x30), RTL8733BU on
+ * USB, microSD on mmc1.  The part reports the family chip id 0x1311 and is
+ * driven by the vendor's mis4001 driver and tuning files, which call it
+ * mis4001: both names point at this board.
+ *
+ * The board is the SDK's EVB_CBDM_AK3918AV100N design ("PCB-MINI190-A11MB-
+ * MIS4-REV1_0") and reuses the EVB description; everything below is a
+ * board-specific override against it.
+ *
+ * Sources of the overrides:
+ *  - MIPI lane order 0x532410: verified on hardware; the EVB default
+ *    0x532140 breaks the MIS5001 link.
+ *  - Sensor reset GPIO 23, no power-down, microSD card detect on GPIO 4
+ *    and no inverted TF power: from the vendor flash DTB (offset 0x3e000).
+ *    The sensor streams and the card enumerates with these values.
+ *  - mmc2, the EVB's SDIO Wi-Fi host, and Ethernet are disabled: this
+ *    board has neither; its Wi-Fi is the USB RTL8733BU.
+ */
+
+/dts-v1/;
+#include "EVB_CBDM_AK3918AV100N_V1.0.0.dtsi"
+
+/ {
+	model = "oQo ICF001 Tivi";
+
+	chosen {
+		bootargs = "console=ttySAK0,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init mem=64M memsize=64M mtdparts=spi0.0:256k(boot),64k(env),2048k(kernel),5120k(rootfs),-(rootfs_data)";
+	};
+};
+
+/* stock DTB: 0x532410, i.e. L0..L5 = 0 1 4 2 3 5; verified on hardware */
+&vi0 {
+	csi_mipi_lane_swap = <SENSOR_D0 SENSOR_D1 SENSOR_C0
+			      SENSOR_D2 SENSOR_D3 SENSOR_C1>;
+};
+
+/* vendor flash DTB; the EVB drives 19/18 here */
+&sensor0 {
+	reset-gpio = <&gpio XGPIO_023 1>;
+	pwdn-gpio = <&gpio 0xffff 1>;
+};
+
+/* vendor flash DTB: card detect on GPIO 4, not the EVB's GPIO 9 */
+&tf_det_pins {
+	anyka,pins = <XGPIO_004>;
+	anyka,function = <XGPIO_004_FUNC_GPIO4>;
+};
+
+&mmc1 {
+	detect-gpio = <&gpio XGPIO_004 1>;
+	/delete-property/ power-inverted;
+};
+
+/*
+ * The board carries the 8 MiB part; anycloud_norflash.dtsi declares the
+ * 16 MiB sample (256 sectors) and the EVB only flips status to "okay".
+ * Without this the driver sizes the flash twice its real size and /init
+ * falls back to tmpfs instead of the jffs2 overlay.
+ */
+&xm25qh64c {
+	norflash-n-sectors = <128>;
+};
+
+/* the EVB's SDIO Wi-Fi host; this board has no SDIO device */
+&mmc2 {
+	status = "disable";
+};
+
+/*
+ * GPIO 98 is the 3.3 V switch of the Wi-Fi module (the EVB drives it as the
+ * SDIO card power through mmc2's power-pins; this board has no SDIO device,
+ * and the stock firmware raises the rail from userspace). It cannot be a
+ * gpio-hog: ak_3918av100_pinctrl registers its gpiochip before its pinctrl
+ * device, so any request made at chip registration fails. The rootfs brings
+ * the line up at boot, before the USB host enumerates.
+ */
+
+/* this board has no Ethernet PHY */
+&ethernet {
+	status = "disable";
+};
+
+/*
+ * 35 MiB: 2560x1440 main + sub stream, or 1920x1080 main + sub with JPEG
+ * snapshots (both measured). 2560x1440 main + sub with JPEG at the main size
+ * still fails a VENC pool allocation (1,892,352 bytes) at 35 MiB; that case
+ * needs a smaller snapshot or a VENC/JPEG pool change, not more reserve.
+ * The family dtsi keeps 25.5 MB for the 1080p boards; libplat_vi refuses a
+ * channel depth below 2, so one capture frame is not an option.
+ */
+&dma_reserved {
+	size = <0x2300000>;
+	reg = <0x81400000 0x2300000>;
+};
+
+&dma_reserved_heap {
+	size = <0x2300000>;
+};
