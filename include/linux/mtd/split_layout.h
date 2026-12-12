@@ -6,13 +6,22 @@
 struct mtd_info;
 
 /*
- * Register master and its partitions from the split NOR layout (see
+ * Register master's partitions from the split NOR layout (see
  * drivers/mtd/split_layout.c): 0 when it did, 1 when the flash does not hold
- * that layout and the caller registers master as before, a negative errno
- * when the registration itself failed, with nothing of it left registered.
+ * that layout and the caller registers its partitions as before, a negative
+ * errno when the registration itself failed, with nothing of it left
+ * registered -- or -EBUSY when some of it could not be removed, and master
+ * must then stay allocated.
  */
 #ifdef CONFIG_MTD_SPLIT_LAYOUT
 int mtd_split_layout_register(struct mtd_info *master);
+/*
+ * The MTD index of master's partition named name, if it was added as an MTD
+ * device, else -ENODEV (mtdpart.c)
+ */
+int mtd_split_part(struct mtd_info *master, const char *name);
+/* remove master's partitions, whether or not they were added (mtdpart.c) */
+int mtd_split_del_parts(struct mtd_info *master);
 /* where mtdparts= puts master's partition name, else -ENOENT (mtdpart.c) */
 int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
 			     u64 *offset);

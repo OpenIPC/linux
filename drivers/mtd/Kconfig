@@ -191,7 +191,7 @@ config MTD_SWAP
 	  OOB.
 
 config MTD_SPLIT_LAYOUT
-	bool "OpenIPC split NOR layout, without device tree partitions"
+	bool "OpenIPC split NOR layout, without a device tree"
 	depends on MTD=y && MTD_BLOCK=y
 	select CRC32
 	help
