@@ -507,12 +507,15 @@ static int serflash_probe(struct platform_device *pdev)
                 (unsigned int)flash->mtd.erasesize, flash->mtd.numeraseregions);
     platform_set_drvdata(pdev, &flash->mtd);
 
-    /* firmware.bin at 0x50000: its own partitions, not the command line's */
+    /* firmware.bin: its own partitions, not the command line's */
     {
         int split = mtd_split_layout_register(&flash->mtd);
 
         if (!split)
             return 0;
+        /* -EBUSY: partitions of flash->mtd are still listed, so flash stays */
+        if (split == -EBUSY)
+            return split;
         if (split < 0)
             printk(KERN_WARNING "split NOR layout not registered (%d), "
                    "taking the command line's partitions\n", split);
