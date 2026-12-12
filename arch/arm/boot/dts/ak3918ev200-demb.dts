@@ -75,3 +75,21 @@
 &saradc {
 	status = "okay";
 };
+
+/*
+ * The SDK board's user-gpio names its night pads: the IR-cut coil on 42 / 41,
+ * the IR LED on 6 and a white LED on 24. Those are board wiring too, and a
+ * claimed line cannot be exported (EBUSY), so here the camera software could
+ * not drive them -- its night mode could not move the filter and its pin
+ * search reported the pads as held by a kernel driver (OpenIPC/majestic#468).
+ * The generic board keeps only wifi_en and leaves the night pads to be set
+ * per board (nightMode.irCutPin1/2, backlightPin, whiteLightPin), as on every
+ * other SoC.
+ */
+&user_gpio {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	gpio-names = "wifi_en";
+	gpios = <&gpio 34 0>;
+	output-defaults = <1>;
+};
