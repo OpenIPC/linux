@@ -503,9 +503,9 @@ static int serflash_probe(struct platform_device *pdev)
                    (unsigned int)flash->mtd.eraseregions[i].numblocks);
 
 
-    /* firmware.bin at 0x50000: its own partitions, not the command line's */
+    /* firmware.bin: its own partitions, not the command line's */
     {
-        int split = mtd_split_layout_register(&flash->mtd);
+        int split = mtd_split_layout_register_alias(&flash->mtd, "nor0");
 
         if (!split)
         {
@@ -529,6 +529,7 @@ static int serflash_probe(struct platform_device *pdev)
         int    nr_parts = 0;
 #ifdef CONFIG_MTD_CMDLINE_PARTS
         static const char *part_probes[] = { "cmdlinepart", NULL, };
+        static const char *const no_parsers[] = { NULL };
 #endif
 
 #ifdef CONFIG_MS_FLASH_ISP_MXP_PARTS
@@ -601,7 +602,8 @@ static int serflash_probe(struct platform_device *pdev)
                     mparts.nr_parts > 0) {
                     flash->mtd.name = orig;
                     flash->partitioned = 1;
-                    u32Ret = mtd_device_register(&flash->mtd, mparts.parts, mparts.nr_parts);
+                    u32Ret = mtd_device_parse_register(&flash->mtd, no_parsers, NULL,
+                                                   mparts.parts, mparts.nr_parts);
                     mtd_part_parser_cleanup(&mparts);
                     if (!u32Ret)
                         return 0;
