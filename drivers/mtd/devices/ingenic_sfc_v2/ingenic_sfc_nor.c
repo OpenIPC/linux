@@ -912,7 +912,7 @@ static int __init ingenic_sfc_probe(struct platform_device *pdev)
 		}
 	}
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin: its own partitions, not the command line's */
 	ret = mtd_split_layout_register(&flash->mtd);
 	if (ret == -EBUSY) {
 		/*
