@@ -513,6 +513,9 @@ static int serflash_probe(struct platform_device *pdev)
 
         if (!split)
             return 0;
+        /* -EBUSY: partitions of flash->mtd are still listed, so flash stays */
+        if (split == -EBUSY)
+            return split;
         if (split < 0)
             printk(KERN_WARNING "split NOR layout not registered (%d), "
                    "taking the command line's partitions\n", split);
