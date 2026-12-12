@@ -44,6 +44,9 @@ static char __initdata saved_root_name[64];
 
 /* Set when the split NOR layout found the root (drivers/mtd/split_layout.c). */
 bool root_dev_from_flash;
+const char *root_dev_flash_fstype;
+/* The flash root, once prepare_namespace() has let it win over root=. */
+static dev_t __initdata flash_root;
 static int root_wait;
 
 dev_t ROOT_DEV;
@@ -542,6 +545,9 @@ void __init mount_root(void)
 
 		if (err < 0)
 			pr_emerg("Failed to create /dev/root: %d\n", err);
+		/* the flash root is mounted as the type it holds, not each in turn */
+		if (flash_root && ROOT_DEV == flash_root && root_dev_flash_fstype)
+			root_fs_names = (char *)root_dev_flash_fstype;
 		mount_block_root("/dev/root", root_mountflags);
 	}
 #endif
@@ -599,6 +605,7 @@ void __init prepare_namespace(void)
 			       saved_root_name);
 		saved_root_name[0] = '\0';
 		root_fs_names = NULL;
+		flash_root = ROOT_DEV;
 	}
 
 	if (saved_root_name[0]) {
