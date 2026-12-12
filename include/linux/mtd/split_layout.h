@@ -25,11 +25,11 @@ int mtd_split_part(struct mtd_info *master, const char *name);
 int mtd_split_del_parts(struct mtd_info *master);
 /*
  * From one parse of mtdparts= for master (or alias): where its "kernel"
- * partition starts, else its "firmware", else -ENOENT; and its "env", with
- * *env_size 0 when it names none (mtdpart.c)
+ * partition starts, else its "firmware", else -ENOENT; and its "env" with its
+ * mask_flags, *env_size 0 when it names none (mtdpart.c)
  */
 int mtd_split_cmdline(struct mtd_info *master, const char *alias, u64 *start,
-		      u64 *env, u64 *env_size);
+		      u64 *env, u64 *env_size, u32 *env_mask);
 #else
 static inline int mtd_split_layout_register_alias(struct mtd_info *master,
 						  const char *alias)
