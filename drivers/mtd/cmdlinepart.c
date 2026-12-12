@@ -311,11 +311,12 @@ static int parse_cmdline_partitions(struct mtd_info *master,
 	int i, err;
 	struct cmdline_mtd_partition *part;
 	const char *mtd_id = master->name;
-	char *tmp;
-	char cmdline_actual[1024];
+	char *tmp, *cmdline_actual = NULL;
 
 	if(cmdline) {
-		strlcpy(cmdline_actual, cmdline, sizeof(cmdline_actual));
+		cmdline_actual = kstrdup(cmdline, GFP_KERNEL);
+		if (!cmdline_actual)
+			return -ENOMEM;
 		tmp = strchr(cmdline_actual, ';');
 		if(tmp && master->sfc_index == 0)
 			*tmp = '\0';
@@ -329,9 +330,12 @@ static int parse_cmdline_partitions(struct mtd_info *master,
 			kfree(partitions->parts);
 			partitions = part;
 		}
-		err = mtdpart_setup_real(cmdline ? cmdline_actual : NULL);
+		err = mtdpart_setup_real(cmdline_actual);
+		kfree(cmdline_actual);
 		if (err)
 			return err;
+	} else {
+		kfree(cmdline_actual);
 	}
 
 	/*
