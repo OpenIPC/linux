@@ -1005,6 +1005,30 @@ void deregister_mtd_parser(struct mtd_part_parser *p)
 }
 EXPORT_SYMBOL_GPL(deregister_mtd_parser);
 
+#ifdef CONFIG_MTD_SPLIT_LAYOUT
+int mtd_split_cmdline_offset(struct mtd_info *master, const char *name,
+			     u64 *offset)
+{
+	struct mtd_part_parser *parser = get_partition_parser("cmdlinepart");
+	struct mtd_partition *parts = NULL;
+	int n, i, err = -ENOENT;
+
+	if (!parser)
+		return -ENOENT;
+	n = (*parser->parse_fn)(master, &parts, NULL);
+	for (i = 0; i < n; i++)
+		if (!strcmp(parts[i].name, name)) {
+			*offset = parts[i].offset;
+			err = 0;
+			break;
+		}
+	if (n > 0)
+		kfree(parts);
+	put_partition_parser(parser);
+	return err;
+}
+#endif
+
 /*
  * Do not forget to update 'parse_mtd_partitions()' kerneldoc comment if you
  * are changing this array!

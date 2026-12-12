@@ -2166,7 +2166,7 @@ static int  ak_spiflash_probe(struct spi_device *spi)
      * use readonly partitions for writeprotected sectors (BP2..BP0).
     * cdh:must use ,here mount rootfs block
     */
-    /* firmware.bin at 0x50000: its own partitions, not the command line's */
+    /* firmware.bin: its own partitions, not the command line's */
     ret = mtd_split_layout_register(ak_mtd_info);
     if (ret == 0)
         goto partitioned;
