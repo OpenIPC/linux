@@ -146,7 +146,7 @@ static int hifmc100_driver_probe(struct platform_device *plat_dev)
 	mtd->type = MTD_NORFLASH;
 #endif
 
-	/* firmware.bin at 0x50000: its own partitions, not the command line's */
+	/* firmware.bin: its own partitions, not the command line's */
 	result = mtd_split_layout_register(host->mtd);
 	if (!result) {
 		host->add_partition = 1;
