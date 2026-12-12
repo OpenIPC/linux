@@ -83,11 +83,12 @@
 };
 
 /*
- * 2560x1440 with the sub stream and JPEG snapshots needs 35 MiB: two main
- * capture frames (11.06 MB), the H.265 reference pool (12.14 MB), the sub
- * stream (1.08 MB), JPEG at the main size and the ISP (~6.9 MB).  The family
- * dtsi keeps 25.5 MB for the 1080p boards; libplat_vi refuses a channel depth
- * below 2, so one capture frame is not an option.
+ * 35 MiB: 2560x1440 main + sub stream, or 1920x1080 main + sub with JPEG
+ * snapshots (both measured). 2560x1440 main + sub with JPEG at the main size
+ * still fails a VENC pool allocation (1,892,352 bytes) at 35 MiB; that case
+ * needs a smaller snapshot or a VENC/JPEG pool change, not more reserve.
+ * The family dtsi keeps 25.5 MB for the 1080p boards; libplat_vi refuses a
+ * channel depth below 2, so one capture frame is not an option.
  */
 &dma_reserved {
 	size = <0x2300000>;
