@@ -2,23 +2,21 @@
 /*
  * The split NOR layout, for kernels without device tree partitions.
  *
- * OpenIPC writes one firmware.bin at the start of the firmware area (0x50000,
- * after a 256K bootloader and its 64K environment): a legacy uImage, then the
- * root squashfs at the next 64 KiB boundary. Nothing records where one ends
- * and the next starts but the images themselves, and on the device tree
- * kernels mtdsplit reads them to divide the "firmware" partition at boot.
- * This kernel takes its NOR partitions from the command line, not the device
- * tree, so this reads the same two headers and registers the partitions
- * mtdsplit would have made: boot, env, firmware (to the end of the chip) and,
- * inside it, kernel, rootfs and rootfs_data, in the order and with the names
- * the device tree kernels give them. Whatever the bootloader passes in
- * mtdparts= describes its own idea of the flash and is ignored, as on those
- * kernels; so is a root= naming an MTD device (init/do_mounts.c).
- *
- * Any other flash contents -- the fixed kernel and rootfs slots above all,
- * whose squashfs sits at the 2 MiB slot boundary rather than right after the
- * kernel -- are not this layout, and the driver registers its partitions as
- * it always did.
+ * OpenIPC's firmware.bin is a legacy uImage, then the root squashfs at the next
+ * 64 KiB boundary, written in one piece behind the bootloader and its 64K
+ * environment. On the device tree kernels mtdsplit divides the "firmware"
+ * partition from these two headers. This kernel takes its NOR partitions from
+ * the command line, not the device tree, so this looks for them where the
+ * command line's mtdparts= puts the "kernel" partition (or "firmware", without
+ * one), then at 0x50000, where OpenIPC U-Boot (256K, env at 0x40000) leaves
+ * firmware.bin, then at each other 64 KiB boundary from 0x40000 on (boot and
+ * env take at least 256K), and takes the first that holds them. It registers
+ * the partitions mtdsplit would have made: boot (everything before the
+ * environment), env (the 64K before firmware.bin), firmware (to the end of the
+ * chip) and, inside it, kernel, rootfs and rootfs_data. The bootloader's
+ * mtdparts= is otherwise ignored, as on those kernels; so is a root= naming an
+ * MTD device (init/do_mounts.c). Any other flash contents, the fixed kernel and
+ * rootfs slots among them, keep the driver's partitions.
  *
  * The same code as the 4.9 kernels' (infinity6, goke-gk710x, hi3516cv100,
  * hi3520dv200), on the 5.10 partition model: add_mtd_partitions() removes
@@ -27,6 +25,7 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/crc32.h>
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/root_dev.h>
@@ -34,13 +33,13 @@
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
 
-#define SPLIT_BOOT_SIZE		0x40000ULL
 #define SPLIT_ENV_SIZE		0x10000ULL
-#define SPLIT_FW_START		(SPLIT_BOOT_SIZE + SPLIT_ENV_SIZE)
 #define SPLIT_BLOCK		0x10000ULL
+#define SPLIT_FW_MIN		0x40000ULL
+#define SPLIT_FW_DEFAULT	0x50000ULL
 
 /* where the fixed-slot layout keeps its rootfs: after a 2 MiB kernel slot */
-#define FIXED_ROOTFS_START	(SPLIT_FW_START + 0x200000ULL)
+#define FIXED_ROOTFS_START	(SPLIT_FW_DEFAULT + 0x200000ULL)
 
 #define UIMAGE_HDR_SIZE		64
 #define UIMAGE_MAGIC		0x27051956
@@ -84,10 +83,11 @@ static u16 le16_at(const u8 *p)
 
 /*
  * The squashfs superblock at off, as squashfs_fill_super() will judge it
- * (version 4.0, a block size of 4K-1M that matches its log) and inside the
- * chip: its bytes_used, 0 when it is none, -errno when reading failed. A
- * bare magic is not enough: the root is mounted from whatever this accepts,
- * and a root= naming the bootloader's partition gives way to it.
+ * (version 4.0, a block size of 4K-1M that matches its log, a compressor it
+ * knows) and inside the chip: its bytes_used, 0 when it is none, -errno when
+ * reading failed. A bare magic is not enough: the root is mounted from
+ * whatever this accepts, and a root= naming the bootloader's partition gives
+ * way to it.
  */
 static s64 split_squashfs_at(struct mtd_info *mtd, u64 off)
 {
@@ -103,7 +103,8 @@ static s64 split_squashfs_at(struct mtd_info *mtd, u64 off)
 	if (err)
 		return err;
 	if (le32_at(sb) != SQUASHFS_MAGIC_LE ||
-	    le16_at(sb + 28) != 4 || le16_at(sb + 30) != 0)
+	    le16_at(sb + 28) != 4 || le16_at(sb + 30) != 0 ||
+	    !le16_at(sb + 20) || le16_at(sb + 20) > 6)
 		return 0;
 	block_size = le32_at(sb + 12);
 	block_log = le16_at(sb + 22);
@@ -118,25 +119,32 @@ static s64 split_squashfs_at(struct mtd_info *mtd, u64 off)
 
 /*
  * Where the kernel image ends and the rootfs starts, and where the rootfs
- * ends, when the firmware area holds this layout; -ENOENT when it does not.
+ * ends, when a firmware area at start holds this layout: a uImage whose header
+ * checksum holds, then a squashfs split_squashfs_at() accepts. -ENOENT when it
+ * does not.
  */
-static int split_find(struct mtd_info *mtd, u64 *rootfs, u64 *data)
+static int split_find(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
 {
 	u8 buf[UIMAGE_HDR_SIZE];
 	s64 used, fixed;
+	u32 hcrc;
 	int err;
 
 	if (mtd->type != MTD_NORFLASH || !mtd->erasesize ||
 	    SPLIT_BLOCK % mtd->erasesize ||
-	    mtd->size < SPLIT_FW_START + 2 * SPLIT_BLOCK)
+	    mtd->size < start + 2 * SPLIT_BLOCK)
 		return -ENOENT;
 
-	err = split_read(mtd, SPLIT_FW_START, UIMAGE_HDR_SIZE, buf);
+	err = split_read(mtd, start, UIMAGE_HDR_SIZE, buf);
 	if (err)
 		return err;
 	if (be32_at(buf) != UIMAGE_MAGIC || !be32_at(buf + 12))
 		return -ENOENT;
-	*rootfs = split_round(SPLIT_FW_START + UIMAGE_HDR_SIZE + be32_at(buf + 12));
+	hcrc = be32_at(buf + 4);
+	memset(buf + 4, 0, 4);
+	if (~crc32(~0, buf, UIMAGE_HDR_SIZE) != hcrc)
+		return -ENOENT;
+	*rootfs = split_round(start + UIMAGE_HDR_SIZE + be32_at(buf + 12));
 	if (*rootfs + SPLIT_BLOCK > mtd->size)
 		return -ENOENT;
 
@@ -166,6 +174,14 @@ static int split_find(struct mtd_info *mtd, u64 *rootfs, u64 *data)
 	return 0;
 }
 
+/* a start past the smallest boot and env, on a 64 KiB boundary */
+static int split_at(struct mtd_info *mtd, u64 start, u64 *rootfs, u64 *data)
+{
+	if (start < SPLIT_FW_MIN || (start & (SPLIT_BLOCK - 1)))
+		return -ENOENT;
+	return split_find(mtd, start, rootfs, data);
+}
+
 /*
  * master's partition named name, if add_mtd_device() took it: the root comes
  * from this flash's own "rootfs", not whichever MTD device a global name
@@ -192,33 +208,60 @@ int mtd_split_layout_register(struct mtd_info *master)
 	static const char *const no_parsers[] = { NULL };
 	struct mtd_partition *parts;
 	struct mtd_info *root;
-	u64 rootfs, data;
-	int n = 0, err;
+	const char *how = "mtdparts";
+	u64 start, cmdline = 0, rootfs, data;
+	int n = 0, err = -ENOENT, first = -ENOENT;
 
-	err = split_find(master, &rootfs, &data);
+	if (!mtd_split_cmdline_offset(master, "kernel", &cmdline) ||
+	    !mtd_split_cmdline_offset(master, "firmware", &cmdline))
+		err = first = split_at(master, cmdline, &rootfs, &data);
+	start = cmdline;
+	if (err && cmdline != SPLIT_FW_DEFAULT) {
+		how = "default";
+		start = SPLIT_FW_DEFAULT;
+		err = split_at(master, start, &rootfs, &data);
+		if (first == -ENOENT)
+			first = err;
+	}
+	if (err) {
+		how = "scan";
+		for (start = SPLIT_FW_MIN; start < master->size;
+		     start += SPLIT_BLOCK) {
+			if (start == cmdline || start == SPLIT_FW_DEFAULT)
+				continue;
+			err = split_find(master, start, &rootfs, &data);
+			if (!err)
+				break;
+			if (first == -ENOENT)
+				first = err;
+		}
+	}
+	if (err)
+		err = first;
 	if (err == -ENOENT)
 		return 1;
 	if (err) {
-		pr_warn("%s: reading the firmware area failed (%d), "
+		pr_warn("%s: reading the flash failed (%d), "
 			"taking the command line's partitions\n", master->name, err);
 		return 1;
 	}
+	pr_notice("split NOR layout: firmware at 0x%llx (%s)\n", start, how);
 
 	parts = kcalloc(6, sizeof(*parts), GFP_KERNEL);
 	if (!parts)
 		return -ENOMEM;
 	parts[n].name = "boot";
 	parts[n].offset = 0;
-	parts[n++].size = SPLIT_BOOT_SIZE;
+	parts[n++].size = start - SPLIT_ENV_SIZE;
 	parts[n].name = "env";
-	parts[n].offset = SPLIT_BOOT_SIZE;
+	parts[n].offset = start - SPLIT_ENV_SIZE;
 	parts[n++].size = SPLIT_ENV_SIZE;
 	parts[n].name = "firmware";
-	parts[n].offset = SPLIT_FW_START;
-	parts[n++].size = master->size - SPLIT_FW_START;
+	parts[n].offset = start;
+	parts[n++].size = master->size - start;
 	parts[n].name = "kernel";
-	parts[n].offset = SPLIT_FW_START;
-	parts[n++].size = rootfs - SPLIT_FW_START;
+	parts[n].offset = start;
+	parts[n++].size = rootfs - start;
 	parts[n].name = "rootfs";
 	parts[n].offset = rootfs;
 	parts[n++].size = data - rootfs;
@@ -231,7 +274,7 @@ int mtd_split_layout_register(struct mtd_info *master)
 
 	pr_notice("%s: split NOR layout, kernel 0x%llx-0x%llx, "
 		  "rootfs 0x%llx-0x%llx, rootfs_data from 0x%llx\n", master->name,
-		  SPLIT_FW_START, rootfs, rootfs, data, data);
+		  start, rootfs, rootfs, data, data);
 	err = mtd_device_parse_register(master, no_parsers, NULL, parts, n);
 	kfree(parts);
 	if (err)
