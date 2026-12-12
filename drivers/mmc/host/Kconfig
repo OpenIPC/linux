@@ -31,6 +31,15 @@ config MMC_XM_V200_SD
 	  Those modules cannot be loaded on this kernel: their platform
 	  data is laid out for their own kernel's arasan driver.
 
+config MMC_XM_V200_SDIO_WIFI
+	tristate "SDIO Wi-Fi slot of the XM530V200, XM533 and XM535"
+	depends on MMC_ARASAN && ARCH_XM530
+	help
+	  Registers the SDIO slot of an on-board Wi-Fi card on Xiongmai's
+	  V200-series parts with the arasan driver, sets its clock and
+	  powers the card up through its power pad, as the vendor's
+	  wifi_pdn.ko does on those boards.
+
 config MMC_ARMMMCI
 	tristate "ARM AMBA Multimedia Card Interface support"
 	depends on ARM_AMBA
