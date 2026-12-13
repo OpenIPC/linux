@@ -6,6 +6,7 @@
  */
 
 #include <linux/bitops.h>
+#include <linux/delay.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
@@ -143,6 +144,13 @@ static void fh8626_restore_boot_gpio(void)
 		writel_relaxed(fh8626_boot_gpio[i][1],
 			       base + FH8626_GPIO_SWPORTA_DDR);
 	}
+	/*
+	 * The ROM samples the pins right after the PMU reset: read the ports
+	 * back so that the writes have completed, then let the pins settle.
+	 */
+	for (i = 0; i < ARRAY_SIZE(fh8626_gpio_base); i++)
+		readl(fh8626_gpio_base[i] + FH8626_GPIO_SWPORTA_DDR);
+	mdelay(20);
 }
 
 static void fullhan_restart(enum reboot_mode mode, const char *cmd)

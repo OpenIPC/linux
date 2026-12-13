@@ -3,9 +3,13 @@
  * Fullhan FH8626 GPIO pan/tilt stepper motor driver
  *
  * Drives the pan and tilt stepper motors from an hrtimer through V4L2
- * controls and sysfs. There is no position feedback: positions are software
- * estimates in four-phase cycles over [0, range], with 0 the reverse stop.
- * Probe never homes or sweeps the mechanism.
+ * controls; the sysfs attributes are for debugging. There is no position
+ * feedback: positions are software estimates in four-phase cycles over
+ * [0, range], made trustworthy by a reference (homing) sequence against a
+ * mechanical stop that userspace requests with the RESET controls. Probe
+ * never moves the mechanism; it only drives every phase low.
+ *
+ * The motion logic is in fh8626-ptz-core.h.
  *
  * Copyright (C) 2026 Difan Zhang
  */
@@ -25,58 +29,29 @@
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/sysfs.h>
+#include <linux/fh8626-ptz.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-event.h>
 #include <media/v4l2-subdev.h>
+
+#include "fh8626-ptz-core.h"
 
 #define PTZ_NUM_COILS		4
 #define PTZ_DEFAULT_MAX_PPS	500
 #define PTZ_MIN_PPS		20
 #define PTZ_DEFAULT_H_RANGE	496
 #define PTZ_DEFAULT_V_RANGE	169
-#define PTZ_MAX_SPEED		5
-
-/* Dual-phase excitation: two adjacent coils are on at a time */
-static const u8 ptz_step_table_fwd[4] = { 0x03, 0x06, 0x0c, 0x09 };
-
-/* Per-speed pulse-skipping pattern, consumed over six timer ticks */
-static const u8 ptz_speed_mask[6] = { 0x80, 0x90, 0xa8, 0xd8, 0xf8, 0xfc };
-
-enum ptz_motor_state {
-	PTZ_STATE_STOP = 1,
-	PTZ_STATE_FWD = 2,
-	PTZ_STATE_REV = 3,
-	PTZ_STATE_LOCATE = 4,
-};
-
-struct ptz_axis {
-	struct gpio_desc	*coils[PTZ_NUM_COILS];
-	bool			invert_dir;
-	int			range;		/* Travel limit in cycles */
-	int			range_limit;	/* Board-configured ceiling */
-	int			position;	/* Estimated whole cycles */
-	int			target_pos;
-	enum ptz_motor_state	state;
-	u8			speed_idx;
-	u8			tick_counter;	/* Position in the speed mask */
-	u8			phase_idx;
-	s8			step_offset;	/* Partial cycle, -3..3 */
-	bool			phase_valid;
-	bool			is_homing;
-	int			homing_steps_left;
-	u32			steps_moved;
-};
+#define PTZ_MAX_RANGE		4096
+#define PTZ_MAX_RAMP_CYCLES	64
 
 struct fh8626_ptz {
 	struct hrtimer		timer;
 	ktime_t			timer_interval;
 	spinlock_t		lock;
-	struct ptz_axis		h_axis;
-	struct ptz_axis		v_axis;
-	u32			max_pps;
-	u32			pps_limit;
-	bool			sequential_axes; /* V waits for H */
+	struct ptz_core		core;
+	struct gpio_desc	*coils[PTZ_CORE_AXES][PTZ_NUM_COILS];
+	int			range_limit[PTZ_CORE_AXES];
 	bool			timer_running;
 	bool			shutting_down;
 	bool			suspended;
@@ -85,212 +60,76 @@ struct fh8626_ptz {
 	struct v4l2_subdev	sd;
 	struct v4l2_ctrl_handler ctrls;
 	struct mutex		ctrl_lock;
-	struct v4l2_ctrl	*ctrl_pan_abs;
-	struct v4l2_ctrl	*ctrl_tilt_abs;
-	struct v4l2_ctrl	*ctrl_pan_rel;
-	struct v4l2_ctrl	*ctrl_tilt_rel;
+	struct v4l2_ctrl	*ctrl_abs[PTZ_CORE_AXES];
+	struct v4l2_ctrl	*ctrl_rel[PTZ_CORE_AXES];
 };
 
-static void ptz_coils_power_off(struct ptz_axis *axis)
-{
-	int i;
+static const char * const ptz_axis_name[PTZ_CORE_AXES] = { "h", "v" };
 
-	for (i = 0; i < PTZ_NUM_COILS; i++) {
-		if (axis->coils[i])
-			gpiod_set_value(axis->coils[i], 0);
-	}
-}
+static const char * const ptz_ref_menu[] = {
+	"Unknown",
+	"Homing",
+	"Trusted",
+	"Fault",
+	NULL,
+};
 
-static void ptz_coils_apply_phase(struct ptz_axis *axis, u8 phase_byte)
+/* Core callback, called with ptz->lock held */
+static void ptz_set_coils(void *ctx, int ax, u8 pattern)
 {
+	struct fh8626_ptz *ptz = ctx;
+	struct gpio_desc **coils = ptz->coils[ax];
 	int i;
 
 	/* Drop outgoing phases before energizing incoming ones */
 	for (i = 0; i < PTZ_NUM_COILS; i++)
-		if (!(phase_byte & BIT(i)))
-			gpiod_set_value(axis->coils[i], 0);
+		if (!(pattern & BIT(i)))
+			gpiod_set_value(coils[i], 0);
 	for (i = 0; i < PTZ_NUM_COILS; i++)
-		if (phase_byte & BIT(i))
-			gpiod_set_value(axis->coils[i], 1);
-}
-
-/* Called with ptz->lock held; partial travel is kept on cancellation */
-static void ptz_axis_stop(struct ptz_axis *axis)
-{
-	axis->state = PTZ_STATE_STOP;
-	axis->is_homing = false;
-	axis->steps_moved = 0;
-	ptz_coils_power_off(axis);
-}
-
-static bool ptz_axis_at_target(struct ptz_axis *axis)
-{
-	return axis->position == axis->target_pos && !axis->step_offset;
-}
-
-static void ptz_axis_set_target(struct ptz_axis *axis, int target)
-{
-	axis->target_pos = target;
-	axis->is_homing = false;
-	if (ptz_axis_at_target(axis)) {
-		ptz_axis_stop(axis);
-	} else {
-		axis->steps_moved = 0;
-		axis->state = PTZ_STATE_LOCATE;
-	}
-}
-
-static void ptz_axis_start_homing(struct ptz_axis *axis)
-{
-	axis->is_homing = true;
-	axis->homing_steps_left = axis->range;
-	axis->steps_moved = 0;
-	axis->state = PTZ_STATE_REV;
-}
-
-/*
- * Advance one axis by one timer tick; returns false once the axis is idle.
- * Called with ptz->lock held.
- */
-static bool ptz_axis_step(struct ptz_axis *axis)
-{
-	u8 mask;
-	u8 phase_byte;
-	bool fwd;
-	bool electrical_fwd;
-	u8 effective_speed;
-
-	if (axis->state == PTZ_STATE_STOP)
-		return false;
-
-	/* Ramp up from speed 0 at the start and down near the target */
-	effective_speed = axis->speed_idx;
-	if (axis->speed_idx > 0) {
-		u8 ramp_up = min_t(u8, axis->speed_idx, axis->steps_moved);
-
-		if (axis->state == PTZ_STATE_LOCATE && !axis->is_homing) {
-			int dist = abs(axis->target_pos - axis->position);
-			u8 ramp_down = min_t(u8, axis->speed_idx, dist);
-
-			effective_speed = min(ramp_up, ramp_down);
-		} else {
-			effective_speed = ramp_up;
-		}
-	}
-
-	mask = ptz_speed_mask[effective_speed];
-	if (!(mask & (0x80 >> (axis->tick_counter & 7)))) {
-		axis->tick_counter = (axis->tick_counter + 1) % 6;
-		return true;
-	}
-	axis->tick_counter = (axis->tick_counter + 1) % 6;
-
-	if (axis->is_homing) {
-		fwd = false;
-	} else if (axis->state == PTZ_STATE_LOCATE) {
-		if (ptz_axis_at_target(axis)) {
-			ptz_axis_stop(axis);
-			return false;
-		}
-		fwd = axis->position < axis->target_pos ||
-		      (axis->position == axis->target_pos &&
-		       axis->step_offset < 0);
-	} else if (axis->state == PTZ_STATE_FWD) {
-		fwd = true;
-	} else {
-		fwd = false;
-	}
-
-	if (!axis->is_homing) {
-		if (fwd && axis->position >= axis->range &&
-		    axis->step_offset >= 0) {
-			ptz_axis_stop(axis);
-			return false;
-		} else if (!fwd && axis->position <= 0 &&
-			   axis->step_offset <= 0) {
-			ptz_axis_stop(axis);
-			return false;
-		}
-	}
-
-	electrical_fwd = fwd != axis->invert_dir;
-	if (!axis->phase_valid) {
-		axis->phase_idx = electrical_fwd ? 0 : 3;
-		axis->phase_valid = true;
-	} else {
-		axis->phase_idx = (axis->phase_idx +
-				   (electrical_fwd ? 1 : 3)) & 3;
-	}
-	phase_byte = ptz_step_table_fwd[axis->phase_idx];
-	ptz_coils_apply_phase(axis, phase_byte);
-
-	axis->step_offset += fwd ? 1 : -1;
-	if (axis->step_offset == 4) {
-		axis->step_offset = 0;
-		axis->position++;
-		axis->steps_moved++;
-	} else if (axis->step_offset == -4) {
-		axis->step_offset = 0;
-		axis->position--;
-		axis->steps_moved++;
-		if (axis->is_homing) {
-			axis->homing_steps_left--;
-			if (axis->homing_steps_left <= 0) {
-				axis->is_homing = false;
-				axis->position = 0;
-				axis->target_pos = 0;
-				axis->step_offset = 0;
-				ptz_axis_stop(axis);
-				return false;
-			}
-		}
-	}
-
-	if (!axis->is_homing && axis->state == PTZ_STATE_LOCATE &&
-	    ptz_axis_at_target(axis)) {
-		ptz_axis_stop(axis);
-		return false;
-	}
-
-	return true;
+		if (pattern & BIT(i))
+			gpiod_set_value(coils[i], 1);
 }
 
 static enum hrtimer_restart fh8626_ptz_timer_func(struct hrtimer *timer)
 {
 	struct fh8626_ptz *ptz = container_of(timer, struct fh8626_ptz, timer);
 	unsigned long flags;
-	bool h_active, v_active;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-
-	h_active = ptz_axis_step(&ptz->h_axis);
-
-	if (ptz->sequential_axes && h_active) {
-		v_active = (ptz->v_axis.state != PTZ_STATE_STOP);
-		if (v_active)
-			ptz_coils_power_off(&ptz->v_axis);
-	} else {
-		v_active = ptz_axis_step(&ptz->v_axis);
-	}
-
-	if (h_active || v_active) {
+	if (ptz_core_tick(&ptz->core)) {
 		hrtimer_forward_now(timer, ptz->timer_interval);
 		spin_unlock_irqrestore(&ptz->lock, flags);
 		return HRTIMER_RESTART;
 	}
-
 	ptz->timer_running = false;
 	spin_unlock_irqrestore(&ptz->lock, flags);
 	return HRTIMER_NORESTART;
 }
 
-static void ptz_start_timer_locked(struct fh8626_ptz *ptz)
+static void ptz_kick_locked(struct fh8626_ptz *ptz)
 {
-	if (!ptz->timer_running) {
+	if (!ptz->timer_running && ptz_core_any_active(&ptz->core)) {
 		ptz->timer_running = true;
 		hrtimer_start(&ptz->timer, ptz->timer_interval,
 			      HRTIMER_MODE_REL);
 	}
+}
+
+/* Takes ptz->lock unless the device is going away or suspended */
+static int ptz_lock_usable(struct fh8626_ptz *ptz, unsigned long *flags)
+{
+	spin_lock_irqsave(&ptz->lock, *flags);
+	if (ptz->shutting_down || ptz->suspended) {
+		spin_unlock_irqrestore(&ptz->lock, *flags);
+		return -ENODEV;
+	}
+	return 0;
+}
+
+static void ptz_stop_all_locked(struct fh8626_ptz *ptz)
+{
+	ptz_core_stop(&ptz->core, PTZ_AXIS_H);
+	ptz_core_stop(&ptz->core, PTZ_AXIS_V);
 }
 
 static ssize_t position_show(struct device *dev,
@@ -301,8 +140,8 @@ static ssize_t position_show(struct device *dev,
 	int h_pos, v_pos;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-	h_pos = ptz->h_axis.position;
-	v_pos = ptz->v_axis.position;
+	h_pos = ptz->core.axis[PTZ_AXIS_H].position;
+	v_pos = ptz->core.axis[PTZ_AXIS_V].position;
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
 	return scnprintf(buf, PAGE_SIZE, "H:%d V:%d\n", h_pos, v_pos);
@@ -314,28 +153,21 @@ static ssize_t position_store(struct device *dev,
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
-	int h_target, v_target;
+	int h, v, ret;
 
-	if (sscanf(buf, "%d %d", &h_target, &v_target) != 2)
+	if (sscanf(buf, "%d %d", &h, &v) != 2)
 		return -EINVAL;
 
-	spin_lock_irqsave(&ptz->lock, flags);
-
-	if (ptz->shutting_down || ptz->suspended) {
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -ENODEV;
-	}
-
-	h_target = clamp(h_target, 0, ptz->h_axis.range);
-	v_target = clamp(v_target, 0, ptz->v_axis.range);
-
-	ptz_axis_set_target(&ptz->h_axis, h_target);
-	ptz_axis_set_target(&ptz->v_axis, v_target);
-
-	ptz_start_timer_locked(ptz);
+	ret = ptz_lock_usable(ptz, &flags);
+	if (ret)
+		return ret;
+	ret = ptz_core_absolute(&ptz->core, PTZ_AXIS_H, h);
+	if (!ret)
+		ret = ptz_core_absolute(&ptz->core, PTZ_AXIS_V, v);
+	ptz_kick_locked(ptz);
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
-	return count;
+	return ret ? ret : count;
 }
 static DEVICE_ATTR_RW(position);
 
@@ -345,82 +177,61 @@ static ssize_t relative_store(struct device *dev,
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
-	int dh, dv;
-	int h_target, v_target;
+	int dh, dv, ret;
 
 	if (sscanf(buf, "%d %d", &dh, &dv) != 2)
 		return -EINVAL;
 
-	spin_lock_irqsave(&ptz->lock, flags);
-	if (ptz->shutting_down || ptz->suspended) {
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -ENODEV;
-	}
-	/* Add in 64 bits so user-supplied displacements cannot overflow */
-	h_target = clamp_t(s64, (s64)ptz->h_axis.position + dh,
-			   0, ptz->h_axis.range);
-	v_target = clamp_t(s64, (s64)ptz->v_axis.position + dv,
-			   0, ptz->v_axis.range);
-
-	ptz_axis_set_target(&ptz->h_axis, h_target);
-	ptz_axis_set_target(&ptz->v_axis, v_target);
-
-	ptz_start_timer_locked(ptz);
+	ret = ptz_lock_usable(ptz, &flags);
+	if (ret)
+		return ret;
+	ret = ptz_core_relative(&ptz->core, PTZ_AXIS_H, dh);
+	if (!ret)
+		ret = ptz_core_relative(&ptz->core, PTZ_AXIS_V, dv);
+	ptz_kick_locked(ptz);
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
-	return count;
+	return ret ? ret : count;
 }
 static DEVICE_ATTR_WO(relative);
 
-static ssize_t speed_show(struct device *dev,
-			  struct device_attribute *attr, char *buf)
+static ssize_t position_rate_show(struct device *dev,
+				  struct device_attribute *attr, char *buf)
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
-	u8 h_spd, v_spd;
-	u32 pps;
+	u32 rate, min_pps, max_pps;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-	h_spd = ptz->h_axis.speed_idx;
-	v_spd = ptz->v_axis.speed_idx;
-	pps = ptz->max_pps;
+	rate = ptz->core.position_rate;
+	min_pps = ptz->core.min_pps;
+	max_pps = ptz->core.max_pps;
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
-	return scnprintf(buf, PAGE_SIZE, "H_speed:%u V_speed:%u max_pps:%u\n",
-			 h_spd, v_spd, pps);
+	return scnprintf(buf, PAGE_SIZE, "pps:%u min_pps:%u max_pps:%u\n",
+			 rate, min_pps, max_pps);
 }
 
-static ssize_t speed_store(struct device *dev,
-			   struct device_attribute *attr,
-			   const char *buf, size_t count)
+static ssize_t position_rate_store(struct device *dev,
+				   struct device_attribute *attr,
+				   const char *buf, size_t count)
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
-	unsigned int h_spd, v_spd;
-	unsigned int pps = 0;
-	int ret;
+	unsigned int pps;
 
-	ret = sscanf(buf, "%u %u %u", &h_spd, &v_spd, &pps);
-	if (ret < 2)
+	if (kstrtouint(buf, 0, &pps))
 		return -EINVAL;
-
-	if (h_spd > PTZ_MAX_SPEED || v_spd > PTZ_MAX_SPEED)
-		return -EINVAL;
-	if (ret >= 3 && (pps < PTZ_MIN_PPS || pps > ptz->pps_limit))
+	if (pps < ptz->core.min_pps || pps > ptz->core.max_pps)
 		return -EINVAL;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-	ptz->h_axis.speed_idx = h_spd;
-	ptz->v_axis.speed_idx = v_spd;
-	if (ret >= 3) {
-		ptz->max_pps = pps;
-		ptz->timer_interval = ktime_set(0, 1000000000 / pps);
-	}
+	ptz->core.position_rate = pps;
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
 	return count;
 }
-static DEVICE_ATTR_RW(speed);
+static DEVICE_ATTR_RW(position_rate);
 
 static ssize_t limits_show(struct device *dev,
 			   struct device_attribute *attr, char *buf)
@@ -430,12 +241,23 @@ static ssize_t limits_show(struct device *dev,
 	int h_range, v_range;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-	h_range = ptz->h_axis.range;
-	v_range = ptz->v_axis.range;
+	h_range = ptz->core.axis[PTZ_AXIS_H].cfg.range;
+	v_range = ptz->core.axis[PTZ_AXIS_V].cfg.range;
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
 	return scnprintf(buf, PAGE_SIZE, "H_max:%d V_max:%d\n",
 			 h_range, v_range);
+}
+
+static void ptz_update_ranges(struct fh8626_ptz *ptz, int ax, int range)
+{
+	struct v4l2_ctrl *abs = ptz->ctrl_abs[ax];
+
+	if (abs)
+		v4l2_ctrl_modify_range(abs, 0, range, 1,
+				       min_t(s64, abs->default_value, range));
+	if (ptz->ctrl_rel[ax])
+		v4l2_ctrl_modify_range(ptz->ctrl_rel[ax], -range, range, 1, 0);
 }
 
 static ssize_t limits_store(struct device *dev,
@@ -444,37 +266,24 @@ static ssize_t limits_store(struct device *dev,
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
-	int h_range, v_range;
+	int range[PTZ_CORE_AXES], ax, ret;
 
-	if (sscanf(buf, "%d %d", &h_range, &v_range) != 2)
+	if (sscanf(buf, "%d %d", &range[PTZ_AXIS_H], &range[PTZ_AXIS_V]) != 2)
 		return -EINVAL;
+	for (ax = 0; ax < PTZ_CORE_AXES; ax++)
+		if (range[ax] <= 0 || range[ax] > ptz->range_limit[ax])
+			return -EINVAL;
 
-	if (h_range <= 0 || h_range > ptz->h_axis.range_limit ||
-	    v_range <= 0 || v_range > ptz->v_axis.range_limit)
-		return -EINVAL;
-
-	spin_lock_irqsave(&ptz->lock, flags);
-	/* Changing the limits cancels travel so no target lies beyond them */
-	if (ptz->shutting_down || ptz->suspended) {
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -ENODEV;
-	}
-	ptz_axis_stop(&ptz->h_axis);
-	ptz_axis_stop(&ptz->v_axis);
-	ptz->h_axis.range = h_range;
-	ptz->v_axis.range = v_range;
+	/* New limits stop travel and invalidate the reference */
+	ret = ptz_lock_usable(ptz, &flags);
+	if (ret)
+		return ret;
+	for (ax = 0; ax < PTZ_CORE_AXES; ax++)
+		ptz_core_set_range(&ptz->core, ax, range[ax]);
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
-	if (ptz->ctrl_pan_abs)
-		v4l2_ctrl_modify_range(ptz->ctrl_pan_abs, 0, h_range, 1, 0);
-	if (ptz->ctrl_pan_rel)
-		v4l2_ctrl_modify_range(ptz->ctrl_pan_rel, -h_range, h_range,
-				       1, 0);
-	if (ptz->ctrl_tilt_abs)
-		v4l2_ctrl_modify_range(ptz->ctrl_tilt_abs, 0, v_range, 1, 0);
-	if (ptz->ctrl_tilt_rel)
-		v4l2_ctrl_modify_range(ptz->ctrl_tilt_rel, -v_range, v_range,
-				       1, 0);
+	for (ax = 0; ax < PTZ_CORE_AXES; ax++)
+		ptz_update_ranges(ptz, ax, range[ax]);
 
 	return count;
 }
@@ -486,14 +295,12 @@ static ssize_t stop_store(struct device *dev,
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
+	int ret;
 
-	spin_lock_irqsave(&ptz->lock, flags);
-	if (ptz->shutting_down || ptz->suspended) {
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -ENODEV;
-	}
-	ptz_axis_stop(&ptz->h_axis);
-	ptz_axis_stop(&ptz->v_axis);
+	ret = ptz_lock_usable(ptz, &flags);
+	if (ret)
+		return ret;
+	ptz_stop_all_locked(ptz);
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
 	/*
@@ -508,21 +315,21 @@ static ssize_t status_show(struct device *dev,
 			   struct device_attribute *attr, char *buf)
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
+	struct ptz_axis h, v;
 	unsigned long flags;
-	int h_state, v_state, h_pos, v_pos;
 	bool running;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-	h_state = ptz->h_axis.state;
-	v_state = ptz->v_axis.state;
-	h_pos = ptz->h_axis.position;
-	v_pos = ptz->v_axis.position;
+	h = ptz->core.axis[PTZ_AXIS_H];
+	v = ptz->core.axis[PTZ_AXIS_V];
 	running = ptz->timer_running;
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
 	return scnprintf(buf, PAGE_SIZE,
-			 "H_state:%d H_pos:%d V_state:%d V_pos:%d running:%d\n",
-			 h_state, h_pos, v_state, v_pos, running ? 1 : 0);
+			 "H_mode:%d H_pos:%d H_ref:%s V_mode:%d V_pos:%d V_ref:%s running:%d\n",
+			 h.mode, h.position, ptz_ref_menu[h.ref],
+			 v.mode, v.position, ptz_ref_menu[v.ref],
+			 running ? 1 : 0);
 }
 static DEVICE_ATTR_RO(status);
 
@@ -532,21 +339,14 @@ static ssize_t calibrate_store(struct device *dev,
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
 	unsigned long flags;
+	int ret;
 
-	spin_lock_irqsave(&ptz->lock, flags);
-	/* Only rebases the position estimate; nothing moves */
-	if (ptz->shutting_down || ptz->suspended) {
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -ENODEV;
-	}
-	ptz->h_axis.position = 0;
-	ptz->v_axis.position = 0;
-	ptz->h_axis.step_offset = 0;
-	ptz->v_axis.step_offset = 0;
-	ptz->h_axis.target_pos = 0;
-	ptz->v_axis.target_pos = 0;
-	ptz_axis_stop(&ptz->h_axis);
-	ptz_axis_stop(&ptz->v_axis);
+	/* Only rebases the estimate to 0; nothing moves, nothing is trusted */
+	ret = ptz_lock_usable(ptz, &flags);
+	if (ret)
+		return ret;
+	ptz_core_calibrate(&ptz->core, PTZ_AXIS_H);
+	ptz_core_calibrate(&ptz->core, PTZ_AXIS_V);
 	spin_unlock_irqrestore(&ptz->lock, flags);
 
 	return count;
@@ -556,7 +356,7 @@ static DEVICE_ATTR_WO(calibrate);
 static struct attribute *fh8626_ptz_attrs[] = {
 	&dev_attr_position.attr,
 	&dev_attr_relative.attr,
-	&dev_attr_speed.attr,
+	&dev_attr_position_rate.attr,
 	&dev_attr_limits.attr,
 	&dev_attr_stop.attr,
 	&dev_attr_status.attr,
@@ -569,100 +369,131 @@ static int fh8626_ptz_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct fh8626_ptz *ptz = container_of(ctrl->handler,
 					      struct fh8626_ptz, ctrls);
+	struct ptz_core *c = &ptz->core;
 	unsigned long flags;
-	int target;
+	int ret;
 
-	spin_lock_irqsave(&ptz->lock, flags);
-	if (ptz->shutting_down || ptz->suspended) {
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -ENODEV;
-	}
+	ret = ptz_lock_usable(ptz, &flags);
+	if (ret)
+		return ret;
 
 	switch (ctrl->id) {
-	case V4L2_CID_PAN_RELATIVE:
-		target = clamp_t(s64, (s64)ptz->h_axis.position + ctrl->val,
-				 0, ptz->h_axis.range);
-		ptz_axis_set_target(&ptz->h_axis, target);
-		ptz_start_timer_locked(ptz);
-		break;
-
-	case V4L2_CID_TILT_RELATIVE:
-		target = clamp_t(s64, (s64)ptz->v_axis.position + ctrl->val,
-				 0, ptz->v_axis.range);
-		ptz_axis_set_target(&ptz->v_axis, target);
-		ptz_start_timer_locked(ptz);
-		break;
-
 	case V4L2_CID_PAN_ABSOLUTE:
-		target = clamp_val(ctrl->val, 0, ptz->h_axis.range);
-		ptz_axis_set_target(&ptz->h_axis, target);
-		ptz_start_timer_locked(ptz);
+		ret = ptz_core_absolute(c, PTZ_AXIS_H, ctrl->val);
 		break;
-
 	case V4L2_CID_TILT_ABSOLUTE:
-		target = clamp_val(ctrl->val, 0, ptz->v_axis.range);
-		ptz_axis_set_target(&ptz->v_axis, target);
-		ptz_start_timer_locked(ptz);
+		ret = ptz_core_absolute(c, PTZ_AXIS_V, ctrl->val);
 		break;
-
+	case V4L2_CID_PAN_RELATIVE:
+		ret = ptz_core_relative(c, PTZ_AXIS_H, ctrl->val);
+		break;
+	case V4L2_CID_TILT_RELATIVE:
+		ret = ptz_core_relative(c, PTZ_AXIS_V, ctrl->val);
+		break;
 	case V4L2_CID_PAN_SPEED:
-		ptz->h_axis.speed_idx = clamp_val(ctrl->val, 0, PTZ_MAX_SPEED);
+		ret = ptz_core_velocity(c, PTZ_AXIS_H, ctrl->val);
 		break;
-
 	case V4L2_CID_TILT_SPEED:
-		ptz->v_axis.speed_idx = clamp_val(ctrl->val, 0, PTZ_MAX_SPEED);
+		ret = ptz_core_velocity(c, PTZ_AXIS_V, ctrl->val);
 		break;
-
 	case V4L2_CID_PAN_RESET:
-		ptz_axis_start_homing(&ptz->h_axis);
-		ptz_start_timer_locked(ptz);
+		ptz_core_home(c, PTZ_AXIS_H);
 		break;
-
 	case V4L2_CID_TILT_RESET:
-		ptz_axis_start_homing(&ptz->v_axis);
-		ptz_start_timer_locked(ptz);
+		ptz_core_home(c, PTZ_AXIS_V);
 		break;
-
+	case V4L2_CID_FH8626_PTZ_POSITION_RATE:
+		c->position_rate = ctrl->val;
+		break;
 	default:
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -EINVAL;
+		ret = -EINVAL;
+		break;
 	}
 
+	ptz_kick_locked(ptz);
 	spin_unlock_irqrestore(&ptz->lock, flags);
-	return 0;
+	return ret;
 }
 
 static int fh8626_ptz_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct fh8626_ptz *ptz = container_of(ctrl->handler,
 					      struct fh8626_ptz, ctrls);
+	struct ptz_core *c = &ptz->core;
 	unsigned long flags;
+	int ret = 0;
 
 	spin_lock_irqsave(&ptz->lock, flags);
 	switch (ctrl->id) {
 	case V4L2_CID_PAN_ABSOLUTE:
-		ctrl->val = ptz->h_axis.position;
+		ctrl->val = c->axis[PTZ_AXIS_H].position;
 		break;
 	case V4L2_CID_TILT_ABSOLUTE:
-		ctrl->val = ptz->v_axis.position;
+		ctrl->val = c->axis[PTZ_AXIS_V].position;
 		break;
 	case V4L2_CID_PAN_SPEED:
-		ctrl->val = ptz->h_axis.speed_idx;
+		ctrl->val = ptz_core_get_velocity(c, PTZ_AXIS_H);
 		break;
 	case V4L2_CID_TILT_SPEED:
-		ctrl->val = ptz->v_axis.speed_idx;
+		ctrl->val = ptz_core_get_velocity(c, PTZ_AXIS_V);
+		break;
+	case V4L2_CID_FH8626_PTZ_PAN_REFERENCE:
+		ctrl->val = c->axis[PTZ_AXIS_H].ref;
+		break;
+	case V4L2_CID_FH8626_PTZ_TILT_REFERENCE:
+		ctrl->val = c->axis[PTZ_AXIS_V].ref;
+		break;
+	case V4L2_CID_FH8626_PTZ_MOVING:
+		ctrl->val = ptz_core_moving(c);
+		break;
+	case V4L2_CID_FH8626_PTZ_PAN_SOFT_MIN:
+		ctrl->val = c->axis[PTZ_AXIS_H].cfg.soft_min;
+		break;
+	case V4L2_CID_FH8626_PTZ_TILT_SOFT_MIN:
+		ctrl->val = c->axis[PTZ_AXIS_V].cfg.soft_min;
 		break;
 	default:
-		spin_unlock_irqrestore(&ptz->lock, flags);
-		return -EINVAL;
+		ret = -EINVAL;
+		break;
 	}
 	spin_unlock_irqrestore(&ptz->lock, flags);
-	return 0;
+	return ret;
 }
 
 static const struct v4l2_ctrl_ops fh8626_ptz_ctrl_ops = {
 	.s_ctrl = fh8626_ptz_s_ctrl,
 	.g_volatile_ctrl = fh8626_ptz_g_volatile_ctrl,
+};
+
+#define PTZ_RO_VOLATILE	(V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE)
+
+static const struct v4l2_ctrl_config ptz_ctrl_ref[PTZ_CORE_AXES] = {
+	{
+		.ops = &fh8626_ptz_ctrl_ops,
+		.id = V4L2_CID_FH8626_PTZ_PAN_REFERENCE,
+		.name = "Pan Reference",
+		.type = V4L2_CTRL_TYPE_MENU,
+		.max = V4L2_FH8626_PTZ_REF_FAULT,
+		.qmenu = ptz_ref_menu,
+		.flags = PTZ_RO_VOLATILE,
+	}, {
+		.ops = &fh8626_ptz_ctrl_ops,
+		.id = V4L2_CID_FH8626_PTZ_TILT_REFERENCE,
+		.name = "Tilt Reference",
+		.type = V4L2_CTRL_TYPE_MENU,
+		.max = V4L2_FH8626_PTZ_REF_FAULT,
+		.qmenu = ptz_ref_menu,
+		.flags = PTZ_RO_VOLATILE,
+	},
+};
+
+static const struct v4l2_ctrl_config ptz_ctrl_moving = {
+	.ops = &fh8626_ptz_ctrl_ops,
+	.id = V4L2_CID_FH8626_PTZ_MOVING,
+	.name = "Pan/Tilt Moving",
+	.type = V4L2_CTRL_TYPE_BITMASK,
+	.max = V4L2_FH8626_PTZ_MOVING_PAN | V4L2_FH8626_PTZ_MOVING_TILT,
+	.flags = PTZ_RO_VOLATILE,
 };
 
 static const struct v4l2_subdev_core_ops fh8626_ptz_core_ops = {
@@ -675,35 +506,245 @@ static const struct v4l2_subdev_ops fh8626_ptz_subdev_ops = {
 	.core = &fh8626_ptz_core_ops,
 };
 
-static int fh8626_ptz_probe_axis(struct device *dev, struct ptz_axis *axis,
-				 const char *con_id, int default_range)
+/* Reads "<axis>-<prop>"; returns 1 if present, 0 if absent, or an error */
+static int ptz_read_prop(struct device *dev, const char *axis,
+			 const char *prop, u32 max, u32 *val)
 {
-	int i;
+	char name[32];
+	int ret;
+
+	snprintf(name, sizeof(name), "%s-%s", axis, prop);
+	ret = of_property_read_u32(dev->of_node, name, val);
+	if (ret == -EINVAL)
+		return 0;
+	if (ret)
+		return ret;
+	if (*val > max) {
+		dev_err(dev, "%s %u out of range (max %u)\n", name, *val, max);
+		return -EINVAL;
+	}
+	return 1;
+}
+
+static bool ptz_read_bool(struct device *dev, const char *axis,
+			  const char *prop)
+{
+	char name[32];
+
+	snprintf(name, sizeof(name), "%s-%s", axis, prop);
+	return of_property_read_bool(dev->of_node, name);
+}
+
+static int fh8626_ptz_probe_axis(struct device *dev, struct fh8626_ptz *ptz,
+				 int ax, int default_range)
+{
+	const char *con_id = ptz_axis_name[ax];
+	struct ptz_axis_cfg *cfg = &ptz->core.axis[ax].cfg;
+	u32 val;
+	int i, ret;
 
 	if (gpiod_count(dev, con_id) != PTZ_NUM_COILS)
 		return -EINVAL;
 
-	axis->range = default_range;
-	axis->state = PTZ_STATE_STOP;
-	axis->speed_idx = PTZ_MAX_SPEED;
-
+	/* Requested low: every phase is off from here on */
 	for (i = 0; i < PTZ_NUM_COILS; i++) {
-		axis->coils[i] = devm_gpiod_get_index(dev, con_id, i,
-						     GPIOD_OUT_LOW);
-		if (IS_ERR(axis->coils[i])) {
+		ptz->coils[ax][i] = devm_gpiod_get_index(dev, con_id, i,
+							 GPIOD_OUT_LOW);
+		if (IS_ERR(ptz->coils[ax][i])) {
 			dev_err(dev, "failed to get coil GPIO %s[%d]: %ld\n",
-				con_id, i, PTR_ERR(axis->coils[i]));
-			return PTR_ERR(axis->coils[i]);
+				con_id, i, PTR_ERR(ptz->coils[ax][i]));
+			return PTR_ERR(ptz->coils[ax][i]);
 		}
 		/* The coils are driven from the timer callback */
-		if (gpiod_cansleep(axis->coils[i])) {
+		if (gpiod_cansleep(ptz->coils[ax][i])) {
 			dev_err(dev, "coil GPIO %s[%d] must not sleep\n",
 				con_id, i);
 			return -EINVAL;
 		}
 	}
 
-	ptz_coils_power_off(axis);
+	cfg->range = default_range;
+	ret = ptz_read_prop(dev, con_id, "upbound", PTZ_MAX_RANGE, &val);
+	if (ret < 0)
+		return ret;
+	if (ret) {
+		if (!val)
+			return -EINVAL;
+		cfg->range = val;
+	}
+	ptz->range_limit[ax] = cfg->range;
+
+	cfg->invert_dir = ptz_read_bool(dev, con_id, "invert-dir");
+	cfg->home_to_upbound = ptz_read_bool(dev, con_id, "home-to-upbound");
+
+	ret = ptz_read_prop(dev, con_id, "home-pre-cycles", cfg->range, &val);
+	if (ret < 0)
+		return ret;
+	cfg->home_pre_cycles = ret ? val : 0;
+
+	ret = ptz_read_prop(dev, con_id, "soft-min", cfg->range, &val);
+	if (ret < 0)
+		return ret;
+	cfg->soft_min = ret ? val : 0;
+
+	return 0;
+}
+
+static int fh8626_ptz_parse_dt(struct device *dev, struct fh8626_ptz *ptz,
+			       u32 *def_pos)
+{
+	struct device_node *np = dev->of_node;
+	struct ptz_core *c = &ptz->core;
+	u32 max_pps = PTZ_DEFAULT_MAX_PPS, min_pps = PTZ_MIN_PPS, val;
+	bool seq, ilv;
+	int ret;
+
+	if (!of_property_read_u32(np, "max-pps", &val)) {
+		if (val < PTZ_MIN_PPS || val > PTZ_DEFAULT_MAX_PPS)
+			return -EINVAL;
+		max_pps = val;
+	}
+	if (!of_property_read_u32(np, "min-pps", &val)) {
+		if (val < PTZ_MIN_PPS || val > max_pps)
+			return -EINVAL;
+		min_pps = val;
+	}
+	ptz_core_init(c, max_pps, min_pps);
+
+	if (!of_property_read_u32(np, "positioning-pps", &val)) {
+		if (val < min_pps || val > max_pps)
+			return -EINVAL;
+		c->position_rate = val;
+	}
+	if (!of_property_read_u32(np, "ramp-cycles", &val)) {
+		if (val > PTZ_MAX_RAMP_CYCLES)
+			return -EINVAL;
+		c->ramp_cycles = val;
+	}
+
+	seq = of_property_read_bool(np, "sequential-axes");
+	ilv = of_property_read_bool(np, "interleave-axes");
+	if (seq && ilv) {
+		dev_err(dev, "sequential-axes and interleave-axes conflict\n");
+		return -EINVAL;
+	}
+	c->policy = ilv ? PTZ_AXES_INTERLEAVED :
+		    seq ? PTZ_AXES_SEQUENTIAL : PTZ_AXES_SIMULTANEOUS;
+	c->require_homing = of_property_read_bool(np, "require-homing");
+
+	ret = fh8626_ptz_probe_axis(dev, ptz, PTZ_AXIS_H, PTZ_DEFAULT_H_RANGE);
+	if (ret)
+		return ret;
+	ret = fh8626_ptz_probe_axis(dev, ptz, PTZ_AXIS_V, PTZ_DEFAULT_V_RANGE);
+	if (ret)
+		return ret;
+
+	/* The position userspace returns to after a reference; no motion */
+	def_pos[PTZ_AXIS_H] = 0;
+	def_pos[PTZ_AXIS_V] = 0;
+	ret = of_property_read_u32_array(np, "default-position", def_pos,
+					 PTZ_CORE_AXES);
+	if (ret && ret != -EINVAL)
+		return ret;
+	if (def_pos[PTZ_AXIS_H] > c->axis[PTZ_AXIS_H].cfg.range ||
+	    def_pos[PTZ_AXIS_V] > c->axis[PTZ_AXIS_V].cfg.range)
+		return -EINVAL;
+
+	c->set_coils = ptz_set_coils;
+	c->ctx = ptz;
+	return 0;
+}
+
+static int fh8626_ptz_init_ctrls(struct device *dev, struct fh8626_ptz *ptz,
+				 const u32 *def_pos)
+{
+	static const u32 abs_id[] = { V4L2_CID_PAN_ABSOLUTE,
+				      V4L2_CID_TILT_ABSOLUTE };
+	static const u32 rel_id[] = { V4L2_CID_PAN_RELATIVE,
+				      V4L2_CID_TILT_RELATIVE };
+	static const u32 speed_id[] = { V4L2_CID_PAN_SPEED,
+					V4L2_CID_TILT_SPEED };
+	static const u32 reset_id[] = { V4L2_CID_PAN_RESET,
+					V4L2_CID_TILT_RESET };
+	static const char * const soft_min_name[] = { "Pan Soft Minimum",
+						      "Tilt Soft Minimum" };
+	static const u32 soft_min_id[] = { V4L2_CID_FH8626_PTZ_PAN_SOFT_MIN,
+					   V4L2_CID_FH8626_PTZ_TILT_SOFT_MIN };
+	struct v4l2_ctrl_handler *hdl = &ptz->ctrls;
+	const struct v4l2_ctrl_ops *ops = &fh8626_ptz_ctrl_ops;
+	struct ptz_core *c = &ptz->core;
+	struct v4l2_ctrl_config soft_min = {
+		.ops = ops,
+		.type = V4L2_CTRL_TYPE_INTEGER,
+		.step = 1,
+		.flags = PTZ_RO_VOLATILE,
+	};
+	struct v4l2_ctrl_config rate = {
+		.ops = ops,
+		.id = V4L2_CID_FH8626_PTZ_POSITION_RATE,
+		.name = "Pan/Tilt Position Rate",
+		.type = V4L2_CTRL_TYPE_INTEGER,
+		.min = c->min_pps,
+		.max = c->max_pps,
+		.step = 1,
+		.def = c->position_rate,
+	};
+	struct v4l2_ctrl *ctrl;
+	int ax, ret;
+
+	mutex_init(&ptz->ctrl_lock);
+	ret = v4l2_ctrl_handler_init(hdl, 16);
+	if (ret) {
+		mutex_destroy(&ptz->ctrl_lock);
+		return ret;
+	}
+	hdl->lock = &ptz->ctrl_lock;
+
+	for (ax = 0; ax < PTZ_CORE_AXES; ax++) {
+		int range = c->axis[ax].cfg.range;
+
+		/*
+		 * Volatile reads report the live estimate. Without
+		 * EXECUTE_ON_WRITE the framework drops a write equal to the
+		 * cached value, so a move would silently not start.
+		 */
+		ctrl = v4l2_ctrl_new_std(hdl, ops, abs_id[ax], 0, range, 1,
+					 def_pos[ax]);
+		if (ctrl)
+			ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE |
+				       V4L2_CTRL_FLAG_EXECUTE_ON_WRITE;
+		ptz->ctrl_abs[ax] = ctrl;
+
+		ptz->ctrl_rel[ax] = v4l2_ctrl_new_std(hdl, ops, rel_id[ax],
+						      -range, range, 1, 0);
+
+		/* Signed rate in transitions per second; 0 stops the axis */
+		ctrl = v4l2_ctrl_new_std(hdl, ops, speed_id[ax],
+					 -(s32)c->max_pps, c->max_pps, 1, 0);
+		if (ctrl)
+			ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE |
+				       V4L2_CTRL_FLAG_EXECUTE_ON_WRITE;
+
+		v4l2_ctrl_new_std(hdl, ops, reset_id[ax], 0, 0, 0, 0);
+
+		v4l2_ctrl_new_custom(hdl, &ptz_ctrl_ref[ax], NULL);
+
+		soft_min.id = soft_min_id[ax];
+		soft_min.name = soft_min_name[ax];
+		soft_min.max = ptz->range_limit[ax];
+		soft_min.def = c->axis[ax].cfg.soft_min;
+		v4l2_ctrl_new_custom(hdl, &soft_min, NULL);
+	}
+	v4l2_ctrl_new_custom(hdl, &ptz_ctrl_moving, NULL);
+	v4l2_ctrl_new_custom(hdl, &rate, NULL);
+
+	if (hdl->error) {
+		ret = hdl->error;
+		dev_err(dev, "failed to create V4L2 controls: %d\n", ret);
+		v4l2_ctrl_handler_free(hdl);
+		mutex_destroy(&ptz->ctrl_lock);
+		return ret;
+	}
 	return 0;
 }
 
@@ -711,14 +752,15 @@ static void fh8626_ptz_shutdown(struct platform_device *pdev);
 
 static int fh8626_ptz_probe(struct platform_device *pdev)
 {
+	static const char * const policy_name[] = {
+		"simultaneous", "sequential", "interleaved"
+	};
 	struct device *dev = &pdev->dev;
-	struct device_node *np = dev->of_node;
 	struct fh8626_ptz *ptz;
-	struct v4l2_ctrl *ctrl;
-	u32 val;
+	u32 def_pos[PTZ_CORE_AXES];
 	int ret;
 
-	if (!np)
+	if (!dev->of_node)
 		return -ENODEV;
 
 	ptz = devm_kzalloc(dev, sizeof(*ptz), GFP_KERNEL);
@@ -727,44 +769,10 @@ static int fh8626_ptz_probe(struct platform_device *pdev)
 
 	spin_lock_init(&ptz->lock);
 
-	ptz->max_pps = PTZ_DEFAULT_MAX_PPS;
-	if (!of_property_read_u32(np, "max-pps", &val)) {
-		if (val < PTZ_MIN_PPS || val > PTZ_DEFAULT_MAX_PPS)
-			return -EINVAL;
-		ptz->max_pps = val;
-	}
-	ptz->timer_interval = ktime_set(0, 1000000000 / ptz->max_pps);
-	ptz->pps_limit = ptz->max_pps;
-
-	ptz->sequential_axes = of_property_read_bool(np, "sequential-axes");
-
-	ret = fh8626_ptz_probe_axis(dev, &ptz->h_axis, "h",
-				    PTZ_DEFAULT_H_RANGE);
+	ret = fh8626_ptz_parse_dt(dev, ptz, def_pos);
 	if (ret)
 		return ret;
-
-	if (!of_property_read_u32(np, "h-upbound", &val)) {
-		if (!val || val > PTZ_DEFAULT_H_RANGE)
-			return -EINVAL;
-		ptz->h_axis.range = val;
-	}
-
-	ptz->h_axis.invert_dir = of_property_read_bool(np, "h-invert-dir");
-	ptz->h_axis.range_limit = ptz->h_axis.range;
-
-	ret = fh8626_ptz_probe_axis(dev, &ptz->v_axis, "v",
-				    PTZ_DEFAULT_V_RANGE);
-	if (ret)
-		return ret;
-
-	if (!of_property_read_u32(np, "v-upbound", &val)) {
-		if (!val || val > PTZ_DEFAULT_V_RANGE)
-			return -EINVAL;
-		ptz->v_axis.range = val;
-	}
-
-	ptz->v_axis.invert_dir = of_property_read_bool(np, "v-invert-dir");
-	ptz->v_axis.range_limit = ptz->v_axis.range;
+	ptz->timer_interval = ktime_set(0, NSEC_PER_SEC / ptz->core.tick_hz);
 
 	hrtimer_init(&ptz->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	ptz->timer.function = fh8626_ptz_timer_func;
@@ -784,60 +792,9 @@ static int fh8626_ptz_probe(struct platform_device *pdev)
 		goto err_sysfs;
 	}
 
-	mutex_init(&ptz->ctrl_lock);
-	ret = v4l2_ctrl_handler_init(&ptz->ctrls, 8);
-	if (ret) {
-		dev_err(dev, "failed to init V4L2 ctrl handler: %d\n", ret);
+	ret = fh8626_ptz_init_ctrls(dev, ptz, def_pos);
+	if (ret)
 		goto err_v4l2_dev;
-	}
-	ptz->ctrls.lock = &ptz->ctrl_lock;
-
-	ptz->ctrl_pan_abs = v4l2_ctrl_new_std(&ptz->ctrls, &fh8626_ptz_ctrl_ops,
-					      V4L2_CID_PAN_ABSOLUTE,
-					      0, ptz->h_axis.range, 1, 0);
-	if (ptz->ctrl_pan_abs)
-		ptz->ctrl_pan_abs->flags |= V4L2_CTRL_FLAG_VOLATILE;
-
-	ptz->ctrl_tilt_abs = v4l2_ctrl_new_std(&ptz->ctrls,
-					       &fh8626_ptz_ctrl_ops,
-					       V4L2_CID_TILT_ABSOLUTE,
-					       0, ptz->v_axis.range, 1, 0);
-	if (ptz->ctrl_tilt_abs)
-		ptz->ctrl_tilt_abs->flags |= V4L2_CTRL_FLAG_VOLATILE;
-
-	ptz->ctrl_pan_rel = v4l2_ctrl_new_std(&ptz->ctrls, &fh8626_ptz_ctrl_ops,
-					      V4L2_CID_PAN_RELATIVE,
-					      -ptz->h_axis.range,
-					      ptz->h_axis.range, 1, 0);
-
-	ptz->ctrl_tilt_rel = v4l2_ctrl_new_std(&ptz->ctrls,
-					       &fh8626_ptz_ctrl_ops,
-					       V4L2_CID_TILT_RELATIVE,
-					       -ptz->v_axis.range,
-					       ptz->v_axis.range, 1, 0);
-
-	ctrl = v4l2_ctrl_new_std(&ptz->ctrls, &fh8626_ptz_ctrl_ops,
-				 V4L2_CID_PAN_SPEED, 0, PTZ_MAX_SPEED, 1,
-				 ptz->h_axis.speed_idx);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
-
-	ctrl = v4l2_ctrl_new_std(&ptz->ctrls, &fh8626_ptz_ctrl_ops,
-				 V4L2_CID_TILT_SPEED, 0, PTZ_MAX_SPEED, 1,
-				 ptz->v_axis.speed_idx);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
-
-	v4l2_ctrl_new_std(&ptz->ctrls, &fh8626_ptz_ctrl_ops,
-			  V4L2_CID_PAN_RESET, 0, 0, 0, 0);
-	v4l2_ctrl_new_std(&ptz->ctrls, &fh8626_ptz_ctrl_ops,
-			  V4L2_CID_TILT_RESET, 0, 0, 0, 0);
-
-	if (ptz->ctrls.error) {
-		ret = ptz->ctrls.error;
-		dev_err(dev, "failed to create V4L2 controls: %d\n", ret);
-		goto err_ctrls;
-	}
 
 	v4l2_subdev_init(&ptz->sd, &fh8626_ptz_subdev_ops);
 	ptz->sd.owner = THIS_MODULE;
@@ -865,6 +822,12 @@ static int fh8626_ptz_probe(struct platform_device *pdev)
 		goto err_subdev;
 	}
 
+	dev_info(dev, "pan %d, tilt %d cycles, %u..%u pps, %s axes%s\n",
+		 ptz->core.axis[PTZ_AXIS_H].cfg.range,
+		 ptz->core.axis[PTZ_AXIS_V].cfg.range,
+		 ptz->core.min_pps, ptz->core.max_pps,
+		 policy_name[ptz->core.policy],
+		 ptz->core.require_homing ? ", homing required" : "");
 	return 0;
 
 err_subdev:
@@ -882,20 +845,26 @@ err_sysfs:
 	return ret;
 }
 
-static void fh8626_ptz_shutdown(struct platform_device *pdev)
+/* Stop both axes, coils off, and keep new commands out via *flag */
+static void ptz_halt(struct fh8626_ptz *ptz, bool *flag)
 {
-	struct fh8626_ptz *ptz = platform_get_drvdata(pdev);
 	unsigned long flags;
 
 	spin_lock_irqsave(&ptz->lock, flags);
-	ptz->shutting_down = true;
-	ptz_axis_stop(&ptz->h_axis);
-	ptz_axis_stop(&ptz->v_axis);
+	*flag = true;
+	ptz_stop_all_locked(ptz);
 	spin_unlock_irqrestore(&ptz->lock, flags);
 	hrtimer_cancel(&ptz->timer);
 	spin_lock_irqsave(&ptz->lock, flags);
 	ptz->timer_running = false;
 	spin_unlock_irqrestore(&ptz->lock, flags);
+}
+
+static void fh8626_ptz_shutdown(struct platform_device *pdev)
+{
+	struct fh8626_ptz *ptz = platform_get_drvdata(pdev);
+
+	ptz_halt(ptz, &ptz->shutting_down);
 }
 
 static int fh8626_ptz_remove(struct platform_device *pdev)
@@ -915,17 +884,9 @@ static int fh8626_ptz_remove(struct platform_device *pdev)
 static int fh8626_ptz_suspend(struct device *dev)
 {
 	struct fh8626_ptz *ptz = dev_get_drvdata(dev);
-	unsigned long flags;
 
-	spin_lock_irqsave(&ptz->lock, flags);
-	ptz->suspended = true;
-	ptz_axis_stop(&ptz->h_axis);
-	ptz_axis_stop(&ptz->v_axis);
-	spin_unlock_irqrestore(&ptz->lock, flags);
-	hrtimer_cancel(&ptz->timer);
-	spin_lock_irqsave(&ptz->lock, flags);
-	ptz->timer_running = false;
-	spin_unlock_irqrestore(&ptz->lock, flags);
+	/* A reference sequence cut short here ends in FAULT */
+	ptz_halt(ptz, &ptz->suspended);
 	return 0;
 }
 
