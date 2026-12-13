@@ -36,6 +36,10 @@
 #include <mach/platform.h>
 
 #include <asm/cacheflush.h>
+#include <linux/memblock.h>
+#include <linux/ioport.h>
+#include <linux/platform_device.h>
+#include <linux/pstore_ram.h>
 
 void __iomem *hi3521a_gic_cpu_base_addr = IOMEM(CFG_GIC_CPU_BASE);
 
@@ -170,8 +174,78 @@ static struct clk_lookup lookups[] = {
 };
 /*****************************************************************************/
 
+/*
+ * What the device-tree kernels of OpenIPC put in /reserved-memory, made here
+ * since this kernel has no device tree. OpenIPC's U-Boot counts boot attempts
+ * in the word at DRAM + 0x1f20000 (CONFIG_SYS_BOOTCOUNT_ADDR) and falls into
+ * failsafe past bootlimit; the firmware's openipc-failsafe clears it once a
+ * boot is healthy. Kept out of the kernel's allocator, and named "bootcount"
+ * in /proc/iomem for bootcount-clear to find.
+ *
+ * Below it, 128K of pstore/ramoops: the failed boot's log, kept across the
+ * warm reset that ends it, for failsafe-rescue and the crash report to read
+ * back. Both come out of the kernel's own memory, below the MMZ, which
+ * load_hisilicon starts at base+osmem with osmem >= 32M, and below U-Boot's
+ * load address (DRAM + 0x2000000): the cameras' layout (gk7205v200,
+ * hi3516ev200). This kernel's ramoops has no pmsg zone: a 32K console record
+ * and six 16K oops records.
+ */
+#define OPENIPC_KEEP_OFFSET	0x1f00000
+#define OPENIPC_RAMOOPS_SIZE	0x20000
+#define OPENIPC_BOOTCOUNT_OFFSET	0x1f20000
+#define OPENIPC_KEEP_SIZE	(OPENIPC_BOOTCOUNT_OFFSET + 0x1000 - OPENIPC_KEEP_OFFSET)
+
+static int openipc_keep_ok __initdata;
+
+static void __init openipc_keep_reserve(void)
+{
+	phys_addr_t base = PHYS_OFFSET + OPENIPC_KEEP_OFFSET;
+
+	/* mem= below it, or something else has it: leave it alone */
+	if (!memblock_is_region_memory(base, OPENIPC_KEEP_SIZE) ||
+	    memblock_is_region_reserved(base, OPENIPC_KEEP_SIZE))
+		return;
+	memblock_reserve(base, OPENIPC_KEEP_SIZE);
+	openipc_keep_ok = 1;
+}
+
+static struct resource openipc_bootcount_res = {
+	.name	= "bootcount",
+	.flags	= IORESOURCE_MEM,
+};
+
+static struct ramoops_platform_data openipc_ramoops_data = {
+	.mem_size	= OPENIPC_RAMOOPS_SIZE,
+	.record_size	= 0x4000,
+	.console_size	= 0x8000,
+	.dump_oops	= 1,
+};
+
+static struct platform_device openipc_ramoops = {
+	.name	= "ramoops",
+	.id	= -1,
+	.dev	= {
+		.platform_data	= &openipc_ramoops_data,
+	},
+};
+
+static int __init openipc_keep_init(void)
+{
+	if (!openipc_keep_ok)
+		return 0;
+	/* set here: PHYS_OFFSET need not be a constant */
+	openipc_bootcount_res.start = PHYS_OFFSET + OPENIPC_BOOTCOUNT_OFFSET;
+	openipc_bootcount_res.end = openipc_bootcount_res.start + 0x1000 - 1;
+	insert_resource(&iomem_resource, &openipc_bootcount_res);
+	openipc_ramoops_data.mem_address = PHYS_OFFSET + OPENIPC_KEEP_OFFSET;
+	platform_device_register(&openipc_ramoops);
+	return 0;
+}
+arch_initcall(openipc_keep_init);
+
 static void __init hi3521a_reserve(void)
 {
+	openipc_keep_reserve();
 }
 /*****************************************************************************/
 
