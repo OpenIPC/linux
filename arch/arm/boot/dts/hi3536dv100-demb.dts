@@ -28,6 +28,49 @@
 		device_type = "memory";
 		reg = <0x80000000 0x20000000>;
 	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * pstore/ramoops: the failed boot's log, kept across the warm
+		 * reset that ends it, for failsafe-rescue and the crash report to
+		 * read back. Reserved here rather than carved out of bootargs, so
+		 * it costs the kernel 128K of its own memory and leaves mem= and
+		 * the MMZ alone.
+		 *
+		 * 0x81F00000 is below the MMZ, which load_hisilicon starts at
+		 * base+osmem with osmem >= 32M, below U-Boot's load address
+		 * (0x82000000) and well below the top of DRAM, where U-Boot
+		 * relocates itself on every boot and would overwrite a log left
+		 * there. The cameras' layout (gk7205v200, hi3516ev200).
+		 *
+		 * Two 16K oops records, a 32K console record (the kernel's
+		 * messages of a boot that never reached userspace) and a 64K pmsg
+		 * ring, into which S03pmsglog copies the system log.
+		 */
+		ramoops@81f00000 {
+			compatible = "ramoops";
+			reg = <0x81f00000 0x20000>;
+			record-size = <0x4000>;
+			console-size = <0x8000>;
+			pmsg-size = <0x10000>;
+		};
+
+		/*
+		 * Boot-attempt counter shared with OpenIPC's U-Boot, which keeps
+		 * it at this word (CONFIG_SYS_BOOTCOUNT_ADDR, DRAM + 0x1f20000)
+		 * and falls into failsafe past bootlimit. no-map so userspace can
+		 * clear it through /dev/mem under CONFIG_STRICT_DEVMEM once a boot
+		 * is healthy. It survives a warm reset and is lost on power-off.
+		 */
+		bootcount@81f20000 {
+			reg = <0x81f20000 0x1000>;
+			no-map;
+		};
+	};
 };
 
 &uart0 {
