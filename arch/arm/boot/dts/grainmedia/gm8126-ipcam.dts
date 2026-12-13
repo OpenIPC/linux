@@ -27,6 +27,25 @@
 		device_type = "memory";
 		reg = <0x00000000 0x08000000>;
 	};
+
+	/* OpenIPC's U-Boot keeps the DDR's last 36 KiB: ramoops, then its boot counter */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ramoops@7ff7000 {
+			compatible = "ramoops";
+			reg = <0x07ff7000 0x8000>;
+			record-size = <0x1000>;
+			console-size = <0x1000>;
+			pmsg-size = <0x1000>;
+		};
+
+		bootcount@7fff000 {
+			reg = <0x07fff000 0x1000>;
+		};
+	};
 };
 
 &ethernet {
