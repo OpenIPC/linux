@@ -31,6 +31,7 @@
 #include <mach/fttmr010.h>
 #include <mach/fmem.h>
 #include <linux/dma-mapping.h>
+#include <linux/memblock.h>
 
 #if 0//def CONFIG_CACHE_FTL2CC031
 #include <asm/hardware/cache-ftl2cc031.h>
@@ -107,6 +108,25 @@ static struct map_desc board_io_desc[] __initdata = {
 static void __init board_fixup_memory(struct tag *tag, char **cmdline, struct meminfo *mi)
 {
     fmem_fixup_memory(tag, cmdline, mi);
+}
+
+/* OpenIPC's U-Boot keeps its boot counter in the page bootcount= names */
+static void __init board_reserve(void)
+{
+	char *p = boot_command_line, *end;
+	unsigned long long v;
+	phys_addr_t addr;
+
+	while ((p = strstr(p, "bootcount=")) && p != boot_command_line && p[-1] != ' ')
+		p++;
+	if (!p)
+		return;
+	v = memparse(p + 10, &end);
+	if (end == p + 10 || (*end && *end != ' ') || !v || v > (phys_addr_t)~0)
+		return;
+	addr = (phys_addr_t)v & PAGE_MASK;
+	if (memblock_is_region_memory(addr, PAGE_SIZE))
+		memblock_reserve(addr, PAGE_SIZE);
 }
 
 /* 2. create the iotable for IPs in MACHINE_START
@@ -244,6 +264,7 @@ MACHINE_START(GM, BOARD_NAME)
 	.init_irq	    = board_init_irq,
 	.timer		    = &board_sys_timer,
 	.fixup          = board_fixup_memory,
+	.reserve        = board_reserve,
 	.init_machine	= board_init_machine,
 	.restart	= arch_reset,
 MACHINE_END
