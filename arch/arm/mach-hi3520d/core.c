@@ -33,6 +33,8 @@
 #include <mach/irqs.h>
 #include "clock.h"
 #include <linux/bootmem.h>
+#include <linux/memblock.h>
+#include <linux/ioport.h>
 
 static struct map_desc hi3520d_io_desc[] __initdata = {
 	{
@@ -353,10 +355,60 @@ void __init hi3520d_init(void)
 	}
 }
 
+/*
+ * What the device-tree kernels of OpenIPC put in /reserved-memory, made here
+ * since this kernel has no device tree. OpenIPC's U-Boot counts boot attempts
+ * in the word at DRAM + 0x1f20000 (CONFIG_SYS_BOOTCOUNT_ADDR) and falls into
+ * failsafe past bootlimit; the firmware's openipc-failsafe clears it once a
+ * boot is healthy. Kept out of the kernel's allocator, and named "bootcount"
+ * in /proc/iomem for bootcount-clear to find.
+ *
+ * This kernel's ramoops is not a pstore backend, so there is no crash log
+ * region here: the counter's page alone, in the kernel's own memory below
+ * the MMZ, which load_hisilicon starts at base+osmem with osmem >= 32M, and
+ * below U-Boot's load address (DRAM + 0x2000000).
+ */
+#define OPENIPC_KEEP_OFFSET	0x1f20000
+#define OPENIPC_RAMOOPS_SIZE	0
+#define OPENIPC_BOOTCOUNT_OFFSET	0x1f20000
+#define OPENIPC_KEEP_SIZE	(OPENIPC_BOOTCOUNT_OFFSET + 0x1000 - OPENIPC_KEEP_OFFSET)
+
+static int openipc_keep_ok __initdata;
+
+static void __init openipc_keep_reserve(void)
+{
+	phys_addr_t base = PHYS_OFFSET + OPENIPC_KEEP_OFFSET;
+
+	/* mem= below it, or something else has it: leave it alone */
+	if (!memblock_is_region_memory(base, OPENIPC_KEEP_SIZE) ||
+	    memblock_is_region_reserved(base, OPENIPC_KEEP_SIZE))
+		return;
+	memblock_reserve(base, OPENIPC_KEEP_SIZE);
+	openipc_keep_ok = 1;
+}
+
+static struct resource openipc_bootcount_res = {
+	.name	= "bootcount",
+	.flags	= IORESOURCE_MEM,
+};
+
+static int __init openipc_keep_init(void)
+{
+	if (!openipc_keep_ok)
+		return 0;
+	/* set here: PHYS_OFFSET need not be a constant */
+	openipc_bootcount_res.start = PHYS_OFFSET + OPENIPC_BOOTCOUNT_OFFSET;
+	openipc_bootcount_res.end = openipc_bootcount_res.start + 0x1000 - 1;
+	insert_resource(&iomem_resource, &openipc_bootcount_res);
+	return 0;
+}
+arch_initcall(openipc_keep_init);
+
 MACHINE_START(HI3520D, "hi3520d")
 	.boot_params    = PHYS_OFFSET+0x100,
 	.map_io         = hi3520d_map_io,
 	.init_irq       = hi3520d_gic_init_irq,
 	.timer          = &hi3520d_timer,
 	.init_machine   = hi3520d_init,
+	.reserve        = openipc_keep_reserve,
 MACHINE_END
