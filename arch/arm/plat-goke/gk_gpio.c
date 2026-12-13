@@ -48,6 +48,241 @@
     pin = it's instance base number + offset
 */
 
+char gk_gpio_name_table[GK_GPIO_FUN_ALL][20] =
+{
+    [(GK_GPIO_UNDEFINED)]           = "UNDEFINED",
+    [(GK_GPIO_SF_CS0)]              = "SF_CS0",
+    [(GK_GPIO_SF_CS1)]              = "SF_CS1",
+    [(GK_GPIO_SF_HOLD)]             = "SF_HOLD",
+    [(GK_GPIO_SF_WP)]               = "SF_WP",
+    [(GK_GPIO_SPI0_SCLK)]           = "SPI0_SCLK",
+    [(GK_GPIO_SPI0_SI)]             = "SPI0_SI",
+    [(GK_GPIO_SPI0_SO)]             = "SPI0_SO",
+    [(GK_GPIO_SPI0_HOLD)]           = "SPI0_HOLD",
+    [(GK_GPIO_SPI0_WP)]             = "SPI0_WP",
+    [(GK_GPIO_SPI0_CS0)]            = "SPI0_CS0",
+    [(GK_GPIO_SPI0_CS1)]            = "SPI0_CS1",
+    [(GK_GPIO_SPI0_CS2)]            = "SPI0_CS2",
+    [(GK_GPIO_SPI0_CS3)]            = "SPI0_CS3",
+    [(GK_GPIO_SPI0_CS4)]            = "SPI0_CS4",
+    [(GK_GPIO_SPI0_CS5)]            = "SPI0_CS5",
+    [(GK_GPIO_SPI0_CS6)]            = "SPI0_CS6",
+    [(GK_GPIO_SPI0_CS7)]            = "SPI0_CS7",
+    [(GK_GPIO_SPI1_SCLK)]           = "SPI1_SCLK",
+    [(GK_GPIO_SPI1_SI)]             = "SPI1_SI",
+    [(GK_GPIO_SPI1_SO)]             = "SPI1_SO",
+    [(GK_GPIO_SPI1_HOLD)]           = "SPI1_HOLD",
+    [(GK_GPIO_SPI1_WP)]             = "SPI1_WP",
+    [(GK_GPIO_SPI1_CS0)]            = "SPI1_CS0",
+    [(GK_GPIO_SPI1_CS1)]            = "SPI1_CS1",
+    [(GK_GPIO_SPI1_CS2)]            = "SPI1_CS2",
+    [(GK_GPIO_SPI1_CS3)]            = "SPI1_CS3",
+    [(GK_GPIO_SPI1_CS4)]            = "SPI1_CS4",
+    [(GK_GPIO_SPI1_CS5)]            = "SPI1_CS5",
+    [(GK_GPIO_SPI1_CS6)]            = "SPI1_CS6",
+    [(GK_GPIO_SPI1_CS7)]            = "SPI1_CS7",
+    [(GK_GPIO_UART0_TX)]            = "UART0_TX",
+    [(GK_GPIO_UART0_RX)]            = "UART0_RX",
+    [(GK_GPIO_UART0_RTS_N)]         = "UART0_RTS_N",
+    [(GK_GPIO_UART0_DTR_N)]         = "UART0_DTR_N",
+    [(GK_GPIO_UART1_TX)]            = "UART1_TX",
+    [(GK_GPIO_UART1_RX)]            = "UART1_RX",
+    [(GK_GPIO_UART1_RTS_N)]         = "UART1_RTS_N",
+    [(GK_GPIO_UART1_DTR_N)]         = "UART1_DTR_N",
+    [(GK_GPIO_UART2_TX)]            = "UART2_TX",
+    [(GK_GPIO_UART2_RX)]            = "UART2_RX",
+    [(GK_GPIO_UART2_RTS_N)]         = "UART2_RTS_N",
+    [(GK_GPIO_UART2_DTR_N)]         = "UART2_DTR_N",
+    [(GK_GPIO_SDIO0_CLK)]           = "SDIO0_CLK",
+    [(GK_GPIO_SDIO0_CMD)]           = "SDIO0_CMD",
+    [(GK_GPIO_SDIO0_WP_N)]          = "SDIO0_WP_N",
+    [(GK_GPIO_SDIO0_CD_N)]          = "SDIO0_CD_N",
+    [(GK_GPIO_SDIO0_DATA_0)]        = "SDIO0_DATA_0",
+    [(GK_GPIO_SDIO0_DATA_1)]        = "SDIO0_DATA_1",
+    [(GK_GPIO_SDIO0_DATA_2)]        = "SDIO0_DATA_2",
+    [(GK_GPIO_SDIO0_DATA_3)]        = "SDIO0_DATA_3",
+    [(GK_GPIO_SDIO0_DATA_4)]        = "SDIO0_DATA_4",
+    [(GK_GPIO_SDIO0_DATA_5)]        = "SDIO0_DATA_5",
+    [(GK_GPIO_SDIO0_DATA_6)]        = "SDIO0_DATA_6",
+    [(GK_GPIO_SDIO0_DATA_7)]        = "SDIO0_DATA_7",
+    [(GK_GPIO_SDIO1_CLK)]           = "SDIO1_CLK",
+    [(GK_GPIO_SDIO1_CMD)]           = "SDIO1_CMD",
+    [(GK_GPIO_SDIO1_WP_N)]          = "SDIO1_WP_N",
+    [(GK_GPIO_SDIO1_CD_N)]          = "SDIO1_CD_N",
+    [(GK_GPIO_SDIO1_DATA_0)]        = "SDIO1_DATA_0",
+    [(GK_GPIO_SDIO1_DATA_1)]        = "SDIO1_DATA_1",
+    [(GK_GPIO_SDIO1_DATA_2)]        = "SDIO1_DATA_2",
+    [(GK_GPIO_SDIO1_DATA_3)]        = "SDIO1_DATA_3",
+    [(GK_GPIO_SDIO1_DATA_4)]        = "SDIO1_DATA_4",
+    [(GK_GPIO_SDIO1_DATA_5)]        = "SDIO1_DATA_5",
+    [(GK_GPIO_SDIO1_DATA_6)]        = "SDIO1_DATA_6",
+    [(GK_GPIO_SDIO1_DATA_7)]        = "SDIO1_DATA_7",
+    [(GK_GPIO_ENET_PHY_TXD_0)]      = "ENET_PHY_TXD_0",
+    [(GK_GPIO_ENET_PHY_TXD_1)]      = "ENET_PHY_TXD_1",
+    [(GK_GPIO_ENET_PHY_TXD_2)]      = "ENET_PHY_TXD_2",
+    [(GK_GPIO_ENET_PHY_TXD_3)]      = "ENET_PHY_TXD_3",
+    [(GK_GPIO_ENET_PHY_TXD_4)]      = "ENET_PHY_TXD_4",
+    [(GK_GPIO_ENET_PHY_TXD_5)]      = "ENET_PHY_TXD_5",
+    [(GK_GPIO_ENET_PHY_TXD_6)]      = "ENET_PHY_TXD_6",
+    [(GK_GPIO_ENET_PHY_TXD_7)]      = "ENET_PHY_TXD_7",
+    [(GK_GPIO_ENET_PHY_RXD_0)]      = "ENET_PHY_RXD_0",
+    [(GK_GPIO_ENET_PHY_RXD_1)]      = "ENET_PHY_RXD_1",
+    [(GK_GPIO_ENET_PHY_RXD_2)]      = "ENET_PHY_RXD_2",
+    [(GK_GPIO_ENET_PHY_RXD_3)]      = "ENET_PHY_RXD_3",
+    [(GK_GPIO_ENET_PHY_RXD_4)]      = "ENET_PHY_RXD_4",
+    [(GK_GPIO_ENET_PHY_RXD_5)]      = "ENET_PHY_RXD_5",
+    [(GK_GPIO_ENET_PHY_RXD_6)]      = "ENET_PHY_RXD_6",
+    [(GK_GPIO_ENET_PHY_RXD_7)]      = "ENET_PHY_RXD_7",
+    [(GK_GPIO_ENET_PHY_CLK_RX)]     = "ENET_PHY_CLK_RX",
+    [(GK_GPIO_ENET_PHY_CLK_TX)]     = "ENET_PHY_CLK_TX",
+    [(GK_GPIO_ENET_PHY_MDC)]        = "ENET_PHY_MDC",
+    [(GK_GPIO_ENET_PHY_MDIO)]       = "ENET_PHY_MDIO",
+    [(GK_GPIO_ENET_PHY_COL)]        = "ENET_PHY_COL",
+    [(GK_GPIO_ENET_PHY_CRS)]        = "ENET_PHY_CRS",
+    [(GK_GPIO_ENET_PHY_RXER)]       = "ENET_PHY_RXER",
+    [(GK_GPIO_ENET_PHY_RXDV)]       = "ENET_PHY_RXDV",
+    [(GK_GPIO_ENET_PHY_TXER)]       = "ENET_PHY_TXER",
+    [(GK_GPIO_ENET_PHY_TXEN)]       = "ENET_PHY_TXEN",
+    [(GK_GPIO_EPHY_LED_0)]          = "EPHY_LED_0",
+    [(GK_GPIO_EPHY_LED_1)]          = "EPHY_LED_1",
+    [(GK_GPIO_EPHY_LED_2)]          = "EPHY_LED_2",
+    [(GK_GPIO_EPHY_LED_3)]          = "EPHY_LED_3",
+    [(GK_GPIO_EPHY_LED_4)]          = "EPHY_LED_4",
+    [(GK_GPIO_EPHY_LED_5)]          = "EPHY_LED_5",
+    [(GK_GPIO_EPHY_LED_6)]          = "EPHY_LED_6",
+    [(GK_GPIO_EPHY_LED_7)]          = "EPHY_LED_7",
+    [(GK_GPIO_PWM_0)]               = "PWM_0",
+    [(GK_GPIO_PWM_1)]               = "PWM_1",
+    [(GK_GPIO_PWM_2)]               = "PWM_2",
+    [(GK_GPIO_PWM_3)]               = "PWM_3",
+    [(GK_GPIO_PWM_4)]               = "PWM_4",
+    [(GK_GPIO_PWM_5)]               = "PWM_5",
+    [(GK_GPIO_PWM_6)]               = "PWM_6",
+    [(GK_GPIO_PWM_7)]               = "PWM_7",
+    [(GK_GPIO_PWM_8)]               = "PWM_8",
+    [(GK_GPIO_PWM_9)]               = "PWM_9",
+    [(GK_GPIO_PWM_10)]              = "PWM_10",
+    [(GK_GPIO_PWM_11)]              = "PWM_11",
+    [(GK_GPIO_PWM_12)]              = "PWM_12",
+    [(GK_GPIO_PWM_13)]              = "PWM_13",
+    [(GK_GPIO_PWM_14)]              = "PWM_14",
+    [(GK_GPIO_PWM_15)]              = "PWM_15",
+    [(GK_GPIO_VD_CLOCK)]            = "VD_CLOCK",
+    [(GK_GPIO_VD_VSYNC)]            = "VD_VSYNC",
+    [(GK_GPIO_VD_HSYNC)]            = "VD_HSYNC",
+    [(GK_GPIO_VD_HVLD)]             = "VD_HVLD",
+    [(GK_GPIO_VD_DATA0)]            = "VD_DATA0",
+    [(GK_GPIO_VD_DATA1)]            = "VD_DATA1",
+    [(GK_GPIO_VD_DATA2)]            = "VD_DATA2",
+    [(GK_GPIO_VD_DATA3)]            = "VD_DATA3",
+    [(GK_GPIO_VD_DATA4)]            = "VD_DATA4",
+    [(GK_GPIO_VD_DATA5)]            = "VD_DATA5",
+    [(GK_GPIO_VD_DATA6)]            = "VD_DATA6",
+    [(GK_GPIO_VD_DATA7)]            = "VD_DATA7",
+    [(GK_GPIO_VD_DATA8)]            = "VD_DATA8",
+    [(GK_GPIO_VD_DATA9)]            = "VD_DATA9",
+    [(GK_GPIO_VD_DATA10)]           = "VD_DATA10",
+    [(GK_GPIO_VD_DATA11)]           = "VD_DATA11",
+    [(GK_GPIO_VD_DATA12)]           = "VD_DATA12",
+    [(GK_GPIO_VD_DATA13)]           = "VD_DATA13",
+    [(GK_GPIO_VD_DATA14)]           = "VD_DATA14",
+    [(GK_GPIO_VD_DATA15)]           = "VD_DATA15",
+    [(GK_GPIO_VD_DATA16)]           = "VD_DATA16",
+    [(GK_GPIO_VD_DATA17)]           = "VD_DATA17",
+    [(GK_GPIO_VD_DATA18)]           = "VD_DATA18",
+    [(GK_GPIO_VD_DATA19)]           = "VD_DATA19",
+    [(GK_GPIO_VD_DATA20)]           = "VD_DATA20",
+    [(GK_GPIO_VD_DATA21)]           = "VD_DATA21",
+    [(GK_GPIO_VD_DATA22)]           = "VD_DATA22",
+    [(GK_GPIO_VD_DATA23)]           = "VD_DATA23",
+    [(GK_GPIO_I80_LCD_RST)]         = "I80_LCD_RST",
+    [(GK_GPIO_I80_RDN)]             = "I80_RDN",
+    [(GK_GPIO_I80_WRN)]             = "I80_WRN",
+    [(GK_GPIO_I80_DCX)]             = "I80_DCX",
+    [(GK_GPIO_I80_CSN)]             = "I80_CSN",
+    [(GK_GPIO_I80_DATA0)]           = "I80_DATA0",
+    [(GK_GPIO_I80_DATA1)]           = "I80_DATA1",
+    [(GK_GPIO_I80_DATA2)]           = "I80_DATA2",
+    [(GK_GPIO_I80_DATA3)]           = "I80_DATA3",
+    [(GK_GPIO_I80_DATA4)]           = "I80_DATA4",
+    [(GK_GPIO_I80_DATA5)]           = "I80_DATA5",
+    [(GK_GPIO_I80_DATA6)]           = "I80_DATA6",
+    [(GK_GPIO_I80_DATA7)]           = "I80_DATA7",
+    [(GK_GPIO_I80_DATA8)]           = "I80_DATA8",
+    [(GK_GPIO_I80_OUTPUT_DATA0)]    = "I80_OUTPUT_DATA0",
+    [(GK_GPIO_I80_OUTPUT_DATA1)]    = "I80_OUTPUT_DATA1",
+    [(GK_GPIO_I80_OUTPUT_DATA2)]    = "I80_OUTPUT_DATA2",
+    [(GK_GPIO_I80_OUTPUT_DATA3)]    = "I80_OUTPUT_DATA3",
+    [(GK_GPIO_I80_OUTPUT_DATA4)]    = "I80_OUTPUT_DATA4",
+    [(GK_GPIO_I80_OUTPUT_DATA5)]    = "I80_OUTPUT_DATA5",
+    [(GK_GPIO_I80_OUTPUT_DATA6)]    = "I80_OUTPUT_DATA6",
+    [(GK_GPIO_I80_OUTPUT_DATA7)]    = "I80_OUTPUT_DATA7",
+    [(GK_GPIO_I80_OUTPUT_DATA8)]    = "I80_OUTPUT_DATA8",
+    [(GK_GPIO_I80_INPUT_DATA0)]     = "I80_INPUT_DATA0",
+    [(GK_GPIO_I80_INPUT_DATA1)]     = "I80_INPUT_DATA1",
+    [(GK_GPIO_I80_INPUT_DATA2)]     = "I80_INPUT_DATA2",
+    [(GK_GPIO_I80_INPUT_DATA3)]     = "I80_INPUT_DATA3",
+    [(GK_GPIO_I80_INPUT_DATA4)]     = "I80_INPUT_DATA4",
+    [(GK_GPIO_I80_INPUT_DATA5)]     = "I80_INPUT_DATA5",
+    [(GK_GPIO_I80_INPUT_DATA6)]     = "I80_INPUT_DATA6",
+    [(GK_GPIO_I80_INPUT_DATA7)]     = "I80_INPUT_DATA7",
+    [(GK_GPIO_I80_INPUT_DATA8)]     = "I80_INPUT_DATA8",
+    [(GK_GPIO_I2C0_CLK)]            = "I2C0_CLK",
+    [(GK_GPIO_I2C0_DATA)]           = "I2C0_DATA",
+    [(GK_GPIO_I2C1_CLK)]            = "I2C1_CLK",
+    [(GK_GPIO_I2C1_DATA)]           = "I2C1_DATA",
+    [(GK_GPIO_I2C2_CLK)]            = "I2C2_CLK",
+    [(GK_GPIO_I2C2_DATA)]           = "I2C2_DATA",
+    [(GK_GPIO_AO0_MCLK)]            = "AO0_MCLK",
+    [(GK_GPIO_AO0_BCLK)]            = "AO0_BCLK",
+    [(GK_GPIO_AO0_LRCLK)]           = "AO0_LRCLK",
+    [(GK_GPIO_AO0_DATA)]            = "AO0_DATA",
+    [(GK_GPIO_AO1_MCLK)]            = "AO1_MCLK",
+    [(GK_GPIO_AO1_BCLK)]            = "AO1_BCLK",
+    [(GK_GPIO_AO1_LRCLK)]           = "AO1_LRCLK",
+    [(GK_GPIO_AO1_DATA)]            = "AO1_DATA",
+    [(GK_GPIO_AI0_MCLK)]            = "AI0_MCLK",
+    [(GK_GPIO_AI0_BCLK)]            = "AI0_BCLK",
+    [(GK_GPIO_AI0_LRCLK)]           = "AI0_LRCLK",
+    [(GK_GPIO_AI0_DATA)]            = "AI0_DATA",
+    [(GK_GPIO_AI1_MCLK)]            = "AI1_MCLK",
+    [(GK_GPIO_AI1_BCLK)]            = "AI1_BCLK",
+    [(GK_GPIO_AI1_LRCLK)]           = "AI1_LRCLK",
+    [(GK_GPIO_AI1_DATA)]            = "AI1_DATA",
+    [(GK_GPIO_OUTPUT_0)]            = "OUTPUT_0",
+    [(GK_GPIO_OUTPUT_1)]            = "OUTPUT_1",
+    [(GK_GPIO_INPUT_0)]             = "INPUT_0",
+    [(GK_GPIO_INPUT_1)]             = "INPUT_1",
+    [(GK_GPIO_INPUT)]               = "INPUT",
+    [(GK_GPIO_SENSOR_POWER)]        = "SENSOR_POWER",
+    [(GK_GPIO_SENSOR_RESET)]        = "SENSOR_RESET",
+    [(GK_GPIO_PHY_RESET)]           = "PHY_RESET",
+    [(GK_GPIO_PHY_SPEED_LED)]       = "PHY_SPEED_LED",
+    [(GK_GPIO_PHY_LINK_LED)]        = "PHY_LINK_LED",
+    [(GK_GPIO_PHY_DATA_LED)]        = "PHY_DATA_LED",
+    [(GK_GPIO_IR_LED_CTRL)]         = "IR_LED_CTRL",
+    [(GK_GPIO_IR_DETECT)]           = "IR_DETECT",
+    [(GK_GPIO_IR_CUT1)]             = "IR_CUT1",
+    [(GK_GPIO_IR_CUT2)]             = "IR_CUT2",
+    [(GK_GPIO_ALARM_IN)]            = "ALARM_IN",
+    [(GK_GPIO_ALARM_OUT)]           = "ALARM_OUT",
+    [(GK_GPIO_USB_HOST)]            = "USB_HOST",
+    [(GK_GPIO_USB_OTG)]             = "USB_OTG",
+    [(GK_GPIO_SDIO0_POWER)]         = "SDIO0_POWER",
+    [(GK_GPIO_SDIO1_POWER)]         = "SDIO1_POWER",
+    [(GK_GPIO_PMU_CTL)]             = "PMU_CTL",
+    [(GK_GPIO_JTAG_TRSTN)]          = "JTAG_TRSTN",
+    [(GK_GPIO_JTAG_TCK)]            = "JTAG_TCK",
+    [(GK_GPIO_JTAG_TMS)]            = "JTAG_TMS",
+    [(GK_GPIO_JTAG_TDI)]            = "JTAG_TDI",
+    [(GK_GPIO_JTAG_TDO)]            = "JTAG_TDO",
+    [(GK_GPIO_TIMER1_CLK)]          = "TIMER1_CLK",
+    [(GK_GPIO_TIMER2_CLK)]          = "TIMER2_CLK",
+    [(GK_GPIO_TIMER3_CLK)]          = "TIMER3_CLK",
+    [(GK_GPIO_RCT_CLK_OUT1)]        = "RCT_CLK_OUT1",
+    [(GK_GPIO_RCT_CLK_OUT2)]        = "RCT_CLK_OUT2",
+};
+
 static DEFINE_MUTEX(gk_gpio_mtx);
 extern struct gk_gpio_inst gk_gpio_insts[CONFIG_GK_GPIO_INSTANCES];
 
@@ -180,6 +415,13 @@ int gk_gpio_func_config(u32 pin, u32 func)
         pr_err("%s: invalid GPIO %d for func %d.\n", __func__, pin, func);
         return -EINVAL;
     }
+    /*
+     * `func` is a packed GPIO_TYPE_* descriptor here. The board-table
+     * function IDs are translated to packed types by the table owner (the
+     * active generation's gk_init_gpio()) before they reach this function:
+     * the SW/HW mode selectors (GPIO_FUNC_SW_INPUT/SW_OUTPUT/HW) used by
+     * runtime callers share the ID numeric range and are not table IDs.
+     */
     spin_lock_irqsave(&bank->lock, flags);
 
     if(GPIO_GET_FUNC(func) > GPIO_FUNC_INOUT)
@@ -374,6 +616,12 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
     case GPIO_FUNC_IN:     // in
         if(GPIO_GET_IN_SEL(type) >= 2)
         {
+            if ((GPIO_GET_IN_SEL(type) - 2) >= CONFIG_GK_GPIO_MAX_INPUT_TYPE)
+            {
+                pr_err("%s: input selector %u out of range for GPIO:%u.\n",
+                    __func__, GPIO_GET_IN_SEL(type), pin);
+                return -EINVAL;
+            }
             out_data.bitc.out_sel   = GPIO_GET_OUT_SEL(type);
             out_data.bitc.oen_sel   = GPIO_GET_OEN_SEL(type);
             in_data.all             = gk_gpio_insts[bank->index].input_cfg[GPIO_GET_IN_SEL(type) - 2];
@@ -390,6 +638,13 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
         break;
     case GPIO_FUNC_INOUT:     // in+out
         // don't change, otherwise if out_sel at first might output a 0, then change to 1
+        if ((GPIO_GET_IN_SEL(type) < 2) ||
+            ((GPIO_GET_IN_SEL(type) - 2) >= CONFIG_GK_GPIO_MAX_INPUT_TYPE))
+        {
+            pr_err("%s: input selector %u out of range for GPIO:%u.\n",
+                __func__, GPIO_GET_IN_SEL(type), pin);
+            return -EINVAL;
+        }
         in_data.all             = gk_gpio_insts[bank->index].input_cfg[GPIO_GET_IN_SEL(type) - 2];
         in_data.bitc.in_sel     = pin;
         gk_gpio_writel(bank->base_reg + REG_GPIO_INPUT_CFG_OFFSET + ((GPIO_GET_IN_SEL(type) - 2) * 0x4),
@@ -407,7 +662,7 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
         out_data.all);
     gk_gpio_insts[bank->index].output_cfg[pin] = out_data.all;
     // Pull up/down & 2mA......
-#if defined(CONFIG_ARCH_GK710XS)
+#if defined(CONFIG_ARCH_GK710XS) && !defined(CONFIG_GK_GPIO_GK7102C)
     if(pin<4)//gpio0-3
     {
         io_data.all = gk_gpio_readl((bank->io_reg + ((((55-pin)-bank->chip.base)/0x04) * 0x04)));
@@ -488,6 +743,45 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
             break;
         }
         gk_gpio_writel((bank->io_reg + (((pin-bank->chip.base)/0x04) * 0x04)), io_data.all);
+    }
+#elif defined(CONFIG_GK_GPIO_GK7102C)
+    /*
+     * GK7102C keeps the per-pin pull/drive nibbles in a different register
+     * and in a different order than gk710xs: the word sits at +3 and the
+     * nibble order rotates. Taken from the vendor's gk_gpio.c
+     * (#else//gk7102c), which only describes pins below 44: for the upper
+     * pins the register layout is unknown, so the electrical settings are
+     * not applied and that is reported instead of a silent false success.
+     */
+    if (pin < 44)
+    {
+        io_data.all = gk_gpio_readl((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)));
+        if(pin<40)
+        {
+            switch(pin%4)
+            {
+            case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
+            case 1: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
+            case 2: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
+            case 3: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
+            }
+        }
+        else
+        {
+            switch(pin%4)
+            {
+            case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
+            case 1: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
+            case 2: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
+            case 3: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
+            }
+        }
+        gk_gpio_writel((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)), io_data.all);
+    }
+    else
+    {
+        pr_warn("%s: pin %u: pull/drive settings not applied, unknown for GK7102C pins >= 44.\n",
+            __func__, pin);
     }
 #else
     io_data.all = gk_gpio_readl((bank->io_reg - (((pin-bank->chip.base)/0x04) * 0x04)));

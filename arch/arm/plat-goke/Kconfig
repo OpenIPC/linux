@@ -292,6 +292,28 @@ config GK_GPIO_V1_20
 	help
 	  Support for .
 
+config GK_GPIO_V1_30
+	bool
+	help
+	  Support for .
+
+config GK_GPIO_GK7102C
+	bool "GK7102C GPIO generation (v1_30 register layout)"
+	depends on GK_GPIO
+	depends on ARCH_GK710XS
+	default n
+	help
+	  The GK7102C GPIO block uses the v1_30 layout: IN_SEL and OEN_SEL are
+	  7-bit fields at bits 7 and 14, where gk710xs uses 6-bit fields at bits
+	  8 and 16. The vendor U-Boot on GK7102C boards passes its board pin
+	  table as GK_GPIO_FUNC_E function IDs, which the vendor kernel
+	  translates through a per-generation table; without that translation
+	  every entry is applied as a raw packed type and rejected.
+
+	  Say Y for boards with a GK7102C die (they still run as gk710xs for
+	  clock, timer and UART). The board table is then read the way the
+	  vendor kernel reads it.
+
 config GK_GPIO_MAX_INPUT_TYPE
 	int
 	default 64 if ARCH_GK710X

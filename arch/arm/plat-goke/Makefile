@@ -12,5 +12,6 @@ obj-y += switch.o
 obj-$(CONFIG_GK_GPIO_V1_00)	+= gk_gpio_v1_00.o
 obj-$(CONFIG_GK_GPIO_V1_10)	+= gk_gpio_v1_10.o
 obj-$(CONFIG_GK_GPIO_V1_20)	+= gk_gpio_v1_20.o
+obj-$(CONFIG_GK_GPIO_V1_30)	+= gk_gpio_v1_30.o
 
 ccflags-y += -Iarch/arm/plat-goke/include/
