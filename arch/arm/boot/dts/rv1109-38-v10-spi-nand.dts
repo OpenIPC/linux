@@ -167,6 +167,22 @@
                 
 		status = "okay";
         };*/
+
+	reserved-memory {
+		/*
+		 * Boot-attempt counter shared with OpenIPC's U-Boot, which keeps
+		 * it at this word (CONFIG_SYS_BOOTCOUNT_ADDR, DRAM + 0x1f20000)
+		 * and falls into failsafe past bootlimit. no-map so userspace can
+		 * clear it through /dev/mem once a boot is healthy, as the
+		 * firmware's openipc-failsafe does. It survives a warm reset and
+		 * is lost on power-off. The ramoops region beside it is
+		 * rv1126.dtsi's, enabled in rv1126-ipc.dtsi.
+		 */
+		bootcount@1f20000 {
+			reg = <0x1f20000 0x1000>;
+			no-map;
+		};
+	};
 };
 
 &csi_dphy0 {
