@@ -67,6 +67,7 @@ struct xm_sd_chip {
 	unsigned int rst_reg;		/* SYS register, 0x5d10xxxx then 1 */
 	u32 rst_val;
 	bool rst_unlock;		/* REG_SYS_SOFT_RSTEN around it */
+	bool pio;			/* ADMA stalls on this slot: use PIO */
 };
 
 /*
@@ -98,6 +99,14 @@ static const struct xm_sd_chip xm_sd_chips[] = {
 		.clk_phase_reg = 0xc34, .clk_phase_default = 0x1a0,
 		.data_phase_reg = 0xcb0, .data_phase_default = 0x10,
 		.rst_reg = 0x110, .rst_val = 0x5d103000, .rst_unlock = true,
+		/*
+		 * ADMA2 reads of more than one segment never complete here (no
+		 * transfer-complete interrupt: arasan's 5 s timer fires and the
+		 * card is left in its data state, status 0xb00). PIO works on
+		 * all three cards tried (X4C-WQ-BL: SanDisk 2 GB SD, WD 32 GB
+		 * SDHC, Samsung 128 GB SDXC).
+		 */
+		.pio = true,
 	},
 	{	/* sdio1_sd.ko of an X3-WQ-B, V5.04.R02.20250828 */
 		.name = "xm533", .slot = 1,
@@ -332,6 +341,7 @@ static int __init xm_sd_init(void)
 	}
 
 	xm_sd_pdata.need_detect = detect && xm_sd->cd_pad;
+	xm_sd_pdata.use_pio = xm_sd->pio;
 	xm_sd_pdata.sdio_4bit_data = bit == 4;
 
 	res[0].name = "sd_addr";
