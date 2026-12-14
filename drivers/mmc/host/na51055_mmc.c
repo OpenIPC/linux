@@ -1501,16 +1501,9 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 	if (host->cd_gpio) {
 		host->cd_state = gpio_get_value(host->cd_gpio) == host->cd_detect_edge ? 1 : 0;
 
-		if (!host->cd_state) {
-			sdiohost_power_down(host);
-			/*Disable card power if card power was defined*/
-			if (host->cp_gpio)
-				gpio_direction_output(host->cp_gpio, !host->cp_gpio_value);
-		} else {
-			/*Enable card power if card power was defined*/
-			if (host->cp_gpio)
-				gpio_direction_output(host->cp_gpio, host->cp_gpio_value);
-		}
+		/*Enable card power if card power was defined*/
+		if (host->cd_state && host->cp_gpio)
+			gpio_direction_output(host->cp_gpio, host->cp_gpio_value);
 	} else {
 		host->cd_state = 1;
 		/*Enable card power if card power was defined*/
@@ -1568,6 +1561,18 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 	}
 
 	init_mmcsd_host(host , voltage_switch);
+
+	/*
+	 * Power-down takes the SD function off the pins, and the PHY reset in
+	 * init_mmcsd_host() never completes without it. Power down an empty
+	 * slot only after the host is set up.
+	 */
+	if (!host->cd_state) {
+		sdiohost_power_down(host);
+		/*Disable card power if card power was defined*/
+		if (host->cp_gpio)
+			gpio_direction_output(host->cp_gpio, !host->cp_gpio_value);
+	}
 
 	sdiohost_set_paddirection(host);
 
