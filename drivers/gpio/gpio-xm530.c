@@ -13,7 +13,12 @@
  *   bit 13     input level
  *
  * Pad N is GPIO N. A lab XM550 populates pads 0..99; the words after them
- * are control registers. Vendor code writes whole words, so every update
+ * are control registers. The V200 series has a second bank at 160..166 that
+ * boards wire to Wi-Fi power, SD power, the reset key, the speaker amplifier
+ * and the IR-cut (vendor Device.json/Isp.json and the XM533's wifi_pdn.ko;
+ * tested on an XM530V200 X4C-WQ-BL), so a V200 build (CONFIG_XM530_V200)
+ * also covers those. Words 100..159 are not known to be pads and are never
+ * handed out. Vendor code writes whole words, so every update
  * here is read-modify-write and leaves the drive strength alone.
  *
  * Two kinds of pad are not ours to hand out:
@@ -36,7 +41,13 @@
 #include <linux/spinlock.h>
 
 #define XM530_PAD_BASE		0x10020000
+#ifdef CONFIG_XM530_V200
+#define XM530_PADS		167	/* 0..99 and 160..166 */
+#else
 #define XM530_PADS		100
+#endif
+#define XM530_HOLE_FIRST	100
+#define XM530_HOLE_LAST		159
 
 #define PAD_MUX			(7 << 1)
 #define PAD_OUT_EN		(1 << 10)
@@ -72,6 +83,8 @@ static int xm530_gpio_request(struct gpio_chip *chip, unsigned offset)
 {
 	int i;
 
+	if (offset >= XM530_HOLE_FIRST && offset <= XM530_HOLE_LAST)
+		return -ENODEV;
 	for (i = 0; i < ARRAY_SIZE(xm530_reserved_pads); i++)
 		if (offset == xm530_reserved_pads[i])
 			return -EBUSY;
