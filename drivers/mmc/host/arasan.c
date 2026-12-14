@@ -81,7 +81,6 @@ struct arasan_host {
 	unsigned int intr_en;
 	u8 ctrl;
 	unsigned int sg_frags;
-	struct scatterlist **sg;
 	struct timer_list timer;
 	struct mmc_host *mmc;
 	struct device *dev;
@@ -96,6 +95,10 @@ struct arasan_host {
 	u16 pio_blksz;
 	u32 pio_blocks;
 	u32 *pio_blkbuf;
+	bool pio_xfer;			/* current request moves data by PIO */
+	struct scatterlist *pio_sg;	/* PIO cursor: segment, */
+	unsigned int pio_sg_left;	/* segments left including pio_sg, */
+	unsigned int pio_off;		/* bytes done in pio_sg */
 	spinlock_t lock;
 	struct tasklet_struct card_tasklet;
 	u8 *adma_desc;
@@ -188,9 +191,6 @@ static void arasan_capabilities(struct arasan_host *host)
 	DBG("\tsuspend/resume %s suported\n",
 		 host->cap.adma2 ? "is" : "Not");
 
-	/* Disable adma user option if cap not supported. */
-	if (!host->cap.adma2)
-		adma = 0;
 
 	host->cap.voltage33 = (cap >> 24) & 0x1;
 	host->cap.voltage30 = (cap >> 25) & 0x1;
@@ -428,97 +428,53 @@ static void arasan_write_block_pio(struct arasan_host *host)
 	local_irq_restore(flags);
 }
 
+/* The CPU wrote this segment: keep the page cache coherent (e.g. for mmap). */
+static void arasan_pio_flush_sg(struct scatterlist *sg)
+{
+	struct page *page = sg_page(sg);
+	unsigned int n = PAGE_ALIGN(sg->offset + sg->length) >> PAGE_SHIFT;
+
+	while (n--)
+		flush_dcache_page(page++);
+}
+
+/*
+ * Move as many blocks as the FIFO is ready for. The cursor (pio_sg, pio_off,
+ * pio_blocks) belongs to this host and is set up for every request in
+ * arasan_setup_data(), so a request that timed out half way does not leave
+ * the next one starting part way into its buffers.
+ */
 static void arasan_data_pio(struct arasan_host *host)
 {
-	static int i = 0;
-	static int j = 0;
-	int sg_length = 0;
-	static int size = 0;
-	static int size1 = 0;
-	if (host->pio_blocks == 0)
+	bool read = host->status == STATE_DATA_READ;
+	u32 ready = read ? ARASAN_PRESENT_STATE_BUFFER_RD_EN :
+			   ARASAN_PRESENT_STATE_BUFFER_WR_EN;
+
+	if (!host->pio_xfer)
 		return;
 
-
-	if (host->status == STATE_DATA_READ) {
-		host->pio_blkbuf = sg_virt(host->sg[i])+size;
-		sg_length = sg_dma_len(host->sg[i]);
-		//printk("rd-%d, %d, %p, %d\n", host->sg_frags, i,  host->pio_blkbuf, sg_length);
-
-		while (readl(host->base + ARASAN_PRESENT_STATE) &
-			     ARASAN_PRESENT_STATE_BUFFER_RD_EN) {
-
+	while (host->pio_blocks && host->pio_sg &&
+	       (readl(host->base + ARASAN_PRESENT_STATE) & ready)) {
+		host->pio_blkbuf = sg_virt(host->pio_sg) + host->pio_off;
+		if (read)
 			arasan_read_block_pio(host);
-
-			size += host->pio_blksz;
-			//printk("size:%d\n", size);
-			if (size == sg_length) {
-				/* 下个sg */
-				i++;
-				size = 0;
-
-				if (i==host->sg_frags) {
-					//printk("hello world.\n");
-					host->pio_blocks--;
-					if (unlikely(host->pio_blocks != 0)) {
-						printk("SD-MMC fatal error.\n");
-					}
-					i = 0;
-					/* 数据全部操作完 */
-					if (host->sg)
-						kfree(host->sg);
-					break;
-				}
-				host->pio_blkbuf = sg_virt(host->sg[i]);
-				sg_length = sg_dma_len(host->sg[i]);
-				//printk("rd-%d, %d, %p, %d\n", host->sg_frags, i,  host->pio_blkbuf, sg_length);
-			}
-
-			host->pio_blocks--;
-			if (host->pio_blocks == 0)
-				break;
-		}
-		//printk("rd-sg_frags:%d, cur:%d\n", host->sg_frags, i);
-
-	} else {
-		host->pio_blkbuf = sg_virt(host->sg[j])+size1;
-		sg_length = sg_dma_len(host->sg[j]);
-		//printk("wr-%d, %d, %p, %d\n", host->sg_frags, j,  host->pio_blkbuf, sg_length);
-		while (readl(host->base + ARASAN_PRESENT_STATE) &
-			     ARASAN_PRESENT_STATE_BUFFER_WR_EN) {
-
+		else
 			arasan_write_block_pio(host);
+		host->pio_blocks--;
+		host->pio_off += host->pio_blksz;
 
-			size1 += host->pio_blksz;
-			if (size1 == sg_length) {
-				/* 下个sg */
-				j++;
-				size1 = 0;
-
-				if (j==host->sg_frags) {
-					//printk("hello world.\n");
-					host->pio_blocks--;
-					if (unlikely(host->pio_blocks != 0)) {
-						printk("SD-MMC fatal error.\n");
-					}
-					j = 0;
-
-					/* 数据全部操作完 */
-					if (host->sg)
-						kfree(host->sg);
-					break;
-				}
-				host->pio_blkbuf = sg_virt(host->sg[j]);
-				sg_length = sg_dma_len(host->sg[j]);
-				//printk("dwr-%d, %d, %p, %d, %d\n", host->sg_frags, j,  host->pio_blkbuf, sg_length, size1);
-			}
-
-			host->pio_blocks--;
-			if (host->pio_blocks == 0)
-				break;
+		if (host->pio_off >= host->pio_sg->length) {
+			if (read)
+				arasan_pio_flush_sg(host->pio_sg);
+			host->pio_off = 0;
+			host->pio_sg = --host->pio_sg_left ?
+				       sg_next(host->pio_sg) : NULL;
 		}
-		//printk("wr-%d, %d, %p, %d, %d\n", host->sg_frags, j,  host->pio_blkbuf, sg_length, size1);
-		//printk("wr-sg_frags:%d, cur:%d\n", host->sg_frags, j);
 	}
+
+	if (host->pio_blocks && !host->pio_sg)
+		pr_err("%s: PIO ran out of buffer with %u blocks left\n",
+		       mmc_hostname(host->mmc), host->pio_blocks);
 
 	DBG("\tPIO transfer complete.\n");
 }
@@ -774,37 +730,21 @@ static int arasan_setup_data(struct arasan_host *host)
 	/* PIO mode is used when 'pio' var is set by the user or no
 	 * sdma is available from HC caps. */
 	if (unlikely(host->use_pio || (host->cap.sdma == 0))) {
-		int i = 0;
-		struct scatterlist *_sg;
-		//int len;
-
-		_sg = NULL;
-		host->sg = NULL;
-		host->sg_frags = dma_map_sg(mmc_dev(host->mmc), data->sg,
-                                       data->sg_len,
-                                       (host->status & STATE_DATA_READ) ?
-                                       DMA_FROM_DEVICE : DMA_TO_DEVICE);
-
-		host->sg = (struct scatterlist **)kmalloc(sizeof(struct scatterlist*)*host->sg_frags,GFP_KERNEL);
-		if (unlikely(host->sg==NULL)) {
-			printk("SD-MMC kmalloc failed.\n");
-			return -ENOMEM;
-		}
-
-		//printk("sg_frags:%d\n", host->sg_frags);
-		for_each_sg(data->sg, _sg, host->sg_frags, i) { 
-			host->sg[i] = _sg;
-			//printk("sg_len:%d\n",sg_dma_len(_sg));
-		}
-
-		/* PIO的数据传输在中断当中完成 */
-		//printk("blksz:%d\n", blksz);
-		//printk("blocks:%d\n", data->blocks);
+		/*
+		 * The data moves in the interrupt handler, through the CPU: no
+		 * DMA mapping, and nothing to allocate under host->lock.
+		 */
+		host->pio_xfer = true;
+		host->pio_sg = data->sg;
+		host->pio_sg_left = data->sg_len;
+		host->pio_off = 0;
 		host->pio_blksz = data->blksz;
 		host->pio_blocks = data->blocks;
-		//host->pio_blkbuf = sg_virt(data->sg);
+		host->pio_blkbuf = NULL;
 	} else {
 		dma_addr_t phys_addr;
+
+		host->pio_xfer = false;
 
 		/* Enable DMA */
 		xfer |= ARASAN_XFER_DMA_EN;
@@ -852,7 +792,9 @@ static void arasan_finish_data(struct arasan_host *host)
 
 	DBG("\t%s\n", __func__);
 
-	if (unlikely(host->pio_blkbuf)) {
+	if (unlikely(host->pio_xfer)) {
+		host->pio_xfer = false;
+		host->pio_sg = NULL;
 		host->pio_blksz = 0;
 		host->pio_blocks = 0;
 		host->pio_blkbuf = NULL;
@@ -990,10 +932,12 @@ static void arasan_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	host->mrq = mrq;
 
 	host->status = STATE_CMD;
-	if (likely(mrq->data))  {
-		//printk("1\n");
-		//mdelay(10000);
-		arasan_setup_data(host);
+	if (likely(mrq->data) && unlikely(arasan_setup_data(host))) {
+		mrq->cmd->error = -ENOMEM;
+		host->mrq = NULL;
+		mmc_request_done(mmc, mrq);
+		spin_unlock_irqrestore(&host->lock, flags);
+		return;
 	}
 
 
@@ -1577,31 +1521,23 @@ static int arasan_probe(struct platform_device *pdev)
 
 	/* Passing the "pio" option, we force the driver to not
 	 * use any DMA engines. */
+	/*
+	 * ADMA if the user option, the controller and the board (use_pio)
+	 * allow it, else SDMA. Decided per host: a PIO slot must not turn
+	 * ADMA off for hosts probed after it.
+	 */
+	host->adma = adma && host->cap.adma2 && !host->use_pio;
 	if (unlikely(host->use_pio)) {
-		adma = 0;
-		DBG("\tPIO mode\n");
-		printk("\tPIO mode\n");
-	} else {
-		if (likely(adma)) {
-			/* Turn-on the ADMA if supported by the HW
-			 * or Fall back to SDMA in case of failures */
-			DBG("\tADMA mode\n");
-			//printk("\tADMA mode\n");
-			//printk(KERN_EMERG"arasan_init_sg.\n");
-			ret = arasan_init_sg(host);
-			if (unlikely(ret)) {
-				pr_warning("\tSG init failed (disable ADMA)\n");
-				adma = 0;
-			} else {
-				/* Set the Maximum number of segments
-				 * becasue we can do scatter/gathering in ADMA
-				 * mode. */
-				//mmc->max_hw_segs = 128;
-			}
-		} else
-			DBG("\tSDMA mode\n");
-	}
-	host->adma = adma;
+		pr_info("%s: PIO mode\n", dev_name(&pdev->dev));
+	} else if (likely(host->adma)) {
+		DBG("\tADMA mode\n");
+		ret = arasan_init_sg(host);
+		if (unlikely(ret)) {
+			pr_warning("\tSG init failed (disable ADMA)\n");
+			host->adma = 0;
+		}
+	} else
+		DBG("\tSDMA mode\n");
 
 	//printk("before add host.\n");
 	//mdelay(10000);
