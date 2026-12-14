@@ -1598,6 +1598,13 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 
 	mmc->caps |= MMC_CAP_SDIO_IRQ;
 
+	/*
+	 * An empty slot is powered down and its pins have no SD function, so a
+	 * power-up there runs a PHY reset that cannot complete. Power up only
+	 * when the rescan has found a card.
+	 */
+	mmc->caps2 |= MMC_CAP2_NO_PRESCAN_POWERUP;
+
 	host->version = pdata->version;
 
 	ret = nvt_mmc_sysfs_init(&pdev->dev);
