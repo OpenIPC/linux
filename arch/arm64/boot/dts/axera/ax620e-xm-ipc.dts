@@ -9919,6 +9919,15 @@
 		};
 	};
 
+	reboot {
+		compatible = "syscon-reboot";
+		regmap = <&comm_reset>;
+		offset = <0xa8>;
+		mask = <0x1>;
+		value = <0x1>;
+		priority = <192>;
+	};
+
 	chosen {
 		stdout-path = "serial0:115200n8";
 	};
