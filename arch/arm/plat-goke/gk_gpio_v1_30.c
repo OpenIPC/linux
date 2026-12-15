@@ -322,6 +322,78 @@ static GPIO_TYPE_E gk_gpio_boot_type(u32 func)
 }
 
 /*
+ * OpenIPC U-Boot (OpenIPC/u-boot, openipc-gk710x, board/goke/gk710x/
+ * gpio_map.c) boots a GK7102C from its GK7102S image and hands over that
+ * image's "c" map, board_type "openipc-c", in the GK710xS form the v1_20
+ * code reads: GK7102S packed pin types where the vendor U-Boot of this
+ * generation puts function IDs, and the board roles in the seventeen words
+ * this struct keeps as reserve[] (the v2.0.0 role fields, in their order).
+ * Applied as v1_30 packed types those words fill the wrong selector
+ * fields -- I2C0 on GPIO 2/3 among them -- and no role is found, so the
+ * sensor bus is dead and the sensor reset unknown (OpenIPC/firmware#3255).
+ *
+ * The words below are every type that map holds, with the function each
+ * one names on the GK7102S. A word not listed is dropped (the pin keeps
+ * what U-Boot left), not applied in the wrong layout.
+ */
+static const struct {
+    u32 s_type;
+    u32 func;
+} gk_gpio_openipc_types[] __initconst = {
+    { 0xa0000000, GK_GPIO_OUTPUT_0 },
+    { 0xa0000001, GK_GPIO_OUTPUT_1 },
+    { 0x60010000, GK_GPIO_INPUT_0 },
+    { 0xd0030300, GK_GPIO_I2C0_DATA },
+    { 0xd0040400, GK_GPIO_I2C0_CLK },
+    { 0x50010900, GK_GPIO_UART0_RX },
+    { 0x90000009, GK_GPIO_UART0_TX },
+    { 0x9000001f, GK_GPIO_SDIO0_CLK },
+    { 0xd090181e, GK_GPIO_SDIO0_CMD },
+    { 0x50010f00, GK_GPIO_SDIO0_CD_N },
+    { 0xd0881016, GK_GPIO_SDIO0_DATA_0 },
+    { 0xd0891117, GK_GPIO_SDIO0_DATA_1 },
+    { 0xd08a1218, GK_GPIO_SDIO0_DATA_2 },
+    { 0xd08b1319, GK_GPIO_SDIO0_DATA_3 },
+};
+
+static int __init gk_gpio_from_openipc_uboot(void)
+{
+    return !strncmp((const char *)gk_all_gpio_cfg.board_type, "openipc-", 8);
+}
+
+static void __init gk_gpio_openipc_translate(GPIO_XREF_S *xref, u32 count,
+    const char *table)
+{
+    u32 i, j;
+
+    for (i = 0; i < count; i++)
+    {
+        if (xref[i].type == GPIO_TYPE_UNDEFINED)
+            continue;
+        for (j = 0; j < ARRAY_SIZE(gk_gpio_openipc_types); j++)
+            if (xref[i].type == gk_gpio_openipc_types[j].s_type)
+                break;
+        if (j == ARRAY_SIZE(gk_gpio_openipc_types))
+        {
+            printk("[GPIO CFG] %s gpio_%02d: GK7102S type 0x%08x has no "
+                "GK7102C function, left as the bootloader set it\n",
+                table, xref[i].pin, xref[i].type);
+            xref[i].type = GPIO_TYPE_UNDEFINED;
+            continue;
+        }
+        xref[i].type = gk_gpio_openipc_types[j].func;
+    }
+}
+
+/* reserve[n] of an OpenIPC U-Boot table as a role pin; 63 there is "none" */
+static u32 __init gk_gpio_openipc_role(int n)
+{
+    u32 pin = gk_all_gpio_cfg.reserve[n];
+
+    return pin >= 63 ? gk_all_gpio_cfg.gpio_count : pin;
+}
+
+/*
  * The board roles (SD detect, SPI CS, PWM...) parsed in gk_init_gpio() are
  * consumed as raw pin numbers by the SD/SPI/PWM/USB/PMU code: a pin outside
  * the registered range would make those consumers drive an unrelated GPIO.
@@ -378,6 +450,13 @@ int __init gk_init_gpio(void)
     gpio_count = gk_all_gpio_cfg.gpio_count;
     intphy_gpio_count = gk_all_gpio_cfg.intphy_gpio_count;
     extphy_gpio_count = gk_all_gpio_cfg.extphy_gpio_count;
+
+    if (gk_gpio_from_openipc_uboot())
+    {
+        gk_gpio_openipc_translate(gk_all_gpio_cfg.gpio_chip, gpio_count, "main");
+        gk_gpio_openipc_translate(gk_all_gpio_cfg.int_phy_gpio, intphy_gpio_count, "int phy");
+        gk_gpio_openipc_translate(gk_all_gpio_cfg.ext_phy_gpio, extphy_gpio_count, "ext phy");
+    }
 
     gk_all_gpio_cfg.ir_led_ctl      = gk_all_gpio_cfg.gpio_count;
     gk_all_gpio_cfg.ir_cut1         = gk_all_gpio_cfg.gpio_count;
@@ -444,6 +523,33 @@ int __init gk_init_gpio(void)
             gk_all_gpio_cfg.sd1_detect  = gk_all_gpio_cfg.gpio_chip[i].pin;
         if(gk_all_gpio_cfg.gpio_chip[i].type == GK_GPIO_SDIO1_POWER)
             gk_all_gpio_cfg.sd1_power   = gk_all_gpio_cfg.gpio_chip[i].pin;
+    }
+
+    /*
+     * The OpenIPC U-Boot names its roles in reserve[], in the v2.0.0 order:
+     * ir_led_ctl, ir_cut1, ir_cut2, sensor_reset, phy_reset, phy_speed_led,
+     * spi0_en0, spi1_en0, pwm0-3, usb_host, sd_detect, sd_power,
+     * sd1_detect, sd1_power.
+     */
+    if (gk_gpio_from_openipc_uboot())
+    {
+        gk_all_gpio_cfg.ir_led_ctl      = gk_gpio_openipc_role(0);
+        gk_all_gpio_cfg.ir_cut1         = gk_gpio_openipc_role(1);
+        gk_all_gpio_cfg.ir_cut2         = gk_gpio_openipc_role(2);
+        gk_all_gpio_cfg.sensor_reset    = gk_gpio_openipc_role(3);
+        gk_all_gpio_cfg.phy_reset       = gk_gpio_openipc_role(4);
+        gk_all_gpio_cfg.phy_speed_led   = gk_gpio_openipc_role(5);
+        gk_all_gpio_cfg.spi0_en0        = gk_gpio_openipc_role(6);
+        gk_all_gpio_cfg.spi1_en0        = gk_gpio_openipc_role(7);
+        gk_all_gpio_cfg.pwm0            = gk_gpio_openipc_role(8);
+        gk_all_gpio_cfg.pwm1            = gk_gpio_openipc_role(9);
+        gk_all_gpio_cfg.pwm2            = gk_gpio_openipc_role(10);
+        gk_all_gpio_cfg.pwm3            = gk_gpio_openipc_role(11);
+        gk_all_gpio_cfg.usb_host        = gk_gpio_openipc_role(12);
+        gk_all_gpio_cfg.sd_detect       = gk_gpio_openipc_role(13);
+        gk_all_gpio_cfg.sd_power        = gk_gpio_openipc_role(14);
+        gk_all_gpio_cfg.sd1_detect      = gk_gpio_openipc_role(15);
+        gk_all_gpio_cfg.sd1_power       = gk_gpio_openipc_role(16);
     }
 
     gk_gpio_check_role("IR LED CTL",    &gk_all_gpio_cfg.ir_led_ctl);
