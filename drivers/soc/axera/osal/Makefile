@@ -35,6 +35,7 @@ ax_osal-y += osal_devdfs.o
 ax_osal-y += osal_srcu.o
 ax_osal-y += osal_prefetch.o
 ax_osal-y += osal_mailbox.o
+ax_osal-y += osal_i2c.o
 ax_osal-y += osal_kfifo.o
 ax_osal-y += osal_sort.o
 ax_osal-y += osal_percpu.o
