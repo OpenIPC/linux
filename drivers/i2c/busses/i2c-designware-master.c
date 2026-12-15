@@ -736,8 +736,23 @@ done_nolock:
 	return ret;
 }
 
+static int
+i2c_dw_xfer_restore_pins(struct i2c_adapter *adap, struct i2c_msg msgs[], int num)
+{
+	struct i2c_bus_recovery_info *bri = adap->bus_recovery_info;
+	int ret = i2c_dw_xfer(adap, msgs, num);
+
+	/* a vendor module can take the pads over; recovery puts the default mux back */
+	if (ret == -EREMOTEIO && bri && bri->pinctrl && bri->pins_default) {
+		i2c_recover_bus(adap);
+		ret = i2c_dw_xfer(adap, msgs, num);
+	}
+
+	return ret;
+}
+
 static const struct i2c_algorithm i2c_dw_algo = {
-	.master_xfer = i2c_dw_xfer,
+	.master_xfer = i2c_dw_xfer_restore_pins,
 	.functionality = i2c_dw_func,
 };
 
