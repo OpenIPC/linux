@@ -283,7 +283,7 @@ static void dw_i2s_config(struct dw_i2s_dev *dev, int stream)
 			i2s_write_reg(dev->i2s_base, RFCR(ch_reg),
 				      dev->fifo_th - 1);
 			i2s_write_reg(dev->i2s_base, RER(ch_reg), 1);
-			if (16 == config->data_width) {
+			if (16 == config->data_width && config->chan_nr > 2) {
 				i2s_write_reg(dev->i2s_base, RCR(1),
 				dev->xfer_resolution);
 				i2s_write_reg(dev->i2s_base, RFCR(1),
