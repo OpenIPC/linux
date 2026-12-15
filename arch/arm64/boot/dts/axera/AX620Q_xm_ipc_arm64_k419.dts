@@ -37,6 +37,47 @@
 		mask = <0x1>;
 		value = <0x1>;
 	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "Axera Audio";
+		simple-audio-card,widgets = "Microphone", "Mic Jack";
+		simple-audio-card,routing = "AMIC", "Mic Jack";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		simple-audio-card,dai-link@0 {
+			reg = <0>;
+			format = "i2s";
+			bitclock-master = <&inner_codec_in>;
+			frame-master = <&inner_codec_in>;
+			capture-only;
+
+			cpu {
+				sound-dai = <&i2s_inner_slv0>;
+			};
+
+			inner_codec_in: codec {
+				sound-dai = <&audio_codec>;
+				system-clock-frequency = <12288000>;
+			};
+		};
+
+		simple-audio-card,dai-link@1 {
+			reg = <1>;
+			format = "i2s";
+			playback-only;
+
+			cpu {
+				sound-dai = <&i2s_inner_mst0>;
+			};
+
+			codec {
+				sound-dai = <&audio_codec>;
+				system-clock-frequency = <12288000>;
+			};
+		};
+	};
 };
 
 &cpu0 {
@@ -145,5 +186,55 @@
 };
 
 &vpp {
+	status = "okay";
+};
+
+&i2s_inner_mst0 {
+	status = "okay";
+	i2s-m-aec-cycle-sel = <0>;
+	i2s-m-aec-sclk-sel = <0>;
+	i2s-inner-codec-en = <1>;
+	i2s-exter-codec-en = <0>;
+	i2s-m-exter-codec-en = <0>;
+	i2s-exter-codec-mst = <0>;
+	i2s-m-exter-codec-mst = <0>;
+	iis-out-tdm-en = <0>;
+	iis-m-out-tdm-en = <0>;
+	i2s-m-rx0-sel = <0>;
+	i2s-m-rx1-sel = <0>;
+	i2s-s-rx0-sel = <0>;
+	i2s-s-rx1-sel = <2>;
+	i2s-s-sclk-sel = <0>;
+	tdm-m-rx-sel = <0>;
+	tdm-s-rx-sel = <0>;
+	tdm-s-sclk-sel = <0>;
+};
+
+&i2s_inner_slv0 {
+	status = "okay";
+	i2s-m-aec-cycle-sel = <0>;
+	i2s-m-aec-sclk-sel = <0>;
+	i2s-inner-codec-en = <1>;
+	i2s-exter-codec-en = <0>;
+	i2s-m-exter-codec-en = <0>;
+	i2s-exter-codec-mst = <0>;
+	i2s-m-exter-codec-mst = <0>;
+	iis-out-tdm-en = <0>;
+	iis-m-out-tdm-en = <0>;
+	i2s-m-rx0-sel = <0>;
+	i2s-m-rx1-sel = <0>;
+	i2s-s-rx0-sel = <0>;
+	i2s-s-rx1-sel = <2>;
+	i2s-s-sclk-sel = <0>;
+	tdm-m-rx-sel = <0>;
+	tdm-s-rx-sel = <0>;
+	tdm-s-sclk-sel = <0>;
+};
+
+&audio_codec {
+	gpio-mic-rp = <&ax_gpio1 7 0>;
+	gpio-mic-rn = <&ax_gpio1 6 0>;
+	gpio-mic-ln = <&ax_gpio1 5 0>;
+	gpio-mic-lp = <&ax_gpio1 4 0>;
 	status = "okay";
 };
