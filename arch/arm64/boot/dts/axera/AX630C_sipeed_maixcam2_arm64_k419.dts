@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0
+
+#include "AX630C_emmc_arm64_k419_sipeed_maixcam2.dts"
+
+/delete-node/ &atf_reserved;
+
+/ {
+	model = "Sipeed MaixCAM2 (AX630C)";
+
+	/delete-node/ psci;
+
+	memory@40000000 {
+		reg = <0x0 0x40000000 0x0 0x40000000>;
+	};
+
+	chosen {
+		/delete-property/ bootargs;
+		stdout-path = "serial0:115200n8";
+	};
+
+	reboot {
+		compatible = "syscon-reboot";
+		regmap = <&comm_reset>;
+		offset = <0xa8>;
+		mask = <0x1>;
+		value = <0x1>;
+	};
+};
+
+&cpu0 {
+	enable-method = "spin-table";
+	cpu-release-addr = <0x0 0x23400dc>;
+};
+
+&cpu1 {
+	enable-method = "spin-table";
+	cpu-release-addr = <0x0 0x23400dc>;
+};
