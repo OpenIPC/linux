@@ -378,19 +378,28 @@ static void __init gk_gpio_openipc_translate(GPIO_XREF_S *xref, u32 count,
             printk("[GPIO CFG] %s gpio_%02d: GK7102S type 0x%08x has no "
                 "GK7102C function, left as the bootloader set it\n",
                 table, xref[i].pin, xref[i].type);
-            xref[i].type = GPIO_TYPE_UNDEFINED;
+            /* the apply loops skip an undefined entry: the pin is not touched */
+            xref[i].type = GK_GPIO_UNDEFINED;
             continue;
         }
         xref[i].type = gk_gpio_openipc_types[j].func;
     }
 }
 
-/* reserve[n] of an OpenIPC U-Boot table as a role pin; 63 there is "none" */
+/*
+ * reserve[n] of an OpenIPC U-Boot table as a role pin. 63 there is "none",
+ * and it stays 63: that is what an absent role is on the vendor path too,
+ * whose 63-entry table makes gpio_count, the "undefined" marker, 63. The
+ * USB, sensor and PHY helpers, the SPI chip select and the SD card detect
+ * all take the role as a pin number, so mapping "none" to this table's
+ * gpio_count (33) would have them drive a real pin, and a marker past
+ * CONFIG_ARCH_NR_GPIO would overrun the unchecked SPI and SD paths.
+ */
 static u32 __init gk_gpio_openipc_role(int n)
 {
     u32 pin = gk_all_gpio_cfg.reserve[n];
 
-    return pin >= 63 ? gk_all_gpio_cfg.gpio_count : pin;
+    return pin >= 63 ? 63 : pin;
 }
 
 /*
