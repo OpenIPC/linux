@@ -9903,7 +9903,7 @@
 
 	memory@40000000 {
 		device_type = "memory";
-		reg = <0x00 0x40000000 0x00 0x40000000>;
+		reg = <0x00 0x40000000 0x00 0x10000000>;
 	};
 
 	reserved-memory {
