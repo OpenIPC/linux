@@ -1872,6 +1872,11 @@ spi_nor_search_part_by_id(const struct flash_info *parts, unsigned int nparts,
 	return NULL;
 }
 
+static const struct flash_info spi_nor_generic_flash = {
+	.name = "spi-nor-generic",
+	.page_size = 256,
+};
+
 static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 {
 	const struct flash_info *info;
@@ -1905,6 +1910,9 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 			return info;
 		}
 	}
+
+	if (!spi_nor_check_sfdp_signature(nor))
+		return &spi_nor_generic_flash;
 
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %*ph\n",
 		SPI_NOR_MAX_ID_LEN, id);
@@ -2735,8 +2743,9 @@ static int spi_nor_init_params(struct spi_nor *nor)
 
 	spi_nor_manufacturer_init_params(nor);
 
-	if ((nor->info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ |
-				 SPI_NOR_OCTAL_READ | SPI_NOR_OCTAL_DTR_READ)) &&
+	if ((nor->info == &spi_nor_generic_flash ||
+	     (nor->info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ |
+				  SPI_NOR_OCTAL_READ | SPI_NOR_OCTAL_DTR_READ))) &&
 	    !(nor->info->flags & SPI_NOR_SKIP_SFDP))
 		spi_nor_sfdp_init_params(nor);
 
