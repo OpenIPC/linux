@@ -1287,6 +1287,13 @@ static const struct flash_info spi_nor_ids[] = {
 	{ },
 };
 
+static const struct flash_info spi_nor_generic_flash = {
+	.name = "spi-nor-generic",
+	.page_size = 256,
+};
+
+static int spi_nor_check_sfdp_signature(struct spi_nor *nor);
+
 static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 {
 	int			tmp;
@@ -1306,6 +1313,9 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 				return &spi_nor_ids[tmp];
 		}
 	}
+	if (!spi_nor_check_sfdp_signature(nor))
+		return &spi_nor_generic_flash;
+
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %02x, %02x, %02x\n",
 		id[0], id[1], id[2]);
 	return ERR_PTR(-ENODEV);
@@ -1989,6 +1999,19 @@ struct sfdp_parameter_header {
 #define SFDP_SECTOR_MAP_ID	0xff81	/* Sector Map Table */
 
 #define SFDP_SIGNATURE		0x50444653U
+
+static int spi_nor_check_sfdp_signature(struct spi_nor *nor)
+{
+	u32 signature;
+	int err;
+
+	err = spi_nor_read_sfdp_dma_unsafe(nor, 0, sizeof(signature),
+					   &signature);
+	if (err < 0)
+		return err;
+
+	return le32_to_cpu(signature) == SFDP_SIGNATURE ? 0 : -EINVAL;
+}
 #define SFDP_JESD216_MAJOR	1
 #define SFDP_JESD216_MINOR	0
 #define SFDP_JESD216A_MINOR	5
@@ -2555,7 +2578,8 @@ static int spi_nor_init_params(struct spi_nor *nor,
 	/* Override the parameters with data read from SFDP tables. */
 	nor->addr_width = 0;
 	nor->mtd.erasesize = 0;
-	if ((info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ)) &&
+	if ((info == &spi_nor_generic_flash ||
+	     (info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ))) &&
 	    !(info->flags & SPI_NOR_SKIP_SFDP)) {
 		struct spi_nor_flash_parameter sfdp_params;
 
@@ -2566,6 +2590,12 @@ static int spi_nor_init_params(struct spi_nor *nor,
 		} else {
 			memcpy(params, &sfdp_params, sizeof(*params));
 		}
+	}
+
+	if (info == &spi_nor_generic_flash &&
+	    (!params->size || params->size > SZ_16M || !nor->mtd.erasesize)) {
+		dev_err(nor->dev, "SFDP does not describe a usable flash\n");
+		return -ENODEV;
 	}
 
 	return 0;
