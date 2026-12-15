@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-2.0
+
+/dts-v1/;
+#include "AX620E.dtsi"
+
+/ {
+	model = "Axera AX620Q Xiongmai IPC";
+
+	/delete-node/ psci;
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x10000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops_mem@41000000 {
+			compatible = "ramoops";
+			reg = <0x0 0x41000000 0x0 0x8000>;
+			record-size = <0x4000>;
+			console-size = <0x4000>;
+		};
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	reboot {
+		compatible = "syscon-reboot";
+		regmap = <&comm_reset>;
+		offset = <0xa8>;
+		mask = <0x1>;
+		value = <0x1>;
+	};
+};
+
+&cpu0 {
+	enable-method = "spin-table";
+	cpu-release-addr = <0x0 0x23400dc>;
+};
+
+&cpu1 {
+	enable-method = "spin-table";
+	cpu-release-addr = <0x0 0x23400dc>;
+};
+
+&ax_uart0 {
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&spi4 {
+	status = "okay";
+
+	spi_flash@0 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "spi_nor.0";
+		rx-sample-delay-ns = <6>;
+		spi-max-frequency = <104000000>;
+		spi-tx-bus-width = <2>;
+		spi-rx-bus-width = <2>;
+	};
+};
+
+&eth0 {
+	status = "okay";
+	phy-handle = <&phy0>;
+	phy-mode = "rmii";
+	axera-ephy,led0-mode = <EPHY_LED_SPEED>;
+	axera-ephy,led0-enable;
+	axera-ephy,led1-mode = <EPHY_LED_LINK>;
+	axera-ephy,led1-enable;
+	axera-ephy,led-polarity = <EPHY_LED_HIGH_ACTIVE>;
+
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		compatible = "snps,dwmac-mdio";
+
+		phy0: axera-ephy@1 {
+			device_tpye = "ethernet-phy";
+			compatible = "ethernet-phy-id0044.1400";
+			reg = <1>;
+		};
+	};
+};
+
+&i2c6 {
+	status = "okay";
+};
+
+&dma {
+	status = "okay";
+};
+
+&dma_per {
+	status = "okay";
+};
+
+&dmac {
+	status = "okay";
+};
+
+&hwinfo {
+	status = "okay";
+};
+
+&bwlimiter {
+	status = "okay";
+};
+
+&ive {
+	status = "okay";
+};
+
+&vdec {
+	status = "okay";
+};
+
+&venc {
+	status = "okay";
+};
+
+&jenc {
+	status = "okay";
+};
+
+&tdp {
+	status = "okay";
+};
+
+&gdc {
+	status = "okay";
+};
+
+&vpp {
+	status = "okay";
+};
