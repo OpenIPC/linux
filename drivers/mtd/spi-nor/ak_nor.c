@@ -43,6 +43,9 @@ typedef enum {
 } mtd_oob_mode_t;
 #include <mach/ak_l2.h>
 #include <mach/map.h>
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 #define SFC_ERR  (1)
 #define SFC_INFO (2)
@@ -2463,6 +2466,10 @@ static int sfc_nor_cfg_quad_mode(struct spi_nor *nor)
     //struct ak_sfc *c = priv->c;
     int ret = 0;
 
+    if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (priv->bus_width & BUS_WIDTH_4WIRE))
+        priv->bus_width = (priv->bus_width & ~BUS_WIDTH_4WIRE) | BUS_WIDTH_2WIRE;
+    if (CONFIG_OPENIPC_FLASH_WIDTH < 2)
+        priv->bus_width &= ~BUS_WIDTH_2WIRE;
     if((priv->bus_width & BUS_WIDTH_4WIRE) &&
             (info->flags & (SFLAG_QUAD_WRITE|SFLAG_QUAD_IO_WRITE|
                             SFLAG_QUAD_READ|SFLAG_QUAD_IO_READ))) {
@@ -2526,7 +2533,7 @@ static void sfc_nor_init_rw_info(struct spi_nor *nor)
             priv->rxa_bus_width = BUS_WIDTH_1WIRE;
             priv->rx_mode_bytes = 0;
             priv->rx_dummy = 8;
-        } else if (info->flags & SFLAG_DUAL_IO_READ) {
+        } else if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (info->flags & SFLAG_DUAL_IO_READ)) {
             nor->read_opcode = NOR_OPCODE_FAST_D_IO;
             priv->rxd_bus_width = BUS_WIDTH_2WIRE;
             priv->rxa_bus_width = BUS_WIDTH_2WIRE;
@@ -2535,11 +2542,11 @@ static void sfc_nor_init_rw_info(struct spi_nor *nor)
             priv->rx_dummy = 0;
         }
 
-        if(info->flags & SFLAG_DUAL_WRITE) {
+        if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (info->flags & SFLAG_DUAL_WRITE)) {
             nor->program_opcode = NOR_OPCODE_PP_DUAL;
             priv->txd_bus_width = BUS_WIDTH_2WIRE;
             priv->txa_bus_width = BUS_WIDTH_1WIRE;
-        } else if(info->flags & SFLAG_DUAL_IO_WRITE) {
+        } else if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (info->flags & SFLAG_DUAL_IO_WRITE)) {
             nor->program_opcode = NOR_OPCODE_2IO_PP;
             priv->txd_bus_width = BUS_WIDTH_2WIRE;
             priv->txa_bus_width = BUS_WIDTH_2WIRE;
@@ -5841,6 +5848,10 @@ static int sfc_nand_init_stat_reg(struct sfc_nand_priv *priv)
 static int sfc_nand_cfg_quad_mode(struct sfc_nand_priv *priv)
 {
     int ret = 0;
+    if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (priv->bus_width & BUS_WIDTH_4WIRE))
+        priv->bus_width = (priv->bus_width & ~BUS_WIDTH_4WIRE) | BUS_WIDTH_2WIRE;
+    if (CONFIG_OPENIPC_FLASH_WIDTH < 2)
+        priv->bus_width &= ~BUS_WIDTH_2WIRE;
     if((priv->bus_width & BUS_WIDTH_4WIRE) &&
         (priv->info->flags & (SFLAG_QUAD_WRITE|SFLAG_QUAD_IO_WRITE|
             SFLAG_DUAL_READ|SFLAG_DUAL_IO_READ))) {
@@ -5884,18 +5895,18 @@ static int sfc_nand_init_rw_info(struct sfc_nand_priv *priv)
             priv->rxd_bus_width = BUS_WIDTH_2WIRE; //XFER_2DATAWIRE;
             priv->rxa_bus_width = BUS_WIDTH_1WIRE; //XFER_1DATAWIRE;
             priv->rx_dummy = 1*8;
-        } else if (priv->info->flags & SFLAG_DUAL_IO_READ) {
+        } else if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (priv->info->flags & SFLAG_DUAL_IO_READ)) {
             priv->rx_opcode = NAND_OPCODE_FAST_D_IO;
             priv->rxd_bus_width = BUS_WIDTH_2WIRE; //XFER_2DATAWIRE;
             priv->rxa_bus_width = BUS_WIDTH_2WIRE; //XFER_2DATAWIRE;
             priv->rx_dummy = 4;
         }
 
-        if(priv->info->flags & SFLAG_DUAL_WRITE) {
+        if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (priv->info->flags & SFLAG_DUAL_WRITE)) {
             priv->tx_opcode = NAND_OPCODE_PP_DUAL;
             priv->txd_bus_width = BUS_WIDTH_2WIRE; //XFER_2DATAWIRE;
             priv->txa_bus_width = BUS_WIDTH_1WIRE; //XFER_1DATAWIRE;
-        } else if(priv->info->flags & SFLAG_DUAL_IO_WRITE) {
+        } else if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (priv->info->flags & SFLAG_DUAL_IO_WRITE)) {
             priv->tx_opcode = NAND_OPCODE_2IO_PP;
             priv->txd_bus_width = BUS_WIDTH_2WIRE; //XFER_2DATAWIRE;
             priv->txa_bus_width = BUS_WIDTH_2WIRE; //XFER_2DATAWIRE;
