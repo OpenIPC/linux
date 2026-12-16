@@ -1259,14 +1259,27 @@ MS_BOOL HAL_SERFLASH_DetectType(void)
         if( bDetect != TRUE )
         {
             #if 1
+            MS_U8 u8Cap = u8FlashId[2];
+
             memcpy(&_hal_SERFLASH, &(_hal_SERFLASH_table[0]), sizeof(_hal_SERFLASH));
 
+            /* Row 0's timings, the size from the ID (log2; Spansion 02 and PMC 46 one lower), up to 16 MiB */
+            if ((u8FlashId[0] == MID_SPAN && u8FlashId[1] == 0x02) ||
+                (u8FlashId[0] == MID_PMC && u8FlashId[1] == 0x46))
+                u8Cap++;
+
+            if (u8Cap >= 0x13 && u8Cap <= 0x18)
+            {
+                _hal_SERFLASH.u32FlashSize = 1UL << u8Cap;
+                _hal_SERFLASH.u32NumSec = _hal_SERFLASH.u32FlashSize / _hal_SERFLASH.u32SecSize;
+            }
+
             DEBUG_SER_FLASH(E_SERFLASH_DBGLV_INFO,
-                            printk("[FSP] Unknown flash type (0x%02X, 0x%02X, 0x%02X) and use default flash type 0x%04X\n",
-                                   _hal_SERFLASH.u8MID,
-                                   _hal_SERFLASH.u8DID0,
-                                   _hal_SERFLASH.u8DID1,
-                                   _hal_SERFLASH.u16FlashType
+                            printk("[FSP] Unknown flash type (0x%02X, 0x%02X, 0x%02X), using generic settings with %u KiB\n",
+                                   u8FlashId[0],
+                                   u8FlashId[1],
+                                   u8FlashId[2],
+                                   (unsigned int)(_hal_SERFLASH.u32FlashSize >> 10)
                                    )
                             );
             #else
