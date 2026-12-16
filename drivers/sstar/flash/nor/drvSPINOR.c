@@ -946,6 +946,24 @@ static u8 drv_spinor_sector_erase(u32 u32_address)
     return drv_spinor_erase(SPI_NOR_CMD_SE, u32_address);
 }
 
+/*
+ * Whether the SNI's block is the 64 KiB that 0xD8 erases, made of whole
+ * sectors. 0xD8 erases 64 KiB on these parts whatever the SNI says, and
+ * not every SNI says it right: XT25F16B's gives 65535.
+ */
+static u8 drv_spinor_block_is_64k(void)
+{
+    return SPINOR_BLOCK_SIZE == 0x10000 && SPINOR_SECTOR_SIZE && 0 == (SPINOR_BLOCK_SIZE % SPINOR_SECTOR_SIZE);
+}
+
+u32 mdrv_spinor_erase_size(void)
+{
+    if (!g_pst_spinor_info)
+        return 0;
+
+    return drv_spinor_block_is_64k() ? SPINOR_BLOCK_SIZE : SPINOR_SECTOR_SIZE;
+}
+
 static void drv_spinor_use_bdma(u8 u8_enabled)
 {
 #if defined(CONFIG_FLASH_BDMA)
@@ -1646,7 +1664,17 @@ u8 mdrv_spinor_erase(u32 u32_address, u32 u32_size)
 
     while (0 != u32_bytes_left)
     {
-        if ((0 != (~SPINOR_BLOCK_SIZE_MASK & u32_bytes_left)) && (0 == (~SPINOR_BLOCK_SIZE_MASK & u32_address)))
+        /*
+         * A whole 64 KiB block that starts on its own boundary goes in one
+         * block erase (0xD8), the rest by 4 KiB sectors. The test used to
+         * read ~SPINOR_BLOCK_SIZE_MASK & u32_address, true only below 64 KiB:
+         * everywhere else every erase went sector by sector, and an erase
+         * starting unaligned inside the first 64 KiB with a block's worth
+         * left sent 0xD8 there, wiping the block from 0 -- the IPL -- and
+         * leaving the next sector unerased.
+         */
+        if (drv_spinor_block_is_64k() && u32_bytes_left >= SPINOR_BLOCK_SIZE
+            && 0 == (SPINOR_BLOCK_SIZE_MASK & u32_address))
         {
             if (ERR_SPINOR_SUCCESS != (u8_status = drv_spinor_block_erase(u32_address)))
             {

@@ -497,7 +497,17 @@ static int serflash_probe(struct platform_device *pdev)
     flash->mtd._erase       = serflash_erase;
     flash->mtd._read        = serflash_read;
     flash->mtd._write       = serflash_write;
-    flash->mtd.erasesize    = st_flash_nor_info.u32_sectorSize;
+    /*
+     * 64 KiB erase units where the part has them (mdrv_spinor_erase_size),
+     * not the SNI's 4 KiB sector. Everything on this flash is laid out in
+     * 64 KiB (boot, env, the split layout's kernel, rootfs and overlay), and
+     * mtdblock erases one erase unit per write-back: at 4 KiB a sysupgrade
+     * of a 14 MB firmware.bin is some 3600 sector erases, at 64 KiB some
+     * 230 block erases.
+     */
+    flash->mtd.erasesize    = mdrv_spinor_erase_size();
+    if (!flash->mtd.erasesize)
+        flash->mtd.erasesize = st_flash_nor_info.u32_sectorSize;
     flash->mtd._reboot      = serflash_shutdown;
     flash->sni_buf          = sni_buf;
     spi_nor_msg(KERN_DEBUG
