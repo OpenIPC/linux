@@ -38,29 +38,17 @@ config MTD_INGENIC_SFC_V2_NANDFLASH
 	depends on INGENIC_SFC_V2
 	select MTD_NAND
 
-choice
-	prompt "sfc Mode"
-	help
-	  Select sfc Mode
-
 config SPI_STANDARD_MODE
-	bool "standard spi mode"
+	def_bool OPENIPC_FLASH_WIDTH != 4
 	depends on INGENIC_SFC_V2
-	help
-	  Say Y here to enable spi standard mode
 
 config SPI_DUAL_MODE
-	bool "dual spi mode"
+	def_bool OPENIPC_FLASH_WIDTH != 1 && OPENIPC_FLASH_WIDTH != 4
 	depends on INGENIC_SFC_V2
-	help
-	  Say Y here to enable spi dual mode
 
 config SPI_QUAD_MODE
-	bool "quad spi mode"
+	def_bool OPENIPC_FLASH_WIDTH = 4
 	depends on INGENIC_SFC_V2
-	help
-	  Say Y Here to enable spi QUAD MODE
-endchoice
 
 endif
 
