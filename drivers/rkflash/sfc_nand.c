@@ -10,6 +10,9 @@
 #include "rkflash_debug.h"
 #include "rk_sftl.h"
 #include "sfc_nand.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 static u32 sfc_nand_get_ecc_status0(void);
 static u32 sfc_nand_get_ecc_status1(void);
@@ -1048,7 +1051,8 @@ u32 sfc_nand_init(void)
 		return -ENOMEM;
 	}
 
-	if (p_nand_info->feature & FEA_4BIT_READ) {
+	if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 &&
+	    p_nand_info->feature & FEA_4BIT_READ) {
 		if ((p_nand_info->has_qe_bits && sfc_nand_enable_QE() == SFC_OK) ||
 		    !p_nand_info->has_qe_bits) {
 			sfc_nand_dev.read_lines = DATA_LINES_X4;
@@ -1063,6 +1067,7 @@ u32 sfc_nand_init(void)
 	}
 
 	/* Add block protect */
+	pr_info("TEST nand read_lines %d read_cmd %#x prog_lines %d prog_cmd %#x\n", sfc_nand_dev.read_lines, sfc_nand_dev.page_read_cmd, sfc_nand_dev.prog_lines, sfc_nand_dev.page_prog_cmd);
 	sfc_nand_dev.bp_setting = NULL;
 	if (sfc_nand_dev.manufacturer == MID_GIGADEV &&
 	    sfc_nand_dev.mem_type == 0x51)

@@ -9,6 +9,9 @@
 
 #include "rkflash_debug.h"
 #include "sfc_nor.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 static struct flash_info spi_flash_tbl[] = {
 	/* GD25Q32B */
@@ -668,7 +671,8 @@ static int snor_parse_flash_table(struct SFNOR_DEV *p_dev,
 		else if (i == 2)
 			p_dev->write_status = snor_write_status2;
 
-		if (g_spi_flash_info->feature & FEA_4BIT_READ) {
+		if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 &&
+		    g_spi_flash_info->feature & FEA_4BIT_READ) {
 			ret = SFC_OK;
 			if (g_spi_flash_info->QE_bits)
 				ret = snor_enable_QE(p_dev);
