@@ -39,6 +39,24 @@
 #include <asm/div64.h>
 #include <asm/io.h>
 #include "../mtdcore.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+/* OPENIPC_FLASH_WIDTH below 4 is the vendor's FLASH_ONLY_DUAL, and 1 narrows that to one line */
+#if CONFIG_OPENIPC_FLASH_WIDTH < 4 && !defined(CONFIG_FLASH_ONLY_DUAL)
+#define CONFIG_FLASH_ONLY_DUAL 1
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 2
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READX2
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_DUAL_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_DUAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_DUAL_READ
+#else
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READ
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_NORMAL_DUPLEX_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_SERIAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_NORMAL_READ
+#endif
 #ifdef CONFIG_PM
 #include <linux/suspend.h>
 #include <linux/soc/nvt/nvt-info.h>
