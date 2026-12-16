@@ -45,6 +45,9 @@
 			reg = <0x92500000 0x1000>;
 			interrupts = <3 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&pmu GM8126_CLK_MAC>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&mac_pins>;
+			grainmedia,pmu = <&pmu>;
 			status = "disabled";
 		};
 
@@ -99,7 +102,7 @@
 		};
 
 		pmu: clock-controller@99000000 {
-			compatible = "grainmedia,gm8126-pmu";
+			compatible = "grainmedia,gm8126-pmu", "syscon";
 			reg = <0x99000000 0x1000>;
 			#clock-cells = <1>;
 		};
@@ -119,6 +122,13 @@
 					<0x10 0x55555500 0xffffff00>,
 					<0x14 0x00542496 0x00ffffff>,
 					<0x28 0x00020000 0x00020000>;
+			};
+
+			/* the internal PHY's power and LED pins, as the vendor's */
+			mac_pins: mac-pins {
+				pinctrl-single,bits =
+					<0x18 0x50000000 0xf0000000>,
+					<0x28 0x00040400 0x00040400>;
 			};
 
 			h264e_pins: h264e-pins {

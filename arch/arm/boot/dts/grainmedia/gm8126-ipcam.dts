@@ -74,6 +74,7 @@
 		compatible = "ovti,ov7725";
 		reg = <0x21>;
 		clocks = <&sensor_clk>;
+		reset-gpios = <&gpio1 18 GPIO_ACTIVE_LOW>;
 
 		port {
 			sensor_out: endpoint {

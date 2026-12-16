@@ -31,6 +31,7 @@
 #define   DIV_UART		GENMASK(23, 18)
 #define PMU_DIV1		0x74
 #define   DIV1_SDC		GENMASK(3, 0)
+#define   DIV1_EPHY		GENMASK(31, 26)
 #define PMU_GATE_AHB		0x38
 #define PMU_GATE_APB		0x3c
 
@@ -127,6 +128,9 @@ static void __init gm8126_clk_init(struct device_node *np)
 	i = p1 > 800000000 ? 8 : 7;
 	writel((readl(base + PMU_DIV1) & ~DIV1_SDC) | i, base + PMU_DIV1);
 	rate[GM8126_CLK_SDC_DIV] = p1 / (i + 1);
+	/* the internal Ethernet PHY's 25 MHz, as the vendor's U-Boot */
+	writel((readl(base + PMU_DIV1) & ~DIV1_EPHY) |
+	       FIELD_PREP(DIV1_EPHY, p1 / 25000000 - 1), base + PMU_DIV1);
 
 	data->num = GM8126_CLK_NUM;
 	for (i = 0; i < ARRAY_SIZE(names); i++)
