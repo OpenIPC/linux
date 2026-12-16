@@ -198,7 +198,16 @@ MS_U32 BASE_FLASH_OFFSET = 0;
 #define BDMA_SIZE_WARNING (128*1024+BDMA_ALIGN) //print message for unresonable size
 
 //E_QUAD_MODE;//E_FAST_MODE;
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 4
 static SPI_READ_MODE gReadMode = E_QUAD_MODE;
+#elif CONFIG_OPENIPC_FLASH_WIDTH >= 2
+static SPI_READ_MODE gReadMode = E_DUAL_D_MODE;
+#else
+static SPI_READ_MODE gReadMode = E_FAST_MODE;
+#endif
 static MS_U32 u32BdmaSize = 64 * 1024 + BDMA_ALIGN;//default size
 static MSYS_DMEM_INFO mem_info;
 
