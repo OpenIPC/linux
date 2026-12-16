@@ -114,23 +114,13 @@ config SFC_SPEED
 
 if (MTD_JZ_SFC || MTD_JZ_SFC_NORFLASH)
 
-choice
-	prompt "sfc Mode"
-	help
-	  Select sfc Mode
-
 config SPI_STARDARD
-	bool "standard spi mode"
+	def_bool OPENIPC_FLASH_WIDTH != 4
 	depends on (MTD_JZ_SFC || MTD_JZ_SFC_NORFLASH)
-	help
-	  Say Y here to enable spi STANDARD MODE
 
 config SPI_QUAD
-	bool "quad spi mode"
+	def_bool OPENIPC_FLASH_WIDTH = 4
 	depends on (MTD_JZ_SFC || MTD_JZ_SFC_NORFLASH)
-	help
-	  Say Y Here to enable spi QUAD MODE
-endchoice
 
 endif
 
