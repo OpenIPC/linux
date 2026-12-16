@@ -14,6 +14,24 @@
 #include <plat/pad.h>
 #include "nvt_flash_spi020_reg.h"
 #include "nvt_flash_spi020_int.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+/* OPENIPC_FLASH_WIDTH below 4 is the vendor's FLASH_ONLY_DUAL, and 1 narrows that to one line */
+#if CONFIG_OPENIPC_FLASH_WIDTH < 4 && !defined(CONFIG_FLASH_ONLY_DUAL)
+#define CONFIG_FLASH_ONLY_DUAL 1
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 2
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READX2
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_DUAL_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_DUAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_DUAL_READ
+#else
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READ
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_NORMAL_DUPLEX_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_SERIAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_NORMAL_READ
+#endif
 
 static struct drv_nand_dev_info drvdump_info;
 u32 gSPINOR_DTR_TYPE = NANDCTRL_SDR_TYPE;
@@ -241,8 +259,8 @@ static ER spiNand_readPage(struct drv_nand_dev_info *info, uint32_t uiRowAddr,
 		trans.io_mode = FCTRL_IO_QUAD;
 		trans.command = SPINAND_CMD_CACHE_READX4;
 #else
-		trans.io_mode = FCTRL_IO_DUAL;
-		trans.command = SPINAND_CMD_CACHE_READX2;
+		trans.io_mode = OPENIPC_NARROW_FCTRL_IO;
+		trans.command = OPENIPC_NARROW_CACHE_READ;
 #endif
 		trans.dummy_cyles = 8;
 		if(info->flash_info->plane_flags) {
