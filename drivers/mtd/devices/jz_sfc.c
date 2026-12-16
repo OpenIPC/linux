@@ -1078,14 +1078,27 @@ static int jz_spi_norflash_match_device(struct jz_sfc *flash)
 	}
 
 	if (i == flash->board_info_size) {
-		if ((id != 0)&&(id != 0xff)&&(quad_mode == 0)){
-			board_info = &flash->board_info[0];
-			printk("the id code = %x, the flash name is %s\n",id,board_info->name);
-			printk("#####unsupport ID is %04x if the id not be 0x00,the flash can be ok,but the quad mode may be not support!!!!! \n",id);
-			mdelay(200);
+		u8 cap = id & 0xff;
+
+		if (id != 0 && id != 0xffffff && quad_mode == 0 &&
+		    cap >= 0x14 && cap <= 0x19) {
+			/* Not in the table: entry 0's commands, the ID's size */
+			static struct spi_nor_platform_data generic;
+			static char name[16];
+
+			generic = flash->board_info[0];
+			snprintf(name, sizeof(name), "jedec-%06x", id);
+			generic.name = name;
+			generic.id = id;
+			generic.chipsize = 1U << cap;
+			generic.erasesize = 64 * 1024;
+			generic.addrsize = cap > 0x18 ? 4 : 3;
+			board_info = &generic;
+			printk("jz_sfc: JEDEC id %06x is not in the table: %u MiB, 64 KiB erase\n",
+			       id, generic.chipsize >> 20);
 		}else{
 			mutex_unlock(&flash->lock);
-			printk("error happen !!!!,ingenic: Unsupported ID %04x,the quad mode is not support\n", id);
+			printk("jz_sfc: JEDEC id %06x is not in the table and gives no size\n", id);
 			return EINVAL;
 		}
 	}
