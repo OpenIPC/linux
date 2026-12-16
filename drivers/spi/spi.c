@@ -3381,6 +3381,8 @@ int spi_setup(struct spi_device *spi)
 			 "setup: ignoring unsupported mode bits %x\n",
 			 ugly_bits);
 		spi->mode &= ~ugly_bits;
+		if ((ugly_bits & SPI_RX_QUAD) && (spi->controller->mode_bits & SPI_RX_DUAL))
+			spi->mode |= SPI_RX_DUAL;
 		bad_bits &= ~ugly_bits;
 	}
 	if (bad_bits) {
