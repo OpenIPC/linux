@@ -217,6 +217,7 @@ static int gk_adc_open(struct inode *inode, struct file *filp)
 {
     mutex_lock(&adc_mutex);
     if(1 == in_use){
+        mutex_unlock(&adc_mutex);
         return -EBUSY;
     } else {
         in_use = 1;
