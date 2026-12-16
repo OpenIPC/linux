@@ -1267,6 +1267,17 @@ static const struct of_device_id nvt_mmcsd_of_dt_ids[] = {
 
 MODULE_DEVICE_TABLE(of, nvt_mmcsd_of_dt_ids);
 
+static void __init nvt_mmcsd_power_down_empty(struct mmc_nvt_host *host)
+{
+	if (host->cd_state)
+		return;
+
+	sdiohost_power_down(host);
+	/*Disable card power if card power was defined*/
+	if (host->cp_gpio)
+		gpio_direction_output(host->cp_gpio, !host->cp_gpio_value);
+}
+
 static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 {
 	struct mmc_nvt_host *host = NULL;
@@ -1501,16 +1512,9 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 	if (host->cd_gpio) {
 		host->cd_state = gpio_get_value(host->cd_gpio) == host->cd_detect_edge ? 1 : 0;
 
-		if (!host->cd_state) {
-			sdiohost_power_down(host);
-			/*Disable card power if card power was defined*/
-			if (host->cp_gpio)
-				gpio_direction_output(host->cp_gpio, !host->cp_gpio_value);
-		} else {
-			/*Enable card power if card power was defined*/
-			if (host->cp_gpio)
-				gpio_direction_output(host->cp_gpio, host->cp_gpio_value);
-		}
+		/*Enable card power if card power was defined*/
+		if (host->cd_state && host->cp_gpio)
+			gpio_direction_output(host->cp_gpio, host->cp_gpio_value);
 	} else {
 		host->cd_state = 1;
 		/*Enable card power if card power was defined*/
@@ -1544,7 +1548,7 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 				clk_set_parent(host->clk, pll4_clk);
 			} else {
 				pr_err("%s: pll4 not found\n", __func__);
-				goto out;
+				goto out_power_down;
 			}
 
 			if (nvt_get_chip_id() == CHIP_NA51055)
@@ -1556,7 +1560,7 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 				clk_set_phase(pll4ss_clk, ss_clk[1]);
 			else {
 				pr_err("%s: pll4ss not found\n", __func__);
-				goto out;
+				goto out_power_down;
 			}
 		}
 
@@ -1564,10 +1568,17 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 		clk_enable(host->clk);
 	} else {
 		pr_err("%s: %s not found\n", __func__, dev_name(&pdev->dev));
-		goto out;
+		goto out_power_down;
 	}
 
 	init_mmcsd_host(host , voltage_switch);
+
+	/*
+	 * Power-down takes the SD function off the pins, and the PHY reset in
+	 * init_mmcsd_host() never completes without it. Power down an empty
+	 * slot only after the host is set up.
+	 */
+	nvt_mmcsd_power_down_empty(host);
 
 	sdiohost_set_paddirection(host);
 
@@ -1592,6 +1603,13 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 	/*mmc->caps |= MMC_CAP_WAIT_WHILE_BUSY;*/
 
 	mmc->caps |= MMC_CAP_SDIO_IRQ;
+
+	/*
+	 * An empty slot is powered down and its pins have no SD function, so a
+	 * power-up there runs a PHY reset that cannot complete. Power up only
+	 * when the rescan has found a card.
+	 */
+	mmc->caps2 |= MMC_CAP2_NO_PRESCAN_POWERUP;
 
 	host->version = pdata->version;
 
@@ -1689,6 +1707,8 @@ static int __init nvt_mmcsd_probe(struct platform_device *pdev)
 
 	return 0;
 
+out_power_down:
+	nvt_mmcsd_power_down_empty(host);
 out:
 	if (host) {
 		if (host->clk) {
