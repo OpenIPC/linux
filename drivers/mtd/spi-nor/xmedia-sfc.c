@@ -14,6 +14,9 @@
 #include <linux/slab.h>
 
 #include "../mtdcore.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 #define FMC_OP_DMA			0x68
 
@@ -492,12 +495,16 @@ static int bsp_spi_nor_register(struct device_node *np,
 	nor->read = bsp_spi_nor_read;
 	nor->write = bsp_spi_nor_write;
 
-	modes.rd_modes |= SNOR_MODE_1_1_1
-			| SNOR_MODE_1_1_2
-			| SNOR_MODE_1_2_2;
+	modes.rd_modes |= SNOR_MODE_1_1_1;
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 2
+	modes.rd_modes |= SNOR_MODE_1_1_2;
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 4
+	modes.rd_modes |= SNOR_MODE_1_2_2;
 #if 0
 	modes.rd_modes |= SNOR_MODE_1_1_4 | SNOR_MODE_1_4_4;
 	modes.wr_modes |= SNOR_MODE_1_1_4 | SNOR_MODE_1_4_4;
+#endif
 #endif
 	ret = spi_nor_scan(nor, NULL, &modes);
 	if (ret)
