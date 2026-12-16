@@ -14,6 +14,24 @@
 #include "nvt_flash_spi_reg.h"
 #include <mach/drvdump.h>
 #include <plat/pad.h>
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+/* OPENIPC_FLASH_WIDTH below 4 is the vendor's FLASH_ONLY_DUAL, and 1 narrows that to one line */
+#if CONFIG_OPENIPC_FLASH_WIDTH < 4 && !defined(CONFIG_FLASH_ONLY_DUAL)
+#define CONFIG_FLASH_ONLY_DUAL 1
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 2
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READX2
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_DUAL_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_DUAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_DUAL_READ
+#else
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READ
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_NORMAL_DUPLEX_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_SERIAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_NORMAL_READ
+#endif
 
 static struct drv_nand_dev_info drvdump_info;
 
@@ -214,9 +232,9 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 
 			nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
 #else
-			reg_cmd_cycle.bit.cmd_cyc_1st = SPINAND_CMD_CACHE_READX2;
+			reg_cmd_cycle.bit.cmd_cyc_1st = OPENIPC_NARROW_CACHE_READ;
 
-			nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_DUAL_MODE, NAND_SPI_ORDER_MODE_1);
+			nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
 #endif
 			if (clk_get_phase(info->clk))
 				clk_set_phase(info->clk, 0);
@@ -363,9 +381,9 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 
 				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
 #else
-				reg_cmd_cycle.bit.cmd_cyc_4th = SPINAND_CMD_CACHE_READX2;
+				reg_cmd_cycle.bit.cmd_cyc_4th = OPENIPC_NARROW_CACHE_READ;
 
-				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_DUAL_MODE, NAND_SPI_ORDER_MODE_1);
+				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
 #endif
 
 				reg_cmd2_cycle.bit.cmd_cyc_5th = SPINAND_CMD_GET_FEATURE;
@@ -424,9 +442,9 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 
 				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
 #else
-				reg_cmd_cycle.bit.cmd_cyc_4th = SPINAND_CMD_CACHE_READX2;
+				reg_cmd_cycle.bit.cmd_cyc_4th = OPENIPC_NARROW_CACHE_READ;
 
-				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_DUAL_MODE, NAND_SPI_ORDER_MODE_1);
+				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
 #endif
 
 				reg_cmd2_cycle.bit.cmd_cyc_5th = SPINAND_CMD_GET_FEATURE;
