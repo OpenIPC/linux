@@ -48,6 +48,9 @@
 #include "spi-slave-protocol.h"
 
 #include <linux/regulator/consumer.h>
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 /* For debug */
 #define SPI_ERR(fmt, arg...)	pr_warn("%s()%d - "fmt, __func__, __LINE__, ##arg)
@@ -2243,6 +2246,9 @@ static int sunxi_spi_probe(struct platform_device *pdev)
 	/* the spi->mode bits understood by this driver: */
 	master->mode_bits       = SPI_CPOL | SPI_CPHA | SPI_CS_HIGH | SPI_LSB_FIRST |
 				SPI_TX_DUAL | SPI_TX_QUAD | SPI_RX_DUAL | SPI_RX_QUAD;
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		master->mode_bits &= ~(SPI_TX_QUAD | SPI_RX_QUAD | SPI_TX_DUAL |
+				       (CONFIG_OPENIPC_FLASH_WIDTH < 2 ? SPI_RX_DUAL : 0));
 
 	ret = of_property_read_u32(np, "spi_dbi_enable", &sspi->dbi_enabled);
 	if (ret == 0)
