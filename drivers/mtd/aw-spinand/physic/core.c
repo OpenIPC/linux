@@ -9,6 +9,9 @@
 #include <linux/of.h>
 
 #include "physic.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 /**
  * aw_spinand_chip_update_cfg() - Update the configuration register
@@ -149,6 +152,13 @@ static int aw_spinand_chip_init_last(struct aw_spinand_chip *chip)
 		pr_info("%s reset tx bit width to %u\n",
 				info->model(chip), val);
 		chip->tx_bit = val;
+	}
+
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4) {
+		chip->tx_bit = SPI_NBITS_SINGLE;
+		if (chip->rx_bit > SPI_NBITS_DUAL ||
+		    (chip->rx_bit == SPI_NBITS_DUAL && CONFIG_OPENIPC_FLASH_WIDTH < 2))
+			chip->rx_bit = CONFIG_OPENIPC_FLASH_WIDTH >= 2 ? SPI_NBITS_DUAL : SPI_NBITS_SINGLE;
 	}
 
 	/* update spinand register */
