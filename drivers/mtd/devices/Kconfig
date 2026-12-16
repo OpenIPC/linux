@@ -102,29 +102,17 @@ config MTD_SFLASH_GOKE
       depends on GK_SFLASH
 
 if MTD_SFLASH_GOKE
-choice SFLASH_WR_MODE
-	default SFLASH_W_1X_R_1X_MODE 
-	prompt 'SFLASH read write mode'
-	help
-	  SFLASH read write mode.
 config SFLASH_1X_R_1X_W_MODE
-	bool 'USE 1X mode read and 1X mode write'
+	def_bool OPENIPC_FLASH_WIDTH != 4
 	depends on MTD_SFLASH_GOKE
-	help
-	  Enable USE 1X mode read write.
 
 config SFLASH_4X_R_1X_W_MODE
-	bool 'USE 4X mode read and 1X mode write'
+	def_bool OPENIPC_FLASH_WIDTH = 4
 	depends on MTD_SFLASH_GOKE
-	help
-	  Enable USE 4X mode read and 1X mode write.
 
 config SFLASH_4X_R_4X_W_MODE
-	bool 'USE 4X mode read and 4X mode write'
+	def_bool n
 	depends on MTD_SFLASH_GOKE
-	help
-	  Enable USE 4X mode read and 4X mode write.
-endchoice	  
 endif # if INET
 
 config M25PXX_USE_FAST_READ
