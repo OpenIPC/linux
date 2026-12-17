@@ -249,9 +249,23 @@ static int m25p_probe(struct spi_device *spi)
 	if (!data || !data->nr_parts) {
 		/* firmware.bin: its own partitions, not the command line's */
 		ret = mtd_split_layout_register(&nor->mtd);
+		/*
+		 * Partitions it could not remove still point at nor->mtd,
+		 * which a failed probe would free (devm): stay bound.
+		 */
 		if (ret == -EBUSY) {
 			dev_err(&spi->dev, "split NOR layout left partitions behind\n");
 			return 0;
+		}
+		/*
+		 * firmware.bin is there but its table could not be registered,
+		 * and none of it is left: fail, rather than register the
+		 * command line's fixed slots over it.
+		 */
+		if (ret < 0) {
+			dev_err(&spi->dev, "split NOR layout not registered: %d\n",
+				ret);
+			return ret;
 		}
 		if (!ret)
 			return 0;
