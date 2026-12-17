@@ -27,6 +27,7 @@
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <mach/platform/pmu.h>
 
 #include <linux/spi/spi.h>
@@ -1047,7 +1048,7 @@ static int __devinit common_spi_flash_probe(struct spi_device *spi)
     struct common_spi_flash *flash;
     struct flash_info *info;
     struct mtd_partition *parts = NULL;
-    int nr_parts = 0;
+    int nr_parts = 0, ret;
     size_t retlen[1], i;
 
     pr_debug("%s: %s\n", dev_name(&spi->dev), __func__);
@@ -1195,6 +1196,19 @@ static int __devinit common_spi_flash_probe(struct spi_device *spi)
     /* partitions should match sector boundaries; and it may be good to
      * use readonly partitions for writeprotected sectors (BP2..BP0).
      */
+
+    /* firmware.bin: its own partitions, not the system header's */
+    ret = mtd_split_layout_register(&flash->mtd);
+    if (!ret)
+        return 0;
+    /* -EBUSY: partitions of flash->mtd are still listed, so flash stays */
+    if (ret == -EBUSY)
+        return ret;
+    if (ret < 0) {
+        dev_set_drvdata(&spi->dev, NULL);
+        kfree(flash);
+        return ret;
+    }
 
     /* read system header
      */
