@@ -22,6 +22,7 @@
 #include <linux/sched.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
@@ -1593,6 +1594,17 @@ static int ak_register_partitions(struct spi_device *spi)
 	loff_t tbl_off;
 	int nr = 0, i, ret;
 
+	/* firmware.bin: its own partitions, not the command line's */
+	ret = mtd_split_layout_register(mtd);
+	if (ret == 0)
+		return 0;
+	/* -EBUSY: partitions of the flash are still listed, so it stays bound */
+	if (ret == -EBUSY)
+		return ret;
+	if (ret < 0)
+		pr_warn("split NOR layout not registered (%d), taking the "
+			"command line's partitions\n", ret);
+
 	hdr = kzalloc(AK_PART_HDR_SCAN, GFP_KERNEL);
 	tbl = kzalloc(AK_PART_TBL_SIZE, GFP_KERNEL);
 	parts = kzalloc(sizeof(*parts) * AK_PART_MAX, GFP_KERNEL);
@@ -1904,6 +1916,16 @@ static int ak_spiflash_probe(struct spi_device *spi)
 	 * use readonly partitions for writeprotected sectors (BP2..BP0).
 	 */
 	ret = ak_register_partitions(spi);
+	/*
+	 * -EBUSY: split partitions that could not be removed are still
+	 * registered on this flash. Stay bound, so that they keep a live master
+	 * and ak_spiflash_remove() unregisters them; no other partitions.
+	 */
+	if (ret == -EBUSY) {
+		dev_warn(&spi->dev, "split NOR layout partly registered, "
+			 "no other partitions\n");
+		return 0;
+	}
 	if (ret) {
 		printk("Add root MTD device failed\n");
 		kfree(flash->buf);
