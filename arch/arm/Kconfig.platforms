@@ -117,6 +117,7 @@ config ARCH_GRAINMEDIA
 	select FARADAY_FTINTC010
 	select FTTMR010_TIMER
 	select GPIOLIB
+	select MFD_SYSCON
 	help
 	  Grain Media's GM8126: a Faraday FA626TE among Faraday peripherals.
 

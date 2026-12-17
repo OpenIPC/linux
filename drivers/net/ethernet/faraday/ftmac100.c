@@ -9,6 +9,7 @@
 #define pr_fmt(fmt)	KBUILD_MODNAME ": " fmt
 
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/etherdevice.h>
 #include <linux/ethtool.h>
@@ -17,11 +18,13 @@
 #include <linux/init.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/mfd/syscon.h>
 #include <linux/mii.h>
 #include <linux/module.h>
 #include <linux/netdevice.h>
 #include <linux/platform_device.h>
 #include <linux/property.h>
+#include <linux/regmap.h>
 
 #include "ftmac100.h"
 
@@ -35,6 +38,10 @@
  * FTMAC100's is not bothered.
  */
 #define FTMAC110_RX_OFFSET	2
+
+#define GM8126_PMU_EPHY		0x84
+#define   GM8126_EPHY_RESET	0x0012c100
+#define   GM8126_EPHY_RUN	0x0012c101
 #define RX_BUF_SIZE		2044	/* must be smaller than 0x7ff */
 #define MAX_PKT_SIZE		RX_BUF_SIZE /* multi-segment not supported */
 
@@ -975,7 +982,10 @@ static int ftmac100_poll(struct napi_struct *napi, int budget)
 
 		if (status & FTMAC100_INT_PHYSTS_CHG) {
 			/* PHY link status change */
-			mii_check_link(&priv->mii);
+			if (priv->is_ftmac110)
+				mod_delayed_work(system_wq, &priv->link_work, 0);
+			else
+				mii_check_link(&priv->mii);
 		}
 	}
 
@@ -996,26 +1006,29 @@ static void ftmac110_update_link(struct ftmac100 *priv)
 {
 	struct net_device *netdev = priv->netdev;
 	unsigned int maccr, want;
-	int adv, lpa, media;
+	int media = ADVERTISE_100FULL;
+	int adv, lpa, bmcr;
 
-	mii_check_link(&priv->mii);
-	if (!netif_carrier_ok(netdev))
-		return;
-
-	if (ftmac100_mdio_read(netdev, priv->mii.phy_id, MII_BMCR) & BMCR_ANENABLE) {
-		adv = ftmac100_mdio_read(netdev, priv->mii.phy_id, MII_ADVERTISE);
-		lpa = ftmac100_mdio_read(netdev, priv->mii.phy_id, MII_LPA);
-		media = mii_nway_result(adv & lpa);
-	} else {
-		int bmcr = ftmac100_mdio_read(netdev, priv->mii.phy_id, MII_BMCR);
-
-		if (bmcr & BMCR_SPEED100)
+	if (mii_link_ok(&priv->mii)) {
+		bmcr = ftmac100_mdio_read(netdev, priv->mii.phy_id, MII_BMCR);
+		if (bmcr & BMCR_ANENABLE) {
+			adv = ftmac100_mdio_read(netdev, priv->mii.phy_id,
+						 MII_ADVERTISE);
+			lpa = ftmac100_mdio_read(netdev, priv->mii.phy_id,
+						 MII_LPA);
+			if (adv & lpa & ADVERTISE_ALL)
+				media = mii_nway_result(adv & lpa);
+		} else if (bmcr & BMCR_SPEED100) {
 			media = bmcr & BMCR_FULLDPLX ? ADVERTISE_100FULL :
 						       ADVERTISE_100HALF;
-		else
+		} else {
 			media = bmcr & BMCR_FULLDPLX ? ADVERTISE_10FULL :
 						       ADVERTISE_10HALF;
+		}
 	}
+
+	if (!netif_carrier_ok(netdev))
+		netif_carrier_on(netdev);
 
 	maccr = ioread32(priv->base + FTMAC100_OFFSET_MACCR);
 	want = maccr & ~(FTMAC110_MACCR_100M | FTMAC100_MACCR_FULLDUP);
@@ -1042,6 +1055,21 @@ static void ftmac110_link_work(struct work_struct *work)
 		schedule_delayed_work(&priv->link_work, HZ);
 	}
 	rtnl_unlock();
+}
+
+static void ftmac110_phy_power_up(struct ftmac100 *priv)
+{
+	struct regmap *pmu;
+
+	pmu = syscon_regmap_lookup_by_phandle_optional(priv->dev->of_node,
+						       "grainmedia,pmu");
+	if (IS_ERR_OR_NULL(pmu))
+		return;
+
+	msleep(60);
+	regmap_write(pmu, GM8126_PMU_EPHY, GM8126_EPHY_RESET);
+	msleep(10);
+	regmap_write(pmu, GM8126_PMU_EPHY, GM8126_EPHY_RUN);
 }
 
 static void ftmac110_find_phy(struct ftmac100 *priv)
@@ -1096,8 +1124,10 @@ static int ftmac100_open(struct net_device *netdev)
 
 	ftmac100_enable_all_int(priv);
 
-	if (priv->is_ftmac110)
+	if (priv->is_ftmac110) {
+		netif_carrier_on(netdev);
 		schedule_delayed_work(&priv->link_work, 0);
+	}
 
 	return 0;
 
@@ -1286,8 +1316,10 @@ static int ftmac100_probe(struct platform_device *pdev)
 	priv->mii.mdio_write	= ftmac100_mdio_write;
 
 	INIT_DELAYED_WORK(&priv->link_work, ftmac110_link_work);
-	if (priv->is_ftmac110)
+	if (priv->is_ftmac110) {
+		ftmac110_phy_power_up(priv);
 		ftmac110_find_phy(priv);
+	}
 
 	/* register network device */
 	err = register_netdev(netdev);
