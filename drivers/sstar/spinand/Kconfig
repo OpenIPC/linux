@@ -7,28 +7,20 @@ config MS_SPINAND
 Enable compilation option for driver SPI NAND Flash.
 
 if MS_SPINAND
-choice
-	prompt "READ"
-	default AUTO_DETECT
 config NAND_SINGLE_READ
- bool "nand-single-read"
+	def_bool n
 config NAND_DUAL_READ
-	bool "nand-dual-read"
+	def_bool n
 config NAND_QUAL_READ
-	bool "nand-qual-read"
+	def_bool OPENIPC_FLASH_WIDTH = 4
 config AUTO_DETECT
-  bool "cis-table-determine"
-endchoice
+	def_bool OPENIPC_FLASH_WIDTH != 4
 
 
 endif
 if MS_SPINAND
-choice
-	prompt "WRITE"
-	default AUTO_DETECT_WRITE
 config NAND_QUAL_WRITE
-	bool "nand-qual-write"
+	def_bool OPENIPC_FLASH_WIDTH = 4
 config AUTO_DETECT_WRITE
-  bool "cis-table-determine"
-endchoice
+	def_bool OPENIPC_FLASH_WIDTH != 4
 endif
