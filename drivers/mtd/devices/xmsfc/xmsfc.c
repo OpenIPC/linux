@@ -11,6 +11,7 @@
 #include <linux/io.h>                       
 #include <linux/kernel.h>                   
 #include <linux/platform_device.h>       
+#include <linux/mtd/split_layout.h>
 #include "xmsfc.h"
 
 extern const struct xmsfc_params xmsfc_params_table[];
@@ -227,6 +228,7 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 {
 	struct mtd_info   *mtd;
 	int nr_parts = 0;    
+	int ret;
 	struct xmsfc_host *host;
 	const struct xmsfc_params *params; 
 	struct mtd_partition *parts = NULL;
@@ -305,6 +307,22 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 	mtd->read  = xmsfc_bus_read;
 	mtd->size = params->size;
 	mtd->erasesize = params->erasesize;
+
+	/* firmware.bin: its own partitions, not the command line's */
+	ret = mtd_split_layout_register(mtd);
+	if (!ret)
+		return 0;
+	if (ret == -EBUSY) {
+		/*
+		 * Partitions of mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound to them and its flash.
+		 */
+		dev_err(&plat_dev->dev, "split NOR layout left partitions behind\n");
+		return 0;
+	}
+	if (ret < 0)
+		dev_warn(&plat_dev->dev, "split NOR layout not registered (%d), "
+			 "taking the command line's partitions\n", ret);
 
 	nr_parts = parse_mtd_partitions(mtd, part_probes, &parts, 0); 
 
