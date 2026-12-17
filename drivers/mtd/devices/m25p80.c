@@ -30,6 +30,7 @@
 #include <linux/mtd/cfi.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
@@ -1186,6 +1187,22 @@ static int __devinit m25p_probe(struct spi_device *spi)
 				flash->mtd.eraseregions[i].erasesize / 1024,
 				flash->mtd.eraseregions[i].numblocks);
 
+
+	/*
+	 * firmware.bin: its own partitions, not the command line's nor the
+	 * board's. On any other error the split layout left nothing behind,
+	 * and the flash keeps the partitions below.
+	 */
+	ret = mtd_split_layout_register(&flash->mtd);
+	if (ret == -EBUSY) {
+		/* partitions of flash->mtd are still listed: flash stays */
+		dev_err(&spi->dev, "split NOR layout left partitions behind\n");
+		return 0;
+	}
+	if (!ret) {
+		flash->partitioned = 1;
+		return 0;
+	}
 
 	/* partitions should match sector boundaries; and it may be good to
 	 * use readonly partitions for writeprotected sectors (BP2..BP0).
