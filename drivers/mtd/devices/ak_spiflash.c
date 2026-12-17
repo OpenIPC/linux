@@ -1598,7 +1598,7 @@ static int ak_register_partitions(struct spi_device *spi)
 	ret = mtd_split_layout_register(mtd);
 	if (ret == 0)
 		return 0;
-	/* -EBUSY: partitions of the flash are still listed, so it stays */
+	/* -EBUSY: partitions of the flash are still listed, so it stays bound */
 	if (ret == -EBUSY)
 		return ret;
 	if (ret < 0)
@@ -1916,8 +1916,16 @@ static int ak_spiflash_probe(struct spi_device *spi)
 	 * use readonly partitions for writeprotected sectors (BP2..BP0).
 	 */
 	ret = ak_register_partitions(spi);
-	if (ret == -EBUSY)
-		return ret;
+	/*
+	 * -EBUSY: split partitions that could not be removed are still
+	 * registered on this flash. Stay bound, so that they keep a live master
+	 * and ak_spiflash_remove() unregisters them; no other partitions.
+	 */
+	if (ret == -EBUSY) {
+		dev_warn(&spi->dev, "split NOR layout partly registered, "
+			 "no other partitions\n");
+		return 0;
+	}
 	if (ret) {
 		printk("Add root MTD device failed\n");
 		kfree(flash->buf);
