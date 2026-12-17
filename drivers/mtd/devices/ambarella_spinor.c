@@ -22,6 +22,7 @@
  *
  */
 
+#include <linux/mtd/split_layout.h>
 #include "spinor.h"
 
 /* Flash opcodes. */
@@ -657,10 +658,26 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
                 flash->mtd.eraseregions[i].numblocks);
 
     ambspi_dma_config(flash);
-	ppdata.of_node = pdev->dev.of_node;
-	errCode = mtd_device_parse_register(&flash->mtd, NULL, &ppdata, NULL, 0);
-	if (errCode < 0)
-		goto amb_spi_nor_probe_free_command;
+
+	/* firmware.bin: its own partitions, not the command line's or the DT's */
+	errCode = mtd_split_layout_register(&flash->mtd);
+	if (errCode == -EBUSY) {
+		/*
+		 * Partitions of mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound to them and its flash.
+		 */
+		dev_err(&pdev->dev, "split NOR layout left partitions behind\n");
+		errCode = 0;
+	} else if (errCode) {
+		if (errCode < 0)
+			dev_warn(&pdev->dev, "split NOR layout not registered (%d), "
+				 "taking the usual partitions\n", errCode);
+		ppdata.of_node = pdev->dev.of_node;
+		errCode = mtd_device_parse_register(&flash->mtd, NULL, &ppdata,
+						    NULL, 0);
+		if (errCode < 0)
+			goto amb_spi_nor_probe_free_command;
+	}
 
 	check_set_spinor_addr_mode(flash, 0);
     printk("SPI NOR Controller probed\r\n");
