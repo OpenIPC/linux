@@ -243,6 +243,15 @@ static int m25p_probe(struct spi_mem *spimem)
 			dev_err(&spi->dev, "split NOR layout left partitions behind\n");
 			return 0;
 		}
+		/*
+		 * firmware.bin was found but its partitions could not be
+		 * registered: the device tree's fixed slots do not describe
+		 * it, and writing through them would land in the wrong place.
+		 */
+		if (ret < 0) {
+			dev_err(&spi->dev, "split NOR layout failed (%d)\n", ret);
+			return ret;
+		}
 		if (!ret)
 			return 0;
 	}
