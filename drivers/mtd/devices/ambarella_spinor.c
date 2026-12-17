@@ -22,7 +22,9 @@
  *
  */
 
+#include <linux/mtd/split_layout.h>
 #include "spinor.h"
+#include "../mtdcore.h"	/* parse_mtd_partitions() */
 
 /* Flash opcodes. */
 #define    OPCODE_WREN        0x06    /* Write enable */
@@ -547,6 +549,95 @@ spinor_get_resource_err_exit:
 }
 
 
+#if defined(CONFIG_MTD_SPLIT_LAYOUT) && IS_BUILTIN(CONFIG_MTD_AMBARELLA_SPI_NOR)
+/*
+ * The split NOR layout behind a vendor bootloader. S3L boards that boot from
+ * this flash do it through Dahua's U-Boot (the Amcrest IP4M-1026E), not
+ * OpenIPC's, and its flash is not laid out as the split layout assumes:
+ *
+ *   0x0000000  boot (MinBoot, U-Boot, its DTB), 768K
+ *   0x00c0000  U-Boot's environment, 128K
+ *   0x00e0000  the partition table U-Boot reads, 64K
+ *   0x00f0000  the kernel, where U-Boot's bootcmd reads it
+ *   ...        the stock "updateflag" (U-Boot writes a boot-state record
+ *              at 0x1a80000 on every boot), backupker and backupfs, to the
+ *              end of the chip
+ *
+ * Left to itself the split layout labels the 64K before the kernel "env" when
+ * mtdparts= names none (here: the partition table), and runs firmware and
+ * rootfs_data to the end of the chip (over updateflag and the backup system).
+ * So it is only tried when the command line describes this flash: mtdparts=
+ * for amba_spinor names "kernel" (or "firmware") and an "env" wholly before
+ * it, and the layout ends where the first read-only partition after the
+ * kernel starts. The region from there on is left out of every partition of
+ * the split table.
+ *
+ * Returns how much of the flash the split layout may take, or 0 to not try it.
+ */
+static u64 amb_spinor_split_limit(struct mtd_info *mtd)
+{
+	static const char * const probes[] = { "cmdlinepart", NULL };
+	struct mtd_partition *parts = NULL;
+	u64 start = 0, limit = mtd->size;
+	int n, i, kernel = -1, firmware = -1, env = -1;
+
+	n = parse_mtd_partitions(mtd, probes, &parts, NULL);
+	if (n <= 0)
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (!strcmp(parts[i].name, "kernel") && kernel < 0)
+			kernel = i;
+		else if (!strcmp(parts[i].name, "firmware") && firmware < 0)
+			firmware = i;
+		else if (!strcmp(parts[i].name, "env") && env < 0)
+			env = i;
+	}
+	if (kernel >= 0 || firmware >= 0)
+		start = parts[kernel >= 0 ? kernel : firmware].offset;
+	if (!start || env < 0 ||
+	    parts[env].offset + parts[env].size > start ||
+	    ((parts[env].offset | parts[env].size) & (mtd->erasesize - 1)))
+		limit = 0;
+	for (i = 0; limit && i < n; i++)
+		if ((parts[i].mask_flags & MTD_WRITEABLE) &&
+		    parts[i].offset >= start && parts[i].offset < limit)
+			limit = parts[i].offset;
+	kfree(parts);
+	if (limit <= start)
+		return 0;
+	return limit;
+}
+
+static int amb_spinor_split_register(struct amb_norflash *flash)
+{
+	u64 size = flash->mtd.size, limit = amb_spinor_split_limit(&flash->mtd);
+	int ret;
+
+	if (!limit) {
+		dev_info(flash->dev, "split NOR layout not tried: mtdparts= "
+			 "names no kernel with an env before it\n");
+		return 1;
+	}
+	/*
+	 * The layout sees the flash as ending at limit; its partitions keep
+	 * that bound once the real size is back. cmdlinepart, parsed again
+	 * meanwhile, drops partitions past limit from its table (with a
+	 * "partitioning exceeds flash size" warning): read-only ones, which a
+	 * fallback to the command line's partitions then leaves out.
+	 */
+	flash->mtd.size = limit;
+	ret = mtd_split_layout_register(&flash->mtd);
+	flash->mtd.size = size;
+	return ret;
+}
+#else
+/* as a module: no root to find, and parse_mtd_partitions() is not exported */
+static int amb_spinor_split_register(struct amb_norflash *flash)
+{
+	return 1;
+}
+#endif
+
 static int    amb_spi_nor_probe(struct platform_device *pdev)
 {
 	struct mtd_part_parser_data	ppdata;
@@ -657,10 +748,26 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
                 flash->mtd.eraseregions[i].numblocks);
 
     ambspi_dma_config(flash);
-	ppdata.of_node = pdev->dev.of_node;
-	errCode = mtd_device_parse_register(&flash->mtd, NULL, &ppdata, NULL, 0);
-	if (errCode < 0)
-		goto amb_spi_nor_probe_free_command;
+
+	/* firmware.bin: its own partitions, not the command line's or the DT's */
+	errCode = amb_spinor_split_register(flash);
+	if (errCode == -EBUSY) {
+		/*
+		 * Partitions of mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound to them and its flash.
+		 */
+		dev_err(&pdev->dev, "split NOR layout left partitions behind\n");
+		errCode = 0;
+	} else if (errCode) {
+		if (errCode < 0)
+			dev_warn(&pdev->dev, "split NOR layout not registered (%d), "
+				 "taking the usual partitions\n", errCode);
+		ppdata.of_node = pdev->dev.of_node;
+		errCode = mtd_device_parse_register(&flash->mtd, NULL, &ppdata,
+						    NULL, 0);
+		if (errCode < 0)
+			goto amb_spi_nor_probe_free_command;
+	}
 
 	check_set_spinor_addr_mode(flash, 0);
     printk("SPI NOR Controller probed\r\n");
