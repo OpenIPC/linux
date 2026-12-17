@@ -31,6 +31,9 @@
 #include <linux/of_irq.h>
 
 #include <linux/mtd/nand.h>
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 //#define SPINAND_DEBUG  
 #ifdef SPINAND_DEBUG
@@ -821,18 +824,18 @@ static int init_spiflash_rw_info(struct ak_spinand *flash)
             flash->rxd_bus_width = SPI_NBITS_DUAL; //XFER_2DATAWIRE;
             flash->rxa_bus_width = SPI_NBITS_SINGLE; //XFER_1DATAWIRE;
             flash->dummy_len = 1;
-        } else if (flash->info.flags & SFLAG_DUAL_IO_READ) {
+        } else if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (flash->info.flags & SFLAG_DUAL_IO_READ)) {
             flash->rx_opcode = OPCODE_FAST_D_IO;
             flash->rxd_bus_width = SPI_NBITS_DUAL; //XFER_2DATAWIRE;
             flash->rxa_bus_width = SPI_NBITS_DUAL; //XFER_2DATAWIRE;
             flash->dummy_len = 1;
         }
 
-        if(flash->info.flags & SFLAG_DUAL_WRITE) {
+        if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (flash->info.flags & SFLAG_DUAL_WRITE)) {
             flash->tx_opcode = OPCODE_PP_DUAL;
             flash->txd_bus_width = SPI_NBITS_DUAL; //XFER_2DATAWIRE;
             flash->txa_bus_width = SPI_NBITS_SINGLE; //XFER_1DATAWIRE;
-        } else if(flash->info.flags & SFLAG_DUAL_IO_WRITE) {
+        } else if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && (flash->info.flags & SFLAG_DUAL_IO_WRITE)) {
             flash->tx_opcode = OPCODE_2IO_PP;
             flash->txd_bus_width = SPI_NBITS_DUAL; //XFER_2DATAWIRE;
             flash->txa_bus_width = SPI_NBITS_DUAL; //XFER_2DATAWIRE;
@@ -3159,6 +3162,10 @@ int ak_spinand_probe(struct spi_device *spi)
 #endif
 
     ak_spinand_init_stat_reg(flash); 
+    if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (flash->bus_width & FLASH_BUS_WIDTH_4WIRE))
+        flash->bus_width = (flash->bus_width & ~FLASH_BUS_WIDTH_4WIRE) | FLASH_BUS_WIDTH_2WIRE;
+    if (CONFIG_OPENIPC_FLASH_WIDTH < 2)
+        flash->bus_width &= ~FLASH_BUS_WIDTH_2WIRE;
     ak_spinand_cfg_quad_mode(flash); 
     init_spiflash_rw_info(flash);
     if (HeYangTek_Flag)
