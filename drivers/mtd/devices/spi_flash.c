@@ -1201,9 +1201,15 @@ static int __devinit common_spi_flash_probe(struct spi_device *spi)
     ret = mtd_split_layout_register(&flash->mtd);
     if (!ret)
         return 0;
-    /* -EBUSY: partitions of flash->mtd are still listed, so flash stays */
-    if (ret == -EBUSY)
-        return ret;
+    /*
+     * -EBUSY: some partitions of flash->mtd could not be removed. The probe
+     * succeeds, so the driver stays bound and remove() can still take them.
+     */
+    if (ret == -EBUSY) {
+        printk(KERN_WARNING "%s: split NOR layout left busy partitions\n",
+               flash->mtd.name);
+        return 0;
+    }
     if (ret < 0) {
         dev_set_drvdata(&spi->dev, NULL);
         kfree(flash);
@@ -1277,7 +1283,8 @@ static int __devexit common_spi_flash_remove(struct spi_device *spi)
         kfree(flash->sys_hdr);
         kfree(flash);
     }
-    return 0;
+    /* partitions still there: flash stays allocated under them */
+    return status;
 }
 
 static struct spi_driver common_spi_flash_driver = {
