@@ -13,6 +13,9 @@
 #include <linux/slab.h>
 #include <linux/securec.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 #ifdef CONFIG_ARCH_BSP
 #include <linux/mfd/bsp_fmc.h>
 #include <linux/mtd/partitions.h>
@@ -542,6 +545,10 @@ static int bsp_spi_nor_register(struct device_node *np,
 	struct fmc_priv *priv = NULL;
 	struct mtd_info *mtd = NULL;
 	int ret;
+
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		hwcaps.mask &= ~(SNOR_HWCAPS_READ_1_2_2 | SNOR_HWCAPS_READ_1_1_4 |
+				 (CONFIG_OPENIPC_FLASH_WIDTH < 2 ? SNOR_HWCAPS_READ_1_1_2 : 0));
 
 	if (!host || !host->dev)
 		return -ENXIO;
