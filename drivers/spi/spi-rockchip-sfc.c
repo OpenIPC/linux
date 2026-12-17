@@ -24,6 +24,9 @@
 #include <linux/slab.h>
 #include <linux/spi/spi-mem.h>
 #include <linux/of_gpio.h>
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 /* System control */
 #define SFC_CTRL			0x0
@@ -855,6 +858,9 @@ static int rockchip_sfc_probe(struct platform_device *pdev)
 	master->mem_ops = &rockchip_sfc_mem_ops;
 	master->dev.of_node = pdev->dev.of_node;
 	master->mode_bits = SPI_TX_QUAD | SPI_TX_DUAL | SPI_RX_QUAD | SPI_RX_DUAL;
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		master->mode_bits &= ~(SPI_TX_QUAD | SPI_RX_QUAD | SPI_TX_DUAL |
+				       (CONFIG_OPENIPC_FLASH_WIDTH < 2 ? SPI_RX_DUAL : 0));
 	master->max_speed_hz = SFC_MAX_SPEED;
 	master->num_chipselect = SFC_MAX_CHIPSELECT_NUM;
 
