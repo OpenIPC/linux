@@ -12,6 +12,16 @@ menuconfig MTD
 
 if MTD
 
+config OPENIPC_FLASH_WIDTH
+	int "SPI flash data lines: 1, 2 (dual output) or 4 (the driver's own)"
+	range 1 4
+	default 1
+	help
+	  OpenIPC's flash width, OPENIPC_FLASH_WIDTH in its U-Boot. 1 reads
+	  and programs the SPI NOR and NAND on one line; 2 lets reads use
+	  dual output (0x3B), never dual I/O; 4 leaves each driver its own
+	  choice, quad included. Below 4, programs stay single-line.
+
 menu "OpenWrt specific MTD options"
 
 config MTD_ROOTFS_ROOT_DEV
