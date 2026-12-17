@@ -27,6 +27,7 @@
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <mach/platform/pmu.h>
 
 #include <linux/spi/spi.h>
@@ -1047,7 +1048,7 @@ static int __devinit common_spi_flash_probe(struct spi_device *spi)
     struct common_spi_flash *flash;
     struct flash_info *info;
     struct mtd_partition *parts = NULL;
-    int nr_parts = 0;
+    int nr_parts = 0, ret;
     size_t retlen[1], i;
 
     pr_debug("%s: %s\n", dev_name(&spi->dev), __func__);
@@ -1196,6 +1197,25 @@ static int __devinit common_spi_flash_probe(struct spi_device *spi)
      * use readonly partitions for writeprotected sectors (BP2..BP0).
      */
 
+    /* firmware.bin: its own partitions, not the system header's */
+    ret = mtd_split_layout_register(&flash->mtd);
+    if (!ret)
+        return 0;
+    /*
+     * -EBUSY: some partitions of flash->mtd could not be removed. The probe
+     * succeeds, so the driver stays bound and remove() can still take them.
+     */
+    if (ret == -EBUSY) {
+        printk(KERN_WARNING "%s: split NOR layout left busy partitions\n",
+               flash->mtd.name);
+        return 0;
+    }
+    if (ret < 0) {
+        dev_set_drvdata(&spi->dev, NULL);
+        kfree(flash);
+        return ret;
+    }
+
     /* read system header
      */
     flash->sys_hdr = kzalloc(sizeof(struct sys_header), GFP_KERNEL);
@@ -1263,7 +1283,8 @@ static int __devexit common_spi_flash_remove(struct spi_device *spi)
         kfree(flash->sys_hdr);
         kfree(flash);
     }
-    return 0;
+    /* partitions still there: flash stays allocated under them */
+    return status;
 }
 
 static struct spi_driver common_spi_flash_driver = {
