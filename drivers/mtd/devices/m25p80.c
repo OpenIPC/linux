@@ -22,6 +22,7 @@
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
@@ -261,6 +262,27 @@ static int m25p_probe(struct spi_device *spi)
 
 	if (nor->info->max_speed_hz)
 		spi->max_speed_hz = nor->info->max_speed_hz;
+
+	/*
+	 * firmware.bin: its own partitions, not the command line's nor the
+	 * board file's fixed table, which stays the fallback for any other
+	 * contents of the flash
+	 */
+	ret = mtd_split_layout_register(&nor->mtd);
+	if (ret == -EBUSY) {
+		/*
+		 * Partitions of nor->mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound and flash (devm) is not
+		 * freed under them.
+		 */
+		dev_err(&spi->dev, "split NOR layout left partitions behind\n");
+		return 0;
+	}
+	if (!ret)
+		return 0;
+	if (ret < 0)
+		dev_warn(&spi->dev, "split NOR layout not registered (%d), "
+			 "taking the usual partitions\n", ret);
 
 	return mtd_device_register(&nor->mtd, data ? data->parts : NULL,
 				   data ? data->nr_parts : 0);
