@@ -22,6 +22,7 @@
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
@@ -244,6 +245,17 @@ static int m25p_probe(struct spi_device *spi)
 	ret = spi_nor_scan(nor, flash_name, mode);
 	if (ret)
 		return ret;
+
+	if (!data || !data->nr_parts) {
+		/* firmware.bin: its own partitions, not the command line's */
+		ret = mtd_split_layout_register(&nor->mtd);
+		if (ret == -EBUSY) {
+			dev_err(&spi->dev, "split NOR layout left partitions behind\n");
+			return 0;
+		}
+		if (!ret)
+			return 0;
+	}
 
 	return mtd_device_register(&nor->mtd, data ? data->parts : NULL,
 				   data ? data->nr_parts : 0);
