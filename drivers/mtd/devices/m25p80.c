@@ -23,6 +23,7 @@
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
+#include <linux/of.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
@@ -248,7 +249,14 @@ static int m25p_probe(struct spi_device *spi)
 
 	spinor_debug_init();
 
-	if (!data || !data->nr_parts) {
+	/*
+	 * A devicetree partition table (a "partitions" node, or partition
+	 * subnodes of the flash node as ofpart reads them) is the board's
+	 * choice and stays in force; only a flash with none at all is divided
+	 * by firmware.bin.
+	 */
+	if ((!data || !data->nr_parts) &&
+	    !(spi->dev.of_node && of_get_child_count(spi->dev.of_node))) {
 		/* firmware.bin: its own partitions, not the command line's */
 		ret = mtd_split_layout_register(&nor->mtd);
 		if (ret == -EBUSY) {
