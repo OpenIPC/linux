@@ -22,6 +22,7 @@
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/spi-mem.h>
@@ -213,6 +214,10 @@ static int m25p_probe(struct spi_mem *spimem)
 		nor->mtd.name = data->name;
 
 	if (!nor->mtd.name)
+		of_property_read_string(spi->dev.of_node, "label",
+					&nor->mtd.name);
+
+	if (!nor->mtd.name)
 		nor->mtd.name = spi_mem_get_name(spimem);
 
 	/* For some (historical?) reason many platforms provide two different
@@ -230,6 +235,26 @@ static int m25p_probe(struct spi_mem *spimem)
 	ret = spi_nor_scan(nor, flash_name, &hwcaps);
 	if (ret)
 		return ret;
+
+	if (!data || !data->nr_parts) {
+		/* firmware.bin: its own partitions, not the command line's */
+		ret = mtd_split_layout_register(&nor->mtd);
+		if (ret == -EBUSY) {
+			dev_err(&spi->dev, "split NOR layout left partitions behind\n");
+			return 0;
+		}
+		/*
+		 * firmware.bin was found but its partitions could not be
+		 * registered: the device tree's fixed slots do not describe
+		 * it, and writing through them would land in the wrong place.
+		 */
+		if (ret < 0) {
+			dev_err(&spi->dev, "split NOR layout failed (%d)\n", ret);
+			return ret;
+		}
+		if (!ret)
+			return 0;
+	}
 
 	return mtd_device_register(&nor->mtd, data ? data->parts : NULL,
 				   data ? data->nr_parts : 0);
