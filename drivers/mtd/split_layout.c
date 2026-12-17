@@ -57,7 +57,7 @@ static int split_read(struct mtd_info *mtd, loff_t from, size_t len, u_char *buf
 	size_t retlen = 0;
 	int err;
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 3, 0)
 	err = mtd_read(mtd, from, len, &retlen, buf);
 #else
 	err = mtd->read(mtd, from, len, &retlen, buf);
@@ -93,7 +93,7 @@ static bool split_compressor(unsigned int id)
 	switch (id) {
 	case 1:
 #if defined(CONFIG_SQUASHFS_ZLIB) || \
-    LINUX_VERSION_CODE < KERNEL_VERSION(3, 4, 0)
+    LINUX_VERSION_CODE < KERNEL_VERSION(3, 3, 0)
 		return true;
 #else
 		return false;
@@ -238,7 +238,7 @@ static void split_set_root(int index)
 
 int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 3, 0)
 	/* no parsers: mtd_device_parse_register() then takes parts as given */
 	static const char *no_parsers[] = { NULL };
 #endif
@@ -322,7 +322,7 @@ int mtd_split_layout_register_alias(struct mtd_info *master, const char *alias)
 	printk(KERN_NOTICE "%s: split NOR layout, kernel 0x%llx-0x%llx, "
 	       "rootfs 0x%llx-0x%llx, rootfs_data from 0x%llx\n", master->name,
 	       start, rootfs, rootfs, data, data);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 3, 0)
 	err = mtd_device_parse_register(master, no_parsers, NULL, parts, n);
 #else
 	err = mtd_device_register(master, parts, n);
