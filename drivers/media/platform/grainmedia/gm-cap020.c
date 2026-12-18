@@ -277,13 +277,10 @@ static void cap_frame(struct cap_dev *cap)
 		cap->entered = true;
 	} else if (!list_empty(&cap->linked) &&
 		   !list_is_singular(&cap->linked)) {
-		/* the last one is at least a frame away */
+		/* the last one is read at a frame start still to come */
 		struct cap_buffer *last;
 
 		cap->stalled = false;
-		last = list_last_entry(&cap->linked, struct cap_buffer, node);
-		if (head == cap_list_dma(cap, last->list))
-			return;
 		while (!list_empty(&cap->waiting)) {
 			buf = list_first_entry(&cap->waiting, struct cap_buffer,
 					       node);
