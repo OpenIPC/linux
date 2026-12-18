@@ -35,7 +35,8 @@ done
 	n=0
 	for f in "$@"; do
 		$cpp -o "$tmp.dts" "$f"
-		$dtc -@ -I dts -O dtb -o "$tmp.dtbo" "$tmp.dts"
+		dir=$(dirname "$f")
+		$dtc -@ -i "$dir" -i "$dir/.." -I dts -O dtb -o "$tmp.dtbo" "$tmp.dts"
 		echo "static const unsigned char dtoverlay_blob$n[] __initconst __aligned(8) = {"
 		od -An -v -tx1 "$tmp.dtbo" | sed -e 's/ *\([0-9a-f][0-9a-f]\)/0x\1,/g'
 		echo "};"

@@ -13,8 +13,15 @@ static char dtoverlay_list[256] __initdata;
 
 static int __init dtoverlay_setup(char *s)
 {
-	if (s)
-		snprintf(dtoverlay_list, sizeof(dtoverlay_list), "%s", s);
+	dtoverlay_list[0] = 0;
+	if (!s)
+		return 0;
+	if (strlen(s) >= sizeof(dtoverlay_list)) {
+		pr_err("dtoverlay: the list is longer than %zu characters, none applied\n",
+		       sizeof(dtoverlay_list) - 1);
+		return 0;
+	}
+	strcpy(dtoverlay_list, s);
 	return 0;
 }
 early_param("dtoverlay", dtoverlay_setup);
