@@ -203,11 +203,11 @@ MS_U32 BASE_FLASH_OFFSET = 0;
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
 #if CONFIG_OPENIPC_FLASH_WIDTH >= 4
-const static SPI_READ_MODE gReadMode = E_QUAD_MODE;
+static SPI_READ_MODE gReadMode = E_QUAD_MODE;
 #elif CONFIG_OPENIPC_FLASH_WIDTH >= 2
-const static SPI_READ_MODE gReadMode = E_DUAL_D_MODE;
+static SPI_READ_MODE gReadMode = E_DUAL_D_MODE;
 #else
-const static SPI_READ_MODE gReadMode = E_FAST_MODE;
+static SPI_READ_MODE gReadMode = E_FAST_MODE;
 #endif
 static MS_U32 u32BdmaSize = 64 * 1024 + BDMA_ALIGN;//default size
 static MSYS_DMEM_INFO mem_info;
@@ -1322,6 +1322,9 @@ MS_BOOL HAL_SERFLASH_DetectType(void)
 //    gReadMode = E_FAST_MODE;
 
     HAL_SERFLASH_SetCKG(_hal_SERFLASH.u16SPIMaxClk[0]);
+
+    if (gReadMode == E_DUAL_D_MODE && _hal_SERFLASH.u16SPIMaxClk[1] < E_DUAL_D_MODE)
+        gReadMode = E_FAST_MODE;
 
     switch ( gReadMode )
     {
