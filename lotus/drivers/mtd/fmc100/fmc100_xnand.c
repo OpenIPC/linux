@@ -17,6 +17,9 @@
 #include "../syncnand/nand_sync.h"
 #include "fmc100_reg.h"
 #include "fmc100_host.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 struct page_info {
 	int page_addr;
@@ -1612,6 +1615,9 @@ static void lotus_fmc100_spinand_set_xfer(struct lotus_fmc_xnand *xnand)
 	read = &xnand->reg.read;
 
 	rdatapin = (xfer->datapin >> 0) & 0xf;
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (rdatapin < 1 || rdatapin > 2 ||
+	    rdatapin > CONFIG_OPENIPC_FLASH_WIDTH))
+		rdatapin = CONFIG_OPENIPC_FLASH_WIDTH >= 2 ? 2 : 1;
 	if (rdatapin == 1) {
 		read->op_cfg = LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD |
 			LOTUS_FMC100_OP_CFG_DUMMY_NUM(1);
@@ -1632,6 +1638,8 @@ static void lotus_fmc100_spinand_set_xfer(struct lotus_fmc_xnand *xnand)
 	write = &xnand->reg.write;
 
 	wdatapin = (xfer->datapin >> 4) & 0xf;
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		wdatapin = 1;
 	if (wdatapin == 1) {
 		write->op_cfg = LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD;
 		write->op_ctrl = LOTUS_FMC100_OP_CTRL_DMA_OP_READY |

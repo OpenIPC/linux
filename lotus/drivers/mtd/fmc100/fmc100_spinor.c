@@ -16,6 +16,9 @@
 
 #include "fmc100_reg.h"
 #include "fmc100_host.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 
 static int lotus_fmc100_spinor_read_sr(struct flash_regop *regop)
 {
@@ -287,6 +290,7 @@ static u32 lotus_fmc100_spinor_op_iftype(u32 op)
 		SPINOR_OP_PP,        LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD,
 		SPINOR_OP_PP_4B,     LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD,
 		SPINOR_OP_READ_4B,   LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD,
+		SPINOR_OP_READ_FAST_4B, LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD,
 		SPINOR_OP_READ_DUAL, LOTUS_FMC100_OP_CFG_MEM_IFTYPE_DUAL,
 		SPINOR_OP_READ_DUAL_4B, LOTUS_FMC100_OP_CFG_MEM_IFTYPE_DUAL,
 		SPINOR_OP_READ_QUAD, LOTUS_FMC100_OP_CFG_MEM_IFTYPE_QUAD,
@@ -306,15 +310,21 @@ static u32 lotus_fmc100_spinor_op_iftype(u32 op)
 	return 0;
 }
 
-/* The chip table names quad opcodes; OpenIPC runs without quad anywhere. */
+/* The chip table's opcode at OpenIPC's flash width: 1 one line, 2 dual output, 4 as listed */
 static u8 lotus_fmc100_spinor_no_quad(u8 cmd)
 {
+	if (CONFIG_OPENIPC_FLASH_WIDTH >= 4)
+		return cmd;
 	switch (cmd) {
 	case SPINOR_OP_READ_QUAD:
 	case SPINOR_OP_READ_QUAD_ADDR:
-		return SPINOR_OP_READ_DUAL;
+	case SPINOR_OP_READ_DUAL:
+		return CONFIG_OPENIPC_FLASH_WIDTH >= 2 ? SPINOR_OP_READ_DUAL :
+							  SPINOR_OP_READ_FAST;
 	case SPINOR_OP_READ_QUAD_4B:
-		return SPINOR_OP_READ_DUAL_4B;
+	case SPINOR_OP_READ_DUAL_4B:
+		return CONFIG_OPENIPC_FLASH_WIDTH >= 2 ? SPINOR_OP_READ_DUAL_4B :
+							  SPINOR_OP_READ_FAST_4B;
 	case SPINOR_OP_PP_QUAD:
 		return SPINOR_OP_PP;
 	case SPINOR_OP_PP_QUAD_4B:
@@ -345,7 +355,7 @@ static void lotus_fmc100_spinor_setup(struct lotus_fmc_spinor *spinor,
 
 	reg->clock = xfer->clock * 2000000;
 	reg->cmd = lotus_fmc100_spinor_no_quad(xfer->cmd);
-	reg->dummy = xfer->dummy;
+	reg->dummy = reg->cmd == xfer->cmd ? xfer->dummy : 1;
 
 	reg->op_cfg = LOTUS_FMC100_OP_CFG_ADDR_NUM(spinor->addr_cycle) |
 		LOTUS_FMC100_OP_CFG_DUMMY_NUM(reg->dummy) |
