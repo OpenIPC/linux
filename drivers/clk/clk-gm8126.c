@@ -28,7 +28,9 @@
 #define   PLL2_DIV		GENMASK(16, 12)
 #define PMU_DIV			0x78
 #define   DIV_SSP0		GENMASK(5, 0)
+#define   DIV_SSP2_SHIFT	12
 #define   DIV_UART		GENMASK(23, 18)
+#define   DIV_ADDA_SHIFT	24
 #define PMU_DIV1		0x74
 #define   DIV1_SDC		GENMASK(3, 0)
 #define   DIV1_EPHY		GENMASK(31, 26)
@@ -42,6 +44,7 @@ static DEFINE_SPINLOCK(gm8126_gate_lock);
 static const struct {
 	const char *name, *parent;
 	u8 id, reg, bit;
+	unsigned long flags;
 } gm8126_gates[] = {
 	{ "h264e",   "ahb",      GM8126_CLK_H264E,   PMU_GATE_AHB, 4 },
 	{ "mcp100",  "ahb",      GM8126_CLK_MCP100,  PMU_GATE_AHB, 6 },
@@ -60,6 +63,10 @@ static const struct {
 	{ "wdt",     "apb",      GM8126_CLK_WDT,     PMU_GATE_APB, 15 },
 	{ "rtc",     "apb",      GM8126_CLK_RTC,     PMU_GATE_APB, 16 },
 	{ "adc",     "apb",      GM8126_CLK_ADC,     PMU_GATE_APB, 25 },
+	{ "ssp2",    "ssp2_div", GM8126_CLK_SSP2,    PMU_GATE_APB, 7,
+	  CLK_SET_RATE_PARENT },
+	{ "adda",    "adda_div", GM8126_CLK_ADDA,    PMU_GATE_APB, 23,
+	  CLK_SET_RATE_PARENT },
 };
 
 static unsigned long pll(u32 mul, u32 div)
@@ -136,10 +143,21 @@ static void __init gm8126_clk_init(struct device_node *np)
 	for (i = 0; i < ARRAY_SIZE(names); i++)
 		data->hws[i] = clk_hw_register_fixed_rate(NULL, names[i], NULL,
 							  0, rate[i]);
+	/* the audio SSP's clock and the ADDA300 codec's master clock */
+	data->hws[GM8126_CLK_SSP2_DIV] =
+		clk_hw_register_divider(NULL, "ssp2_div", "pll2", 0,
+					base + PMU_DIV, DIV_SSP2_SHIFT, 6, 0,
+					&gm8126_gate_lock);
+	data->hws[GM8126_CLK_ADDA_DIV] =
+		clk_hw_register_divider(NULL, "adda_div", "pll2", 0,
+					base + PMU_DIV, DIV_ADDA_SHIFT, 6,
+					CLK_DIVIDER_ROUND_CLOSEST,
+					&gm8126_gate_lock);
 	for (i = 0; i < ARRAY_SIZE(gm8126_gates); i++)
 		data->hws[gm8126_gates[i].id] =
 			clk_hw_register_gate(NULL, gm8126_gates[i].name,
-					     gm8126_gates[i].parent, 0,
+					     gm8126_gates[i].parent,
+					     gm8126_gates[i].flags,
 					     base + gm8126_gates[i].reg,
 					     gm8126_gates[i].bit,
 					     CLK_GATE_SET_TO_DISABLE,
