@@ -493,7 +493,7 @@ static inline int write_disable(struct ak_spiflash *flash)
 static int wait_till_ready(struct ak_spiflash *flash)
 {
 	unsigned long deadline;
-	u32 sr;
+	u32 sr = 0;
 	struct flash_status_reg *fsr = &flash->stat_reg;
 
 	deadline = jiffies + MAX_READY_WAIT_JIFFIES;
@@ -508,6 +508,9 @@ static int wait_till_ready(struct ak_spiflash *flash)
 
 	} while (!time_after_eq(jiffies, deadline));
 
+	/* TEST (OpenIPC/firmware#3259): say why a read gives up */
+	pr_err("ak-spiflash: still busy after %lu ms, SR 0x%08x\n",
+	       jiffies_to_msecs(MAX_READY_WAIT_JIFFIES), sr);
 	return 1;
 }
 
@@ -788,7 +791,19 @@ static int ak_spiflash_cfg_quad_mode(struct ak_spiflash *flash)
 			printk("config the spiflash quad enable fail. transfer use 1 wire.\n");
 		}
 	}
-	else
+	else if (flash->info.flags & SFLAG_COM_STATUS2) {
+		/*
+		 * TEST (OpenIPC/firmware#3259): leave QE set on a single-wire
+		 * bus, as the vendor kernel does. With QE clear, IO2/IO3 are
+		 * WP#/HOLD#, and HOLD# low makes the flash ignore every command.
+		 */
+		u32 before = read_sr(flash);
+
+		quad_mode_enable(flash);
+		wait_till_ready(flash);
+		dev_info(&flash->spi->dev, "SR 0x%04x -> 0x%04x (QE kept set)\n",
+			 before & 0xffff, read_sr(flash) & 0xffff);
+	} else
 		quad_mode_disable(flash);
 
 	return ret;
