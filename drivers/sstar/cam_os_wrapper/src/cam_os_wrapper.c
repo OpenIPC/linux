@@ -232,6 +232,7 @@ _Static_assert(sizeof(CamOsIdr_t) >= sizeof(CamOsIdrLU_t), "CamOsIdr_t size defi
 #elif defined(CAM_OS_LINUX_KERNEL)
 #include <linux/sched.h>
 #include <linux/kthread.h>
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/time.h>
@@ -340,6 +341,58 @@ _Static_assert(sizeof(CamOsTimer_t) >= sizeof(CamOsTimerLK_t), "CamOsTimer_t siz
 _Static_assert(sizeof(CamOsMemCache_t) >= sizeof(CamOsMemCacheLK_t), "CamOsMemCache_t size define not enough!");
 _Static_assert(sizeof(CamOsAtomic_t) == sizeof(atomic_t), "CamOsAtomic_t size define not enough!");
 _Static_assert(sizeof(CamOsIdr_t) >= sizeof(CamOsIdrLK_t), "CamOsIdr_t size define not enough!");
+
+/*
+ * Idle sleeps. The SDK's media threads (mi_sys's "<mod>_P0_MAIN" workers,
+ * mi_log, HDMITx_Task) spend their whole life in CamOsTcondTimedWait() or
+ * CamOsMsSleep(). In TASK_UNINTERRUPTIBLE each of them counts as one in the
+ * load average, so an idle NVR shows a load of 5 or more. TASK_IDLE sleeps
+ * the same way (signals ignored, same wake-ups and timeouts) without being
+ * counted, and the hung task detector skips it too.
+ *
+ * 4.9 has no wait_for_completion() taking a task state, so this is
+ * do_wait_for_common() of kernel/sched/completion.c with TASK_IDLE: the
+ * same queueing, the same consumption of x->done and the same return
+ * values as wait_for_completion_timeout().
+ */
+static long CamOsCompletionWaitIdle(struct completion *x, long nTimeout)
+{
+    might_sleep();
+
+    spin_lock_irq(&x->wait.lock);
+    if (!x->done)
+    {
+        DECLARE_WAITQUEUE(tWait, current);
+
+        __add_wait_queue_tail_exclusive(&x->wait, &tWait);
+        do
+        {
+            __set_current_state(TASK_IDLE);
+            spin_unlock_irq(&x->wait.lock);
+            nTimeout = schedule_timeout(nTimeout);
+            spin_lock_irq(&x->wait.lock);
+        } while (!x->done && nTimeout);
+        __remove_wait_queue(&x->wait, &tWait);
+        if (!x->done)
+        {
+            spin_unlock_irq(&x->wait.lock);
+            return nTimeout;
+        }
+    }
+    x->done--;
+    spin_unlock_irq(&x->wait.lock);
+
+    return nTimeout ?: 1;
+}
+
+/* msleep() with TASK_IDLE */
+static void CamOsMsSleepIdle(u32 nMsec)
+{
+    unsigned long nTimeout = msecs_to_jiffies(nMsec) + 1;
+
+    while (nTimeout)
+        nTimeout = schedule_timeout_idle(nTimeout);
+}
 
 #endif
 
@@ -740,7 +793,7 @@ void CamOsMsSleep(u32 nMsec)
 #elif defined(CAM_OS_LINUX_USER)
     usleep((useconds_t)nMsec * 1000);
 #elif defined(CAM_OS_LINUX_KERNEL)
-    msleep(nMsec);
+    CamOsMsSleepIdle(nMsec);
 #endif
 }
 
@@ -3007,7 +3060,7 @@ void CamOsTcondWait(CamOsTcond_t *ptTcond)
         else
         {
             reinit_completion(&ptHandle->tCompletion);
-            wait_for_completion(&ptHandle->tCompletion);
+            CamOsCompletionWaitIdle(&ptHandle->tCompletion, MAX_SCHEDULE_TIMEOUT);
         }
     }
 #endif
@@ -3092,7 +3145,7 @@ CamOsRet_e CamOsTcondTimedWait(CamOsTcond_t *ptTcond, u32 nMsec)
         else
         {
             reinit_completion(&ptHandle->tCompletion);
-            if(!wait_for_completion_timeout(&ptHandle->tCompletion, msecs_to_jiffies(nMsec)))
+            if(!CamOsCompletionWaitIdle(&ptHandle->tCompletion, msecs_to_jiffies(nMsec)))
             {
                 eRet = CAM_OS_TIMEOUT;
             }
