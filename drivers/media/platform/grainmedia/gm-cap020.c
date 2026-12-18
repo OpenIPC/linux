@@ -37,7 +37,7 @@
 #define PMU_CLKSEL		0x28
 #define   CLKSEL_CAP0_SRC	GENMASK(21, 20)	/* 0: the sensor's pixel clock */
 #define CAP_SENSOR_MS		100
-#define CAP_FPS			60
+#define CAP_FPS			30
 
 #define CAP_CTRL		0x000
 #define   CTRL_BASE		0x10328000
