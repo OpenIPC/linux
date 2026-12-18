@@ -1351,6 +1351,16 @@ config SND_SOC_FS210X
 	  Digital Input Class-D Power Amplifiers with Enhanced Signal Processing.
 	  The amplifiers support I2C and I2S/TDM.
 
+config SND_SOC_GM8126_ADDA300
+	tristate "Grain Media GM8126 ADDA300 codec"
+	depends on ARCH_GRAINMEDIA || COMPILE_TEST
+	depends on MFD_SYSCON
+	help
+	  The ADDA300 audio codec inside the Grain Media GM8126: a
+	  microphone input and a line / speaker output, driven through
+	  five of the PMU's registers. It provides the I2S clocks to the
+	  SoC's audio SSP.
+
 config SND_SOC_GTM601
 	tristate 'GTM601 UMTS modem audio codec'
 
