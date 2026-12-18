@@ -36,6 +36,14 @@ properties:
       Reference to the GPIO connected to the PWDN pin which is active high.
     maxItems: 1
 
+  ovti,pll-multiplier:
+    description:
+      The only PLL multiplier (1 bypasses the PLL) at which the sensor's
+      PLL holds the board's input clock; others are not used for the
+      frame rate. Without it all are.
+    $ref: /schemas/types.yaml#/definitions/uint32
+    enum: [1, 4, 6, 8]
+
   port:
     $ref: /schemas/graph.yaml#/$defs/port-base
     description: |

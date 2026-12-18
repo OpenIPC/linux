@@ -75,11 +75,13 @@
 		reg = <0x21>;
 		clocks = <&sensor_clk>;
 		reset-gpios = <&gpio1 18 GPIO_ACTIVE_LOW>;
+		/* x4 drifts, x8 and bypass give no pixel clock */
+		ovti,pll-multiplier = <6>;
 
 		port {
 			sensor_out: endpoint {
 				remote-endpoint = <&cap0_in>;
-				bus-type = <5>;	/* parallel */
+				bus-type = <6>;	/* BT.656 */
 				bus-width = <8>;
 			};
 		};

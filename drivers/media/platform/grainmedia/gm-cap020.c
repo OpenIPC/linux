@@ -19,10 +19,12 @@
 #include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_graph.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -31,6 +33,11 @@
 #include <media/v4l2-fwnode.h>
 #include <media/v4l2-ioctl.h>
 #include <media/videobuf2-dma-contig.h>
+
+#define PMU_CLKSEL		0x28
+#define   CLKSEL_CAP0_SRC	GENMASK(21, 20)	/* 0: the sensor's pixel clock */
+#define CAP_SENSOR_MS		100
+#define CAP_FPS			30
 
 #define CAP_CTRL		0x000
 #define   CTRL_BASE		0x10328000
@@ -77,6 +84,7 @@
 #define CAP_MIN_H		32
 #define CAP_IN_W		640
 #define CAP_IN_H		480
+#define CAP_WIN_W		(CAP_IN_W - 2)	/* frames end only 2 short of the line */
 #define CAP_BUFS		VB2_MAX_FRAME
 /* three idle lists before the buffers' */
 #define LIST_REST0		0
@@ -100,6 +108,8 @@ struct cap_dev {
 	struct vb2_queue queue;
 	struct mutex lock;
 	struct clk *clk;
+	struct regmap *pmu;
+	u32 clksel;
 	struct v4l2_pix_format pix;
 
 	/* the lists and what is in them */
@@ -177,7 +187,7 @@ static void cap_build_frame(struct cap_dev *cap, struct cap_buffer *buf)
 	i = cap_put(l, i, 0x2, CAP_DMA_FORMAT, 0x4140);
 	i = cap_put(l, i, 0xc, CAP_PATH_OFF, 0);
 	i = cap_put(l, i, 0xf, CAP_ACT_POS1, 0);
-	i = cap_put(l, i, 0xf, CAP_ACT_SIZE1, CAP_IN_H << 16 | CAP_IN_W);
+	i = cap_put(l, i, 0xf, CAP_ACT_SIZE1, CAP_IN_H << 16 | CAP_WIN_W);
 	i = cap_put(l, i, 0xf, CAP_SCALED1, size);
 	i = cap_put(l, i, 0xf, CAP_CROP_POS1, 0);
 	i = cap_put(l, i, 0xf, CAP_CROP1, size);
@@ -267,13 +277,10 @@ static void cap_frame(struct cap_dev *cap)
 		cap->entered = true;
 	} else if (!list_empty(&cap->linked) &&
 		   !list_is_singular(&cap->linked)) {
-		/* the last one is at least a frame away */
+		/* the last one is read at a frame start still to come */
 		struct cap_buffer *last;
 
 		cap->stalled = false;
-		last = list_last_entry(&cap->linked, struct cap_buffer, node);
-		if (head == cap_list_dma(cap, last->list))
-			return;
 		while (!list_empty(&cap->waiting)) {
 			buf = list_first_entry(&cap->waiting, struct cap_buffer,
 					       node);
@@ -358,16 +365,35 @@ static void cap_return_all(struct cap_dev *cap, enum vb2_buffer_state state)
 	spin_unlock_irqrestore(&cap->irqlock, flags);
 }
 
+static void cap_sensor_clock(struct cap_dev *cap, bool on)
+{
+	if (!cap->pmu)
+		return;
+	if (on) {
+		regmap_read(cap->pmu, PMU_CLKSEL, &cap->clksel);
+		regmap_update_bits(cap->pmu, PMU_CLKSEL, CLKSEL_CAP0_SRC, 0);
+	} else {
+		regmap_update_bits(cap->pmu, PMU_CLKSEL, CLKSEL_CAP0_SRC,
+				   cap->clksel & CLKSEL_CAP0_SRC);
+	}
+}
+
 static int cap_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct cap_dev *cap = vb2_get_drv_priv(q);
-	const u32 in = CAP_IN_H << 16 | CAP_IN_W;
+	const u32 in = CAP_IN_H << 16 | CAP_WIN_W;
 	const u32 size = cap->pix.height << 16 | cap->pix.width;
 	int ret;
 
 	ret = clk_prepare_enable(cap->clk);
 	if (ret)
 		goto err_buffers;
+
+	ret = v4l2_subdev_call(cap->sensor, video, s_stream, 1);
+	if (ret && ret != -ENOIOCTLCMD)
+		goto err_clk;
+	msleep(CAP_SENSOR_MS);
+	cap_sensor_clock(cap, true);
 
 	cap->sequence = 0;
 	cap->rest = LIST_REST0;
@@ -404,10 +430,6 @@ static int cap_start_streaming(struct vb2_queue *q, unsigned int count)
 	writel(cap_list_dma(cap, LIST_REST0) >> 2, cap->base + CAP_LIST1);
 	writel(0x1100, cap->base + CAP_PATHS);
 
-	ret = v4l2_subdev_call(cap->sensor, video, s_stream, 1);
-	if (ret && ret != -ENOIOCTLCMD)
-		goto err_clk;
-
 	writel(MASK_USED, cap->base + CAP_MASK);
 	writel(CTRL_ENABLE | CTRL_BASE, cap->base + CAP_CTRL);
 	return 0;
@@ -426,10 +448,11 @@ static void cap_stop_streaming(struct vb2_queue *q)
 	writel(0xffffffff, cap->base + CAP_MASK);
 	writel(CTRL_BASE, cap->base + CAP_CTRL);
 	synchronize_irq(platform_get_irq(to_platform_device(cap->dev), 0));
-	v4l2_subdev_call(cap->sensor, video, s_stream, 0);
 	/* the frame under way is over before the buffers go back */
 	msleep(100);
 	writel(RESET_GO, cap->base + CAP_RESET);
+	cap_sensor_clock(cap, false);
+	v4l2_subdev_call(cap->sensor, video, s_stream, 0);
 	clk_disable_unprepare(cap->clk);
 	cap_return_all(cap, VB2_BUF_STATE_ERROR);
 }
@@ -624,6 +647,10 @@ static int cap_complete(struct v4l2_async_notifier *notifier)
 			.field = V4L2_FIELD_NONE,
 		},
 	};
+	struct v4l2_subdev_frame_interval ival = {
+		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
+		.interval = { 1, CAP_FPS },
+	};
 	int ret;
 
 	ret = v4l2_subdev_call(cap->sensor, pad, set_fmt, NULL, &fmt);
@@ -635,6 +662,10 @@ static int cap_complete(struct v4l2_async_notifier *notifier)
 				     "sensor gives %ux%u, code %x\n",
 				     fmt.format.width, fmt.format.height,
 				     fmt.format.code);
+
+	ret = v4l2_subdev_call(cap->sensor, pad, set_frame_interval, NULL, &ival);
+	if (ret && ret != -ENOIOCTLCMD)
+		return dev_err_probe(cap->dev, ret, "sensor frame rate\n");
 
 	cap->v4l2.ctrl_handler = cap->sensor->ctrl_handler;
 	cap->vdev.ctrl_handler = cap->sensor->ctrl_handler;
@@ -687,6 +718,10 @@ static int cap_probe(struct platform_device *pdev)
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0)
 		return irq;
+	cap->pmu = syscon_regmap_lookup_by_phandle_optional(dev->of_node,
+							    "grainmedia,pmu");
+	if (IS_ERR(cap->pmu))
+		return dev_err_probe(dev, PTR_ERR(cap->pmu), "PMU\n");
 	cap->clk = devm_clk_get_optional(dev, NULL);
 	if (IS_ERR(cap->clk))
 		return dev_err_probe(dev, PTR_ERR(cap->clk), "clock\n");

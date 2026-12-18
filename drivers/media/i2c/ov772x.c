@@ -21,6 +21,7 @@
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
 #include <linux/v4l2-mediabus.h>
@@ -429,6 +430,8 @@ struct ov772x_priv {
 	/* band_filter = COM8[5] ? 256 - BDBASE : 0 */
 	struct v4l2_ctrl		 *band_filter_ctrl;
 	unsigned int			  fps;
+	/* the only PLL multiplier the board's input clock locks at, if set */
+	u32				  pll_mult;
 	/* lock to protect power_count and streaming */
 	struct mutex			  lock;
 	int				  power_count;
@@ -693,10 +696,10 @@ static int ov772x_set_frame_rate(struct ov772x_priv *priv,
 		unsigned int t_pclk;
 		unsigned int div;
 
-		if (pll_out < pclk)
+		if (priv->pll_mult ? pll_mult != priv->pll_mult : pll_out < pclk)
 			continue;
 
-		div = DIV_ROUND_CLOSEST(pll_out, pclk);
+		div = max(DIV_ROUND_CLOSEST(pll_out, pclk), 1U);
 		t_pclk = DIV_ROUND_CLOSEST(fin * pll_mult, div);
 		diff = abs(pclk - t_pclk);
 		if (diff < best_diff) {
@@ -1455,6 +1458,14 @@ static int ov772x_probe(struct i2c_client *client)
 
 	priv->info = client->dev.platform_data;
 	mutex_init(&priv->lock);
+
+	device_property_read_u32(&client->dev, "ovti,pll-multiplier",
+				 &priv->pll_mult);
+	if (priv->pll_mult && priv->pll_mult != 1 && priv->pll_mult != 4 &&
+	    priv->pll_mult != 6 && priv->pll_mult != 8) {
+		dev_err(&client->dev, "no %ux PLL\n", priv->pll_mult);
+		return -EINVAL;
+	}
 
 	v4l2_i2c_subdev_init(&priv->subdev, client, &ov772x_subdev_ops);
 	priv->subdev.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE |
