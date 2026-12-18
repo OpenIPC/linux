@@ -79,7 +79,7 @@
 		port {
 			sensor_out: endpoint {
 				remote-endpoint = <&cap0_in>;
-				bus-type = <5>;	/* parallel */
+				bus-type = <6>;	/* BT.656 */
 				bus-width = <8>;
 			};
 		};
