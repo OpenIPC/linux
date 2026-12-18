@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SND_SOC_GM8126_I2S
+	tristate "Grain Media GM8126 I2S"
+	depends on ARCH_GRAINMEDIA || COMPILE_TEST
+	select SND_SOC_GENERIC_DMAENGINE_PCM
+	help
+	  The audio SSP of the Grain Media GM8126, an FTSSP010 in I2S
+	  mode that follows the clocks of the SoC's ADDA300 codec. Its
+	  samples move through the FTDMAC020 DMA controller.
+	  Say Y or M for audio on a GM8126 camera.

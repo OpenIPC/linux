@@ -207,6 +207,8 @@ struct pl08x_txd {
 	 * trigger this txd.  Other registers are in llis_va[0].
 	 */
 	u32 ccfg;
+	/* FTDMAC020: channel control bits that are not in the LLIs */
+	u32 csr;
 	bool done;
 	bool cyclic;
 };
@@ -389,7 +391,8 @@ static int pl08x_phy_channel_busy(struct pl08x_phy_chan *ch)
  * register need to be set up for the first transfer.
  */
 static void pl08x_write_lli(struct pl08x_driver_data *pl08x,
-		struct pl08x_phy_chan *phychan, const u32 *lli, u32 ccfg)
+		struct pl08x_phy_chan *phychan, const u32 *lli, u32 ccfg,
+		u32 csr)
 {
 	if (pl08x->vd->pl080s)
 		dev_vdbg(&pl08x->adev->dev,
@@ -417,7 +420,7 @@ static void pl08x_write_lli(struct pl08x_driver_data *pl08x,
 	 */
 	if (phychan->ftdmac020) {
 		u32 llictl = lli[PL080_LLI_CCTL];
-		u32 val = 0;
+		u32 val = csr;
 
 		/* Write the transfer size (12 bits) to the size register */
 		writel_relaxed(llictl & FTDMAC020_LLI_TRANSFER_SIZE_MASK,
@@ -453,54 +456,6 @@ static void pl08x_write_lli(struct pl08x_driver_data *pl08x,
 		if (llictl & FTDMAC020_LLI_DST_SEL)
 			val |= FTDMAC020_CH_CSR_DST_SEL;
 
-		/*
-		 * Set up the bits that exist in the CSR but are not
-		 * part the LLI, i.e. only gets written to the control
-		 * register right here.
-		 *
-		 * FIXME: do not just handle memcpy, also handle slave DMA.
-		 */
-		switch (pl08x->pd->memcpy_burst_size) {
-		default:
-		case PL08X_BURST_SZ_1:
-			val |= PL080_BSIZE_1 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_4:
-			val |= PL080_BSIZE_4 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_8:
-			val |= PL080_BSIZE_8 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_16:
-			val |= PL080_BSIZE_16 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_32:
-			val |= PL080_BSIZE_32 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_64:
-			val |= PL080_BSIZE_64 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_128:
-			val |= PL080_BSIZE_128 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		case PL08X_BURST_SZ_256:
-			val |= PL080_BSIZE_256 <<
-				FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
-			break;
-		}
-
-		/* Protection flags */
-		if (pl08x->pd->memcpy_prot_buff)
-			val |= FTDMAC020_CH_CSR_PROT2;
-		if (pl08x->pd->memcpy_prot_cache)
-			val |= FTDMAC020_CH_CSR_PROT3;
 		/* We are the kernel, so we are in privileged mode */
 		val |= FTDMAC020_CH_CSR_PROT1;
 
@@ -540,7 +495,7 @@ static void pl08x_start_next_txd(struct pl08x_dma_chan *plchan)
 	while (pl08x_phy_channel_busy(phychan))
 		cpu_relax();
 
-	pl08x_write_lli(pl08x, phychan, &txd->llis_va[0], txd->ccfg);
+	pl08x_write_lli(pl08x, phychan, &txd->llis_va[0], txd->ccfg, txd->csr);
 
 	/* Enable the DMA channel */
 	/* Do not access config register until channel shows as disabled */
@@ -1111,6 +1066,19 @@ struct pl08x_lli_build_data {
 	u32 lli_bus;
 };
 
+/* Whether the source and the destination addresses advance */
+static void pl08x_cctl_incr(struct pl08x_driver_data *pl08x, u32 cctl,
+			    bool *src_incr, bool *dst_incr)
+{
+	if (pl08x->vd->ftdmac020) {
+		*src_incr = !(cctl & FTDMAC020_LLI_SRCAD_CTL_MSK);
+		*dst_incr = !(cctl & FTDMAC020_LLI_DSTAD_CTL_MSK);
+	} else {
+		*src_incr = !!(cctl & PL080_CONTROL_SRC_INCR);
+		*dst_incr = !!(cctl & PL080_CONTROL_DST_INCR);
+	}
+}
+
 /*
  * Autoselect a master bus to use for the transfer. Slave will be the chosen as
  * victim in case src & dest are not similarly aligned. i.e. If after aligning
@@ -1129,17 +1097,7 @@ static void pl08x_choose_master_bus(struct pl08x_driver_data *pl08x,
 	bool dst_incr;
 	bool src_incr;
 
-	/*
-	 * The FTDMAC020 only supports memory-to-memory transfer, so
-	 * source and destination always increase.
-	 */
-	if (pl08x->vd->ftdmac020) {
-		dst_incr = true;
-		src_incr = true;
-	} else {
-		dst_incr = !!(cctl & PL080_CONTROL_DST_INCR);
-		src_incr = !!(cctl & PL080_CONTROL_SRC_INCR);
-	}
+	pl08x_cctl_incr(pl08x, cctl, &src_incr, &dst_incr);
 
 	/*
 	 * If either bus is not advancing, i.e. it is a peripheral, that
@@ -1172,6 +1130,7 @@ static void pl08x_fill_lli_for_desc(struct pl08x_driver_data *pl08x,
 	u32 offset = num_llis * pl08x->lli_words;
 	u32 *llis_va = bd->txd->llis_va + offset;
 	dma_addr_t llis_bus = bd->txd->llis_bus;
+	bool src_incr, dst_incr;
 
 	BUG_ON(num_llis >= MAX_NUM_TSFR_LLIS);
 
@@ -1183,19 +1142,14 @@ static void pl08x_fill_lli_for_desc(struct pl08x_driver_data *pl08x,
 	llis_va[PL080_LLI_LLI] = (llis_bus + sizeof(u32) * offset);
 	llis_va[PL080_LLI_LLI] |= bd->lli_bus;
 	llis_va[PL080_LLI_CCTL] = cctl;
-	if (pl08x->vd->pl080s)
+	if (pl08x->vd->pl080s || pl08x->vd->ftdmac020)
 		llis_va[PL080S_LLI_CCTL2] = cctl2;
 
-	if (pl08x->vd->ftdmac020) {
-		/* FIXME: only memcpy so far so both increase */
+	pl08x_cctl_incr(pl08x, cctl, &src_incr, &dst_incr);
+	if (src_incr)
 		bd->srcbus.addr += len;
+	if (dst_incr)
 		bd->dstbus.addr += len;
-	} else {
-		if (cctl & PL080_CONTROL_SRC_INCR)
-			bd->srcbus.addr += len;
-		if (cctl & PL080_CONTROL_DST_INCR)
-			bd->dstbus.addr += len;
-	}
 
 	BUG_ON(bd->remainder < len);
 
@@ -1697,6 +1651,38 @@ static u32 pl08x_burst(u32 maxburst)
 	return burst_sizes[i].reg;
 }
 
+/*
+ * The FTDMAC020's LLI control word for a peripheral transfer: the
+ * peripheral's address stays put, and its request paces one burst at a
+ * time in handshake mode, which with the burst size is only in the CSR.
+ */
+static u32 pl08x_ftdmac020_slave_cctl(struct pl08x_dma_chan *plchan,
+				      enum dma_transfer_direction direction,
+				      enum dma_slave_buswidth addr_width,
+				      u32 maxburst, u32 *csr)
+{
+	u32 width = pl08x_width(addr_width);
+	u32 cctl;
+
+	if (width == ~0)
+		return ~0;
+	cctl = width << FTDMAC020_LLI_SRC_WIDTH_SHIFT |
+	       width << FTDMAC020_LLI_DST_WIDTH_SHIFT |
+	       FTDMAC020_LLI_TC_MSK;
+	if (direction == DMA_MEM_TO_DEV)
+		cctl |= FTDMAC020_CH_CSR_SRCAD_CTL_FIXED <<
+			FTDMAC020_LLI_DSTAD_CTL_SHIFT;
+	else
+		cctl |= FTDMAC020_CH_CSR_SRCAD_CTL_FIXED <<
+			FTDMAC020_LLI_SRCAD_CTL_SHIFT;
+
+	if (plchan->cd->single || !maxburst)
+		maxburst = 1;
+	*csr = pl08x_burst(maxburst) << FTDMAC020_CH_CSR_SRC_SIZE_SHIFT |
+	       FTDMAC020_CH_CSR_MODE;
+	return cctl;
+}
+
 static u32 pl08x_get_cctl(struct pl08x_dma_chan *plchan,
 	enum dma_slave_buswidth addr_width, u32 maxburst)
 {
@@ -1833,6 +1819,55 @@ static u32 pl08x_memcpy_cctl(struct pl08x_driver_data *pl08x)
 	return cctl;
 }
 
+/* The memcpy CSR bits that are not in the LLIs: burst size, protection */
+static u32 pl08x_ftdmac020_memcpy_csr(struct pl08x_driver_data *pl08x)
+{
+	u32 val = 0;
+
+	switch (pl08x->pd->memcpy_burst_size) {
+	default:
+	case PL08X_BURST_SZ_1:
+		val |= PL080_BSIZE_1 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_4:
+		val |= PL080_BSIZE_4 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_8:
+		val |= PL080_BSIZE_8 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_16:
+		val |= PL080_BSIZE_16 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_32:
+		val |= PL080_BSIZE_32 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_64:
+		val |= PL080_BSIZE_64 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_128:
+		val |= PL080_BSIZE_128 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	case PL08X_BURST_SZ_256:
+		val |= PL080_BSIZE_256 <<
+			FTDMAC020_CH_CSR_SRC_SIZE_SHIFT;
+		break;
+	}
+
+	/* Protection flags */
+	if (pl08x->pd->memcpy_prot_buff)
+		val |= FTDMAC020_CH_CSR_PROT2;
+	if (pl08x->pd->memcpy_prot_cache)
+		val |= FTDMAC020_CH_CSR_PROT3;
+	return val;
+}
+
 static u32 pl08x_ftdmac020_memcpy_cctl(struct pl08x_driver_data *pl08x)
 {
 	u32 cctl = 0;
@@ -1909,6 +1944,7 @@ static struct dma_async_tx_descriptor *pl08x_prep_dma_memcpy(
 		/* Writing CCFG zero ENABLES all interrupts */
 		txd->ccfg = 0;
 		txd->cctl = pl08x_ftdmac020_memcpy_cctl(pl08x);
+		txd->csr = pl08x_ftdmac020_memcpy_csr(pl08x);
 	} else {
 		txd->ccfg = PL080_CONFIG_ERR_IRQ_MASK |
 			PL080_CONFIG_TC_IRQ_MASK |
@@ -1970,7 +2006,11 @@ static struct pl08x_txd *pl08x_init_txd(
 		return NULL;
 	}
 
-	cctl |= pl08x_get_cctl(plchan, addr_width, maxburst);
+	if (pl08x->vd->ftdmac020)
+		cctl = pl08x_ftdmac020_slave_cctl(plchan, direction, addr_width,
+						  maxburst, &txd->csr);
+	else
+		cctl |= pl08x_get_cctl(plchan, addr_width, maxburst);
 	if (cctl == ~0) {
 		pl08x_free_txd(pl08x, txd);
 		dev_err(&pl08x->adev->dev,
@@ -1978,7 +2018,8 @@ static struct pl08x_txd *pl08x_init_txd(
 		return NULL;
 	}
 
-	txd->cctl = cctl | pl08x_select_bus(false, src_buses, dst_buses);
+	txd->cctl = cctl | pl08x_select_bus(pl08x->vd->ftdmac020, src_buses,
+					    dst_buses);
 
 	if (plchan->cfg.device_fc)
 		tmp = (direction == DMA_MEM_TO_DEV) ? PL080_FLOW_MEM2PER_PER :
@@ -1987,9 +2028,13 @@ static struct pl08x_txd *pl08x_init_txd(
 		tmp = (direction == DMA_MEM_TO_DEV) ? PL080_FLOW_MEM2PER :
 			PL080_FLOW_PER2MEM;
 
-	txd->ccfg = PL080_CONFIG_ERR_IRQ_MASK |
-		PL080_CONFIG_TC_IRQ_MASK |
-		tmp << PL080_CONFIG_FLOW_CONTROL_SHIFT;
+	if (pl08x->vd->ftdmac020)
+		/* Writing CCFG zero ENABLES all interrupts */
+		txd->ccfg = 0;
+	else
+		txd->ccfg = PL080_CONFIG_ERR_IRQ_MASK |
+			PL080_CONFIG_TC_IRQ_MASK |
+			tmp << PL080_CONFIG_FLOW_CONTROL_SHIFT;
 
 	ret = pl08x_request_mux(plchan);
 	if (ret < 0) {
@@ -2004,7 +2049,13 @@ static struct pl08x_txd *pl08x_init_txd(
 		 plchan->signal, plchan->name);
 
 	/* Assign the flow control signal to this channel */
-	if (direction == DMA_MEM_TO_DEV)
+	if (pl08x->vd->ftdmac020 && direction == DMA_MEM_TO_DEV)
+		txd->ccfg |= plchan->signal << FTDMAC020_CH_CFG_DST_RS_SHIFT |
+			     FTDMAC020_CH_CFG_DST_HE;
+	else if (pl08x->vd->ftdmac020)
+		txd->ccfg |= plchan->signal << FTDMAC020_CH_CFG_SRC_RS_SHIFT |
+			     FTDMAC020_CH_CFG_SRC_HE;
+	else if (direction == DMA_MEM_TO_DEV)
 		txd->ccfg |= plchan->signal << PL080_CONFIG_DST_SEL_SHIFT;
 	else
 		txd->ccfg |= plchan->signal << PL080_CONFIG_SRC_SEL_SHIFT;
@@ -2102,7 +2153,10 @@ static struct dma_async_tx_descriptor *pl08x_prep_dma_cyclic(
 		return NULL;
 
 	txd->cyclic = true;
-	txd->cctl |= PL080_CONTROL_TC_IRQ_EN;
+	if (pl08x->vd->ftdmac020)
+		txd->cctl &= ~FTDMAC020_LLI_TC_MSK;
+	else
+		txd->cctl |= PL080_CONTROL_TC_IRQ_EN;
 	for (tmp = 0; tmp < buf_len; tmp += period_len) {
 		ret = pl08x_tx_add_sg(txd, direction, slave_addr,
 				      buf_addr + tmp, period_len);
@@ -2821,7 +2875,8 @@ static int pl08x_probe(struct amba_device *adev, const struct amba_id *id)
 		pl08x->mem_buses = pl08x->pd->mem_buses;
 	}
 
-	if (vd->pl080s)
+	/* The FTDMAC020 also takes the transfer size in a fifth word */
+	if (vd->pl080s || vd->ftdmac020)
 		pl08x->lli_words = PL080S_LLI_WORDS;
 	else
 		pl08x->lli_words = PL080_LLI_WORDS;
@@ -3014,6 +3069,7 @@ static struct vendor_data vendor_pl081 = {
 static struct vendor_data vendor_ftdmac020 = {
 	.config_offset = PL080_CH_CONFIG,
 	.ftdmac020 = true,
+	.signals = 16,
 	.max_transfer_size = PL080_CONTROL_TRANSFER_SIZE_MASK,
 };
 

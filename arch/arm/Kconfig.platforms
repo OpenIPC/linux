@@ -113,6 +113,7 @@ config ARCH_GRAINMEDIA
 	bool "Grain Media IP camera SoCs"
 	depends on ARCH_MULTI_V5 && !ARCH_MULTI_V4
 	depends on CPU_LITTLE_ENDIAN
+	select ARM_AMBA
 	select CPU_FA626TE
 	select FARADAY_FTINTC010
 	select FTTMR010_TIMER

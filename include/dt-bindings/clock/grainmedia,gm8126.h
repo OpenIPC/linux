@@ -29,6 +29,12 @@
 #define GM8126_CLK_WDT		22
 #define GM8126_CLK_RTC		23
 #define GM8126_CLK_ADC		24
-#define GM8126_CLK_NUM		25
+#define GM8126_CLK_SSP2		25
+#define GM8126_CLK_ADDA		26
+
+/* dividers */
+#define GM8126_CLK_SSP2_DIV	27
+#define GM8126_CLK_ADDA_DIV	28
+#define GM8126_CLK_NUM		29
 
 #endif

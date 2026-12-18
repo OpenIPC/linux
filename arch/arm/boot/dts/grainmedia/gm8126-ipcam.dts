@@ -23,6 +23,22 @@
 		clock-frequency = <24000000>;
 	};
 
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "GM8126";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&codec_dai>;
+		simple-audio-card,frame-master = <&codec_dai>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s>;
+		};
+
+		codec_dai: simple-audio-card,codec {
+			sound-dai = <&adda>;
+		};
+	};
+
 	memory@0 {
 		device_type = "memory";
 		reg = <0x00000000 0x08000000>;
@@ -49,6 +65,10 @@
 };
 
 &ethernet {
+	status = "okay";
+};
+
+&adda {
 	status = "okay";
 };
 
@@ -86,6 +106,10 @@
 			};
 		};
 	};
+};
+
+&i2s {
+	status = "okay";
 };
 
 &sdc {

@@ -152,6 +152,7 @@ source "sound/soc/sdw_utils/Kconfig"
 
 # generic frame-work
 source "sound/soc/generic/Kconfig"
+source "sound/soc/grainmedia/Kconfig"
 
 endif	# SND_SOC
 

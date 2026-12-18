@@ -25,6 +25,14 @@
 		};
 	};
 
+	adda: audio-codec {
+		compatible = "grainmedia,gm8126-adda300";
+		clocks = <&pmu GM8126_CLK_ADDA>;
+		grainmedia,pmu = <&pmu>;
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -50,6 +58,21 @@
 			pinctrl-0 = <&mac_pins>;
 			grainmedia,pmu = <&pmu>;
 			status = "disabled";
+		};
+
+		dmac: dma-controller@92600000 {
+			compatible = "faraday,ftdma020", "arm,pl080", "arm,primecell";
+			arm,primecell-periphid = <0x0003b080>;
+			reg = <0x92600000 0x1000>;
+			interrupts = <1 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&pmu GM8126_CLK_DMAC>;
+			clock-names = "apb_pclk";
+			/* lists and memory on the second master */
+			lli-bus-interface-ahb2;
+			mem-bus-interface-ahb2;
+			memcpy-burst-size = <256>;
+			memcpy-bus-width = <32>;
+			#dma-cells = <2>;
 		};
 
 		sdc: mmc@92800000 {
@@ -99,6 +122,17 @@
 			reg-io-width = <4>;
 			interrupts = <10 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&pmu GM8126_CLK_UART>;
+			status = "disabled";
+		};
+
+		i2s: i2s@98a00000 {
+			compatible = "grainmedia,gm8126-i2s";
+			reg = <0x98a00000 0x1000>;
+			interrupts = <11 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&pmu GM8126_CLK_SSP2>;
+			dmas = <&dmac 4 1>, <&dmac 5 1>;
+			dma-names = "rx", "tx";
+			#sound-dai-cells = <0>;
 			status = "disabled";
 		};
 
