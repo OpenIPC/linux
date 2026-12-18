@@ -1347,6 +1347,9 @@ MS_BOOL HAL_SERFLASH_DetectType(void)
 
     HAL_SERFLASH_SetCKG(_hal_SERFLASH.u16SPIMaxClk[0]);
 
+    if (gReadMode == E_DUAL_D_MODE && _hal_SERFLASH.u16SPIMaxClk[1] < E_DUAL_D_MODE)
+        gReadMode = E_FAST_MODE;
+
     switch ( gReadMode )
     {
     case E_SINGLE_MODE:
