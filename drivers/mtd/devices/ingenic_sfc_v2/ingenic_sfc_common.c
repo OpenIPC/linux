@@ -34,6 +34,18 @@
 
 #include "ingenic_sfc_common.h"
 
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
+#if defined(CONFIG_SPI_QUAD_MODE) || defined(CONFIG_SPI_DUAL_MODE)
+#define SFC_MAX_RATE	CONFIG_OPENIPC_FLASH_READ_HZ
+#else
+#define SFC_MAX_RATE	min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000)
+#endif
 
 //#define SFC_DEBUG
 
@@ -713,6 +725,7 @@ struct sfc *sfc_res_init(struct platform_device *pdev)
 		dev_err(&pdev->dev, "Cannot get sfc max frequency\n");
 		return ERR_PTR(-ENOENT);
 	}
+	sfc->src_clk = min_t(unsigned long, sfc->src_clk, SFC_MAX_RATE);
 
 	err = of_property_read_u32(np, "ingenic,spiflash_param_offset", (unsigned int *)&board_info->param_offset);
 	if (err < 0) {
