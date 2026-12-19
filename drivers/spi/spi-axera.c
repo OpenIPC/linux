@@ -25,6 +25,9 @@
 #include "spi-axera.h"
 #include <linux/iopoll.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
 #ifdef CONFIG_DEBUG_FS
 #include <linux/debugfs.h>
 #endif
@@ -657,6 +660,8 @@ int dw_ahb_spi_add_host(struct device *dev, struct dw_spi *dws)
 #ifdef ENHANCED_SPI_SUPPORT	//Need to use TXONLY and RXONLY mode, because TX_AND_RX mode only supports standard 1-wire SPI
 	master->mode_bits |= (SPI_RX_QUAD | SPI_TX_QUAD);
 #endif
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		master->mode_bits &= ~(SPI_TX_QUAD | SPI_RX_QUAD);
 	master->bits_per_word_mask = SPI_BPW_MASK(8) | SPI_BPW_MASK(16);
 	master->bus_num = dws->bus_num;
 	master->num_chipselect = dws->num_cs;
