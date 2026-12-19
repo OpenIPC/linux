@@ -2843,10 +2843,69 @@ static int sunxi_lock_init(struct spi_nor *nor)
 	return 0;
 }
 
+static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, bool sr3, int *sr)
+{
+	sr[0] = read_sr(nor);
+	sr[1] = sr2 ? read_sr2(nor) : 0;
+	sr[2] = sr3 ? read_sr3(nor) : 0;
+
+	return sr[0] < 0 || sr[1] < 0 || sr[2] < 0;
+}
+
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	u8 mfr = JEDEC_MFR(nor->info);
+	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == SNOR_MFR_XMC ||
+		  mfr == SNOR_MFR_EON || mfr == 0x9d;
+	bool sp = mfr == SNOR_MFR_SPANSION || mfr == 0x34;
+	bool sr2 = !mx && !sp && mfr != SNOR_MFR_MICRON;
+	bool sr3 = sr2 && mfr != SNOR_MFR_FM && mfr != SNOR_MFR_XTX;
+	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD | (mx ? 0 : SR_BP4);
+	u8 mask2 = BIT(6) | BIT(0) |
+		   (mfr == SNOR_MFR_FM ? SR_WPS_EN_FM : 0) |
+		   (mfr == SNOR_MFR_XTX ? SR_WPS_EN_XTX : 0);
+	int sr[3], err;
+
+	if (spi_nor_read_wp(nor, sr2, sr3, sr))
+		return;
+
+	write_enable(nor);
+	err = nor->write_reg(nor, SPINOR_OP_UGBLK, NULL, 0);
+	err |= spi_nor_wait_till_ready(nor);
+
+	if ((sr[0] & mask) || (sr[1] & mask2)) {
+		u8 sr_cr[2] = { sr[0] & ~mask & ~(SR_WEL | SR_WIP),
+				sr[1] & ~mask2 };
+
+		if (sr2 && mfr != SNOR_MFR_GIGADEVICE &&
+		    mfr != SNOR_MFR_ADESTO) {
+			err |= write_sr_cr(nor, sr_cr);
+		} else {
+			write_enable(nor);
+			err |= write_sr(nor, sr_cr[0]);
+			err |= spi_nor_wait_till_ready(nor);
+			if (sr2)
+				err |= write_sr2(nor, sr_cr[1]);
+		}
+	}
+
+	if (sr[2] & SR_WPS_EN_WINBOND)
+		err |= write_sr3(nor, sr[2] & ~SR_WPS_EN_WINBOND);
+
+	err |= spi_nor_read_wp(nor, sr2, sr3, sr);
+	if (err || (sr[0] & mask) || (sr[1] & mask2) ||
+	    (sr[2] & SR_WPS_EN_WINBOND))
+		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
+			 sr[0], sr[1], sr[2]);
+}
+
 static int spi_nor_init(struct spi_nor *nor)
 {
 	const struct  flash_info *info = nor->info;
 	int err;
+
+	spi_nor_clear_wp(nor);
 
 	if (nor->flash_read == SPI_NOR_QUAD && info->flags & SPI_NOR_QUAD_READ) {
 		err = set_quad_mode(nor, info);
