@@ -30,6 +30,8 @@
 #include <linux/of.h>
 #include <mach/anyka_types.h>
 #include <linux/mm.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
@@ -1697,6 +1699,76 @@ out:
 * @param[in] mtd	  spi device handle.
 * @return int return the device info.
 */
+static struct flash_info ak_spiflash_generic;
+static char ak_spiflash_generic_name[16];
+
+static void ak_spiflash_sfdp(struct spi_device *spi, u32 addr, u8 *buf, int len)
+{
+	u8 cmd[5] = { 0x5a, addr >> 16, addr >> 8, addr, 0 };
+
+	if (spi_write_then_read(spi, cmd, sizeof(cmd), buf, len) < 0)
+		memset(buf, 0xff, len);
+}
+
+static u64 ak_spiflash_sfdp_size(struct spi_device *spi)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp;
+	int i, n;
+
+	ak_spiflash_sfdp(spi, 0, hdr, sizeof(hdr));
+	if (memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		ak_spiflash_sfdp(spi, 8 + i * 8, ph, sizeof(ph));
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		ak_spiflash_sfdp(spi, ptp, bfpt, sizeof(bfpt));
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static struct flash_info *ak_spiflash_generic_info(struct spi_device *spi, u8 *id)
+{
+	struct flash_info *info = &ak_spiflash_generic;
+	const char *how = "its SFDP";
+	u8 cap = id[2];
+	u64 size;
+
+	if ((!id[0] && !id[1] && !id[2]) ||
+	    (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff))
+		return NULL;
+	size = ak_spiflash_sfdp_size(spi);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		dev_err(&spi->dev, "JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+			id[0], id[1], id[2]);
+		return NULL;
+	}
+	snprintf(ak_spiflash_generic_name, sizeof(ak_spiflash_generic_name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	info->name = ak_spiflash_generic_name;
+	info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
+	info->sector_size = SZ_64K;
+	info->n_sectors = min_t(u64, size, SZ_16M) / SZ_64K;
+	dev_info(&spi->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		 id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
+	return info;
+}
+
 static struct flash_info *jedec_probe(struct spi_device *spi)
 {
 	int			tmp;
@@ -1734,6 +1806,9 @@ static struct flash_info *jedec_probe(struct spi_device *spi)
 			return info;
 		}
 	}
+	info = ak_spiflash_generic_info(spi, id);
+	if (info)
+		return info;
 	dev_err(&spi->dev, "jedec_probe() unrecognized JEDEC id %06x\n", jedec);
 	return NULL;
 }
