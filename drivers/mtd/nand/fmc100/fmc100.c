@@ -16,6 +16,13 @@
 #include <linux/securec.h>
 #include "fmc100.h"
 
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 static void fmc100_switch_to_spi_nand(struct fmc_host *host)
 {
 	u32 reg;
@@ -88,6 +95,8 @@ static void fmc100_operation_config(struct fmc_host *host, int op)
 	default:
 		break;
 	}
+	clkrate = min_t(u_long, clkrate, 2 * (op == OP_STYPE_READ ?
+			CONFIG_OPENIPC_FLASH_READ_HZ : CONFIG_OPENIPC_FLASH_WRITE_HZ));
 
 	hifmc100_voltage_state_check(&clkrate);
 
