@@ -1163,6 +1163,77 @@ static irqreturn_t hisfc_irq(int irq, void *dev_id)
 }
 #endif
 
+static void hisfc350_unlock_cmd(struct hisfc_spi *spi, u_char cmd,
+	u_char *buf, int len)
+{
+	struct hisfc_host *host = (struct hisfc_host *)spi->host;
+	unsigned int val = 0;
+
+	if (cmd != SPI_CMD_WRDI)
+		spi->driver->write_enable(spi);
+	if (len) {
+		memcpy(&val, buf, len);
+		hisfc_write(host, HISFC350_CMD_DATABUF0, val);
+	}
+	hisfc_write(host, HISFC350_CMD_INS, cmd);
+	hisfc_write(host, HISFC350_CMD_CONFIG,
+		HISFC350_CMD_CONFIG_SEL_CS(spi->chipselect)
+		| (len ? HISFC350_CMD_CONFIG_DATA_EN
+			| HISFC350_CMD_CONFIG_DATA_CNT(len) : 0)
+		| HISFC350_CMD_CONFIG_START);
+	HISFC350_CMD_WAIT_CPU_FINISH(host);
+	spi->driver->wait_ready(spi);
+}
+
+static void hisfc350_unlock(struct hisfc_spi *spi, unsigned char *ids)
+{
+	struct hisfc_host *host = (struct hisfc_host *)spi->host;
+	const u_char mfr = ids[0], dev = ids[1];
+	const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
+		dev == 0x50 || dev == 0x60 || dev == 0x70);
+	const int wps = mfr == 0xef || xmc;
+	const int sr2 = wps || mfr == 0xc8 || mfr == 0x5e || mfr == 0x68 ||
+		mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+	const u_char mask = sr2 && !(mfr == 0xc8 && dev == 0x40 &&
+		ids[2] == 0x19) ? 0xfc : 0xbc;
+	u_char sr[2], sr3 = 0;
+
+	hisfc_write(host, HISFC350_GLOBAL_CONFIG,
+		hisfc_read(host, HISFC350_GLOBAL_CONFIG)
+		& ~HISFC350_GLOBAL_CONFIG_WRITE_PROTECT);
+	spi->driver->wait_ready(spi);
+	hisfc350_unlock_cmd(spi, 0x98, NULL, 0);
+
+	sr[0] = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	sr[1] = sr2 ? spi_general_get_flash_register(spi, SPI_CMD_RDSR2) : 0;
+	if (sr[0] != 0xff && ((sr[0] & mask) || (sr[1] & 0x41))) {
+		printk(KERN_INFO "Spi(cs%d): write protection (SR %02x %02x), clearing\n",
+			spi->chipselect, sr[0], sr[1]);
+		sr[0] &= ~mask & ~(SPI_CMD_SR_WIP | SPI_CMD_SR_WEL);
+		sr[1] &= ~0x41;
+		hisfc350_unlock_cmd(spi, SPI_CMD_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (spi_general_get_flash_register(spi,
+				SPI_CMD_RDSR2) & 0x41))
+			hisfc350_unlock_cmd(spi, SPI_CMD_WRSR2, &sr[1], 1);
+	}
+	if (wps) {
+		sr3 = spi_general_get_flash_register(spi, SPI_CMD_RDSR3);
+		if (sr3 != 0xff && (sr3 & 0x04)) {
+			sr3 &= ~0x04;
+			hisfc350_unlock_cmd(spi, SPI_CMD_WRSR3, &sr3, 1);
+		}
+	}
+	hisfc350_unlock_cmd(spi, SPI_CMD_WRDI, NULL, 0);
+
+	sr[0] = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	sr[1] = sr2 ? spi_general_get_flash_register(spi, SPI_CMD_RDSR2) : 0;
+	sr3 = wps ? spi_general_get_flash_register(spi, SPI_CMD_RDSR3) : 0;
+	if (sr[0] != 0xff && ((sr[0] & mask & 0x7c) || (sr[1] & 0x40) ||
+			(sr3 & 0x04)))
+		printk(KERN_WARNING "Spi(cs%d): still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			spi->chipselect, sr[0], sr[1], sr3);
+}
+
 static int hisfc350_spi_probe(struct hisfc_host *host)
 {
 	unsigned int regval = 0;
@@ -1208,6 +1279,7 @@ static int hisfc350_spi_probe(struct hisfc_host *host)
 			hisfc350_map_iftype_and_clock(spi);
 
 			spi->driver->qe_enable(spi);
+			hisfc350_unlock(spi, ids);
 
 			spi_search_rw(spiinfo, spi->read,
 				HISFC350_SUPPORT_READ,
