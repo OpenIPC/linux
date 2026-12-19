@@ -1173,6 +1173,9 @@ static int hisfc350_spi_probe(struct hisfc_host *host)
 			ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]);
 
 		spiinfo = spi_serach_ids(ids);
+		if (!spiinfo)
+			spiinfo = hisfc350_generic_info(host,
+				chipselect, ids);
 
 		if (spiinfo) {
 			spi->name = spiinfo->name;

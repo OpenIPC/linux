@@ -276,6 +276,9 @@ void hisfc350_spi_lock_init(struct hisfc_host *host);
 extern u_char spi_general_get_flash_register(struct hisfc_spi *spi, u_char cmd);
 #endif
 
+struct spi_info *hisfc350_generic_info(struct hisfc_host *host, int cs,
+	unsigned char *ids);
+
 #define MTD_TO_HOST(_mtd)		((struct hisfc_host *)(_mtd))
 /*****************************************************************************/
 #define hisfc_read(_host, _reg) \
