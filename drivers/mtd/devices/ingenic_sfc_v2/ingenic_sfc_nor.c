@@ -29,6 +29,8 @@
 #include <linux/mtd/split_layout.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 #include <asm/uaccess.h>
 #include <asm/irq.h>
 #include <asm/io.h>
@@ -526,6 +528,110 @@ static void dump_cloner_params(struct burner_params *params)
 }
 #endif
 
+static int ingenic_spi_norflash_sfdp(struct sfc_flash *flash, u32 addr, u8 *buf, int len)
+{
+	struct sfc_cdt cdt[NOR_READ_QUAD + 1];
+	struct sfc_cdt_xfer xfer;
+
+	cdt[NOR_READ_QUAD].link = CMD_LINK(0, ROW_ADDR, TM_STD_SPI);
+	cdt[NOR_READ_QUAD].xfer = CMD_XFER(3, DISABLE, 8, ENABLE, 0x5a);
+	cdt[NOR_READ_QUAD].staExp = 0;
+	cdt[NOR_READ_QUAD].staMsk = 0;
+	write_cdt(flash->sfc, cdt, NOR_READ_QUAD, NOR_READ_QUAD);
+
+	memset(&xfer, 0, sizeof(xfer));
+	xfer.cmd_index = NOR_READ_QUAD;
+	xfer.rowaddr = addr;
+	xfer.dataen = ENABLE;
+	xfer.config.datalen = len;
+	xfer.config.data_dir = GLB0_TRAN_DIR_READ;
+	xfer.config.ops_mode = CPU_OPS;
+	xfer.config.buf = buf;
+	return sfc_sync_cdt(flash->sfc, &xfer);
+}
+
+static u64 ingenic_spi_norflash_sfdp_size(struct sfc_flash *flash)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp;
+	int i, n;
+
+	if (ingenic_spi_norflash_sfdp(flash, 0, hdr, sizeof(hdr)) ||
+	    memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		if (ingenic_spi_norflash_sfdp(flash, 8 + i * 8, ph, sizeof(ph)))
+			return 0;
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		if (ingenic_spi_norflash_sfdp(flash, ptp, bfpt, sizeof(bfpt)))
+			return 0;
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static int ingenic_spi_norflash_generic(struct sfc_flash *flash, unsigned int chip_id)
+{
+	struct spi_nor_info *info = &burner_params->spi_nor_info;
+	const char *how = "its SFDP";
+	u8 cap = chip_id & 0xff;
+	int addr;
+	u64 size;
+
+	size = ingenic_spi_norflash_sfdp_size(flash);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		dev_err(flash->dev, "JEDEC id %06x: no SFDP and no size in the id\n", chip_id);
+		return -EINVAL;
+	}
+	addr = size > SZ_16M ? 4 : 3;
+	snprintf(info->name, sizeof(info->name), "jedec-%06x", chip_id);
+	info->id = chip_id;
+	info->read_standard.cmd = SPINOR_OP_READ;
+	info->read_standard.addr_nbyte = addr;
+	info->read_quad = info->read_standard;
+	info->write_standard = write_standard_table;
+	info->write_standard.addr_nbyte = addr;
+	info->write_quad = info->write_standard;
+	info->sector_erase_32k = sector_erase_table_32k;
+	info->sector_erase_32k.addr_nbyte = addr;
+	info->sector_erase_64k = sector_erase_table_64k;
+	info->sector_erase_64k.addr_nbyte = addr;
+	info->wr_en = wr_en_table;
+	info->en4byte = en4byte_table;
+	info->enotp = enotp_table;
+	info->exotp = exotp_table;
+	info->quad_set = quad_set_table;
+	info->quad_get = quad_get_table;
+	info->busy = busy_table;
+	info->addr_ops_mode = addr == 4;
+	info->tCHSH = 5;
+	info->tSLCH = 5;
+	info->tSHSL_RD = 20;
+	info->tSHSL_WR = 20;
+	info->chip_size = size;
+	info->page_size = 256;
+	info->erase_size = SZ_64K;
+	info->addr_len = addr;
+	info->chip_erase_cmd = SPINOR_OP_CHIP_ERASE;
+	dev_info(flash->dev, "JEDEC id %06x is not in the table: %llu KiB from %s\n",
+		 chip_id, (unsigned long long)(size >> 10), how);
+	return 0;
+}
+
 static int ingenic_spi_norflash_get_params(struct sfc_flash *flash, struct ingenic_sfc_info *pdata)
 {
 	int i = 0;
@@ -582,10 +688,10 @@ static int ingenic_spi_norflash_get_params(struct sfc_flash *flash, struct ingen
 
 	if(i == burner_params->spi_nor_info_size)
 	{
-		if((chip_id != 0)&&(chip_id != 0xff))
+		if((chip_id != 0)&&(chip_id < 0xffffff))
 		{
-			printk("ingenic: Unsupported ID %x\n", chip_id);
-			return EINVAL;
+			if (ingenic_spi_norflash_generic(flash, chip_id))
+				return EINVAL;
 		}else{
 			printk("read or write error! Unsupported ID %x\n", chip_id);
 			return EINVAL;
