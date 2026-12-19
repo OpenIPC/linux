@@ -2854,6 +2854,75 @@ static int spi_nor_protect_process(struct spi_nor *nor)
 }
 #endif
 
+static int read_sr3(struct spi_nor *nor)
+{
+	int ret;
+	u8 val;
+
+	ret = nor->read_reg(nor, 0x15, &val, 1);
+	if (ret < 0) {
+		dev_err(nor->dev, "error %d reading SR3\n", ret);
+		return ret;
+	}
+
+	return val;
+}
+
+static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, int *sr)
+{
+	sr[0] = read_sr(nor);
+	sr[1] = sr2 ? read_cr(nor) : 0;
+	sr[2] = sr2 ? read_sr3(nor) : 0;
+
+	return sr[0] < 0 || sr[1] < 0 || sr[2] < 0;
+}
+
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	u8 id[SPI_NOR_MAX_ID_LEN];
+	bool mx, sp, sr2;
+	u8 mask;
+	int sr[3], err;
+
+	if (nor->read_reg(nor, SPINOR_OP_RDID, id, SPI_NOR_MAX_ID_LEN) < 0)
+		return;
+	mx = id[0] == SNOR_MFR_MACRONIX || id[0] == 0x9d ||
+	     nor->info->quad_enable == macronix_quad_enable;
+	sp = id[0] == SNOR_MFR_SPANSION || id[0] == 0x34;
+	sr2 = !mx && !sp && id[0] != SNOR_MFR_MICRON;
+	mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+	       SR_BP0 | SR_BP1 | SR_BP2 | SR_TB | SR_SRWD | (mx ? 0 : BIT(6));
+
+	if (spi_nor_read_wp(nor, sr2, sr))
+		return;
+
+	write_enable(nor);
+	err = nor->write_reg(nor, 0x98, NULL, 0);
+	err |= spi_nor_wait_till_ready(nor);
+
+	if ((sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0)))) {
+		nor->cmd_buf[0] = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
+		nor->cmd_buf[1] = sr[1] & ~(BIT(6) | BIT(0));
+		write_enable(nor);
+		err |= nor->write_reg(nor, SPINOR_OP_WRSR, nor->cmd_buf,
+				      sr2 ? 2 : 1);
+		err |= spi_nor_wait_till_ready(nor);
+	}
+
+	if (sr[2] & BIT(2)) {
+		nor->cmd_buf[0] = sr[2] & ~BIT(2);
+		write_enable(nor);
+		err |= nor->write_reg(nor, 0x11, nor->cmd_buf, 1);
+		err |= spi_nor_wait_till_ready(nor);
+	}
+
+	err |= spi_nor_read_wp(nor, sr2, sr);
+	if (err || (sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0))) ||
+	    (sr[2] & BIT(2)))
+		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
+			 sr[0], sr[1], sr[2]);
+}
+
 static int spi_nor_init(struct spi_nor *nor)
 {
 	int err;
@@ -2880,6 +2949,8 @@ static int spi_nor_init(struct spi_nor *nor)
 		write_sr(nor, 0);
 		spi_nor_wait_till_ready(nor);
 	}
+
+	spi_nor_clear_wp(nor);
 
 	if (nor->quad_enable) {
 		err = nor->quad_enable(nor);
