@@ -224,6 +224,72 @@ static int xmsfc_read_cmd(u8 cmd, void *data, size_t data_len)
 	return 0;
 }
 
+static u8 xmsfc_unlock_read(u8 cmd)
+{
+	writel(cmd, XMSFC_REG_CMD);
+	writel(0, XMSFC_REG_RW_SR_BSEL);
+	writel(XMSFC_OP3, XMSFC_REG_OP);
+	while((readl(XMSFC_REG_ST) & XMSFC_OP3_OK)  == 0);
+	return readl(XMSFC_REG_SRR) & 0xff;
+}
+
+static void xmsfc_unlock_wait(void)
+{
+	int i;
+
+	for (i = 0; i < 100000 && (xmsfc_unlock_read(0x05) & 0x01); i++)
+		udelay(10);
+}
+
+static void xmsfc_unlock_write(u8 cmd, unsigned int val, int len)
+{
+	writel(val, XMSFC_REG_SRW);
+	writel(cmd, XMSFC_REG_CMD);
+	writel(len - 1, XMSFC_REG_RW_SR_BSEL);
+	writel(XMSFC_OP4, XMSFC_REG_OP);
+	while((readl(XMSFC_REG_ST) & XMSFC_OP4_OK)  == 0);
+	xmsfc_unlock_wait();
+}
+
+static void xmsfc_unlock(unsigned int jedec)
+{
+	const u8 mfr = jedec >> 16, dev = jedec >> 8;
+	const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
+			dev == 0x50 || dev == 0x60 || dev == 0x70);
+	const int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+	const int wps = mfr == 0xef || xmc;
+	const u8 mask = sr2f && jedec != 0xc84019 ? 0xfc : 0xbc;
+	u8 sr1, sr2 = 0, sr3 = 0;
+
+	xmsfc_unlock_wait();
+	sr1 = xmsfc_unlock_read(0x05);
+	if (sr1 == 0xff)
+		return;
+	if (sr2f)
+		sr2 = xmsfc_unlock_read(0x35);
+	if (wps)
+		sr3 = xmsfc_unlock_read(0x15);
+	if ((sr1 & mask) || (sr2 & 0x41)) {
+		if (sr2f)
+			xmsfc_unlock_write(0x01, (sr1 & ~mask & ~0x03) << 8 |
+					   (sr2 & ~0x41), 2);
+		else
+			xmsfc_unlock_write(0x01, sr1 & ~mask & ~0x03, 1);
+		if (sr2f && (xmsfc_unlock_read(0x35) & 0x41))
+			xmsfc_unlock_write(0x31, sr2 & ~0x41, 1);
+	}
+	if (sr3 & 0x04)
+		xmsfc_unlock_write(0x11, sr3 & ~0x04, 1);
+
+	sr1 = xmsfc_unlock_read(0x05);
+	sr2 = sr2f ? xmsfc_unlock_read(0x35) : 0;
+	sr3 = wps ? xmsfc_unlock_read(0x15) : 0;
+	if ((sr1 & mask) || (sr2 & 0x41) || (sr3 & 0x04))
+		printk(KERN_WARNING "XMSFC: flash still write-protected (SR %02x %02x %02x): WP# held low?\n",
+		       sr1, sr2, sr3);
+}
+
 static int  xmsfc_driver_probe(struct platform_device * plat_dev)  
 {
 	struct mtd_info   *mtd;
@@ -279,6 +345,8 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 			return -ENODEV;
 		printk(KERN_INFO "XMSFC: flash entry quad one addr\n");
 	}
+
+	xmsfc_unlock(jedec);
 
 	host = kmalloc(sizeof(struct xmsfc_host), GFP_KERNEL);
 	if (!host)  
