@@ -2072,6 +2072,34 @@ spi_nor_search_part_by_id(const struct flash_info *parts, unsigned int nparts,
 	return NULL;
 }
 
+static struct flash_info spi_nor_generic;
+static char spi_nor_generic_name[16];
+
+static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const u8 *id)
+{
+	struct flash_info *info = &spi_nor_generic;
+	u8 cap = id[2];
+	u64 size = 0;
+
+	if (cap >= 0x14 && cap <= 0x1c)
+		size = 1ULL << cap;
+	else if (cap >= 0x20 && cap <= 0x22)
+		size = 1ULL << (cap - 6);
+	snprintf(spi_nor_generic_name, sizeof(spi_nor_generic_name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	memset(info, 0, sizeof(*info));
+	info->name = spi_nor_generic_name;
+	memcpy(info->id, id, 3);
+	info->id_len = 3;
+	info->sector_size = SZ_64K;
+	info->n_sectors = size >> 16;
+	info->page_size = 256;
+	info->flags = size > SZ_16M ? SPI_NOR_4B_OPCODES : 0;
+	dev_info(nor->dev, "JEDEC id %02x%02x%02x is not in the table, probing it\n",
+		 id[0], id[1], id[2]);
+	return info;
+}
+
 static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 {
 	const struct flash_info *info;
@@ -2113,6 +2141,10 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 		}
 	}
 
+	if (memchr_inv(id, 0x00, 3) && memchr_inv(id, 0xff, 3)) {
+		nor->manufacturer = NULL;
+		return spi_nor_generic_info(nor, id);
+	}
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %*ph\n",
 		SPI_NOR_MAX_ID_LEN, id);
 	return ERR_PTR(-ENODEV);
@@ -3183,7 +3215,40 @@ static int spi_nor_init_params(struct spi_nor *nor)
 
 	spi_nor_manufacturer_init_params(nor);
 
-	if ((nor->info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ)) &&
+	if (nor->info == &spi_nor_generic) {
+		struct spi_nor_flash_parameter saved;
+		u32 flags = nor->flags;
+		u64 size;
+		u32 erase;
+		int i;
+
+		memcpy(&saved, nor->params, sizeof(saved));
+		if (!spi_nor_parse_sfdp(nor, nor->params)) {
+			size = nor->params->size;
+			erase = 0;
+			for (i = 0; i < SNOR_ERASE_TYPE_MAX; i++)
+				if (nor->params->erase_map.uniform_erase_type & BIT(i))
+					erase = max(erase, nor->params->erase_map.erase_type[i].size);
+			if (size >= SZ_1M && size <= SZ_256M && is_power_of_2(size) &&
+			    erase >= SZ_4K && erase <= SZ_64K) {
+				if (size > SZ_16M)
+					spi_nor_generic.flags |= SPI_NOR_4B_OPCODES;
+				dev_info(nor->dev, "%llu KiB from its SFDP\n", size >> 10);
+			} else {
+				memcpy(nor->params, &saved, sizeof(saved));
+				nor->addr_width = 0;
+				nor->flags = flags;
+			}
+		} else {
+			memcpy(nor->params, &saved, sizeof(saved));
+			nor->addr_width = 0;
+			nor->flags = flags;
+		}
+		if (!nor->params->size) {
+			dev_err(nor->dev, "no SFDP and no size in the JEDEC id\n");
+			return -ENODEV;
+		}
+	} else if ((nor->info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ)) &&
 	    !(nor->info->flags & SPI_NOR_SKIP_SFDP))
 		spi_nor_sfdp_init_params(nor);
 
