@@ -34,6 +34,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 //#define SPINAND_DEBUG  
 #ifdef SPINAND_DEBUG
@@ -3107,6 +3113,8 @@ int ak_spinand_probe(struct spi_device *spi)
     ak_mtd_info = &flash->mtd;
 
     spi->mode =  SPI_TX_QUAD | SPI_RX_QUAD; 
+    spi->max_speed_hz = min_t(u32, spi->max_speed_hz, CONFIG_OPENIPC_FLASH_READ_HZ);
+    spi_setup(spi);
 
     flash->spi = spi;
     flash->info = *info;
