@@ -5,8 +5,15 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mtd/aw-spinand.h>
+#include <linux/mtd/openipc-spinand.h>
+#include <linux/delay.h>
+#include <linux/log2.h>
 
 #include "physic.h"
+
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 #define KB (1024)
 #define MB (KB * 1024)
@@ -398,6 +405,8 @@ static struct spinand_manufacture spinand_factory[] = {
 	SPINAND_FACTORY_INFO(ZETTA_MANUFACTURE, "Zetta", zetta),
 };
 
+static struct aw_spinand_phy_info aw_spinand_generic;
+
 static const char *aw_spinand_info_manufacture(struct aw_spinand_chip *chip)
 {
 	int i, j;
@@ -411,7 +420,7 @@ static const char *aw_spinand_info_manufacture(struct aw_spinand_chip *chip)
 			if (pinfo == &m->info[j])
 				return m->name;
 	}
-	return NULL;
+	return chip->info->phy_info == &aw_spinand_generic ? "generic" : NULL;
 }
 
 static struct spinand_manufacture *spinand_detect_munufacture(unsigned char id)
@@ -460,6 +469,108 @@ static struct aw_spinand_phy_info *spinand_match_id(
 
 	if (match_max > 1)
 		return &m->info[match_index];
+	return NULL;
+}
+
+static int aw_spinand_generic_ready(struct aw_spinand_chip *chip)
+{
+	u8 status;
+	int i;
+
+	for (i = 0; i < 2000; i++) {
+		if (!chip->ops->read_status(chip, &status) &&
+				!(status & STATUS_BUSY))
+			return 0;
+		udelay(10);
+	}
+	return -ETIMEDOUT;
+}
+
+static int aw_spinand_generic_onfi(struct aw_spinand_chip *chip,
+		struct openipc_spinand *g)
+{
+	struct aw_spinand_chip_ops *ops = chip->ops;
+	unsigned char txbuf[4] = {SPI_NAND_PAGE_READ, 0x00, 0x00, 0x01};
+	u8 buf[3 * 256];
+	u8 cfg = 0;
+	int ret = -ENODEV;
+
+	if (ops->get_otp(chip, &cfg))
+		return ret;
+	if (ops->set_otp(chip, (cfg | CFG_OTP_ENABLE) & ~CFG_ECC_ENABLE) ||
+			aw_spinand_generic_ready(chip))
+		goto out;
+	if (spi_write(chip->spi, txbuf, 4) || aw_spinand_generic_ready(chip))
+		goto out;
+	txbuf[0] = SPI_NAND_READ_X1;
+	txbuf[3] = 0x00;
+	if (spi_write_then_read(chip->spi, txbuf, 4, buf, sizeof(buf)))
+		goto out;
+	ret = openipc_spinand_onfi(buf, sizeof(buf), g);
+out:
+	ops->set_otp(chip, cfg);
+	aw_spinand_generic_ready(chip);
+	return ret;
+}
+
+static struct aw_spinand_phy_info *aw_spinand_generic_detect(
+		struct aw_spinand_chip *chip, unsigned char *id0,
+		unsigned char *id)
+{
+	static struct openipc_spinand onfi;
+	struct aw_spinand_phy_info *pinfo = &aw_spinand_generic;
+	const struct openipc_spinand *g;
+	u32 hz = chip->spi->max_speed_hz;
+
+	chip->spi->max_speed_hz = min_t(u32, hz, CONFIG_OPENIPC_FLASH_WRITE_HZ);
+	g = openipc_spinand_find(id, MAX_ID_LEN, 0);
+	if (!g) {
+		g = openipc_spinand_find(id0, MAX_ID_LEN, 1);
+		if (g)
+			id = id0;
+	}
+	if (!g && !aw_spinand_generic_onfi(chip, &onfi))
+		g = &onfi;
+	if (!g) {
+		pr_info("SPI NAND (%02x %02x) is not in any table and no ONFI parameter page\n",
+				id[0], id[1]);
+		goto refuse;
+	}
+	if ((g->page != 2048 && g->page != 4096) || g->ppb != 64 ||
+			g->oob < g->page / 32 || !is_power_of_2(g->blocks) ||
+			!g->ecc_bits || g->ecc_bits > 4) {
+		pr_info("%s (%02x %02x) has a geometry this driver cannot drive\n",
+				g->name, id[0], id[1]);
+		goto refuse;
+	}
+	if (g->planes > 1) {
+		pr_warn("%s (%02x %02x) has two planes, which this driver cannot address\n",
+				g->name, id[0], id[1]);
+		goto refuse;
+	}
+
+	memset(pinfo, 0, sizeof(*pinfo));
+	pinfo->Model = g->name;
+	memcpy(pinfo->NandID, id, MAX_ID_LEN);
+	pinfo->DieCntPerChip = 1;
+	pinfo->SectCntPerPage = g->page >> SECTOR_SHIFT;
+	pinfo->PageCntPerBlk = g->ppb;
+	pinfo->BlkCntPerDie = g->blocks;
+	pinfo->OobSizePerPage = g->oob;
+	pinfo->OperationOpt = g->addr3 ? SPINAND_ONEDUMMY_AFTER_RANDOMREAD : 0;
+	pinfo->MaxEraseTimes = 50000;
+	pinfo->ecc_status_shift = g->ecc_shift;
+	pinfo->EccType = BITS_UNCOR_MASK;
+	pinfo->EccBits = g->ecc_bits;
+	pinfo->EccUncor = g->ecc_uncor;
+	pinfo->EccProtectedType = SIZE16_OFF4_LEN4_OFF8;
+	pinfo->BadBlockFlag = BAD_BLK_FLAG_FRIST_1_PAGE;
+	pr_info("%s (%02x %02x) is not in the table, from %s\n", g->name,
+			id[0], id[1], g == &onfi ?
+			"its ONFI parameter page" : "the shared one");
+	return pinfo;
+refuse:
+	chip->spi->max_speed_hz = hz;
 	return NULL;
 }
 
@@ -526,6 +637,7 @@ int aw_spinand_chip_detect(struct aw_spinand_chip *chip)
 	struct aw_spinand_phy_info *pinfo;
 	struct spinand_manufacture *m;
 	unsigned char id[MAX_ID_LEN] = {0xFF};
+	unsigned char id0[MAX_ID_LEN];
 	struct aw_spinand_chip_ops *ops = chip->ops;
 	int ret, dummy = 0;
 
@@ -547,9 +659,13 @@ retry:
 not_detect:
 	/* retry with dummy */
 	if (!dummy) {
+		memcpy(id0, id, MAX_ID_LEN);
 		dummy++;
 		goto retry;
 	}
+	pinfo = aw_spinand_generic_detect(chip, id0, id);
+	if (pinfo)
+		goto detect;
 	pr_info("not match spinand: %x %x\n",
 			*(__u32 *)id,
 			*((__u32 *)id + 1));
