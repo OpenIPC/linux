@@ -8,6 +8,8 @@
 #include <linux/clk.h>
 #include <linux/dma-mapping.h>
 #include <linux/slab.h>
+#include <linux/log2.h>
+#include <linux/sizes.h>
 #include <asm/io.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
@@ -381,6 +383,102 @@ static void lotus_fmc100_spinor_setup(struct lotus_fmc_spinor *spinor,
 		LOTUS_FMC100_OP_CTRL_WR_OPCODE(reg->cmd);
 }
 
+static struct spinor_flash_dev lotus_fmc100_spinor_generic;
+static char lotus_fmc100_spinor_generic_name[16];
+static struct spinor_driver lotus_fmc100_spinor_drv_4b;
+static struct spinor_chip_xfer lotus_fmc100_spinor_xfer_4b = {
+	.read = SPIFLASH_XFER(SPINOR_OP_READ_4B, 0, 0, 12),
+	.write = SPIFLASH_XFER(SPINOR_OP_PP_4B, 0, 256, 12),
+	.erase = SPIFLASH_XFER(SPINOR_OP_SE_64K_4B, 0, SZ_64K, 12),
+};
+static struct spinor_chip_xfer lotus_fmc100_spinor_xfer_3b = {
+	.read = SPIFLASH_XFER(SPINOR_OP_READ, 0, 0, 12),
+	.write = SPIFLASH_XFER(SPINOR_OP_PP, 0, 256, 12),
+	.erase = SPIFLASH_XFER(SPINOR_OP_SE, 0, SZ_64K, 12),
+};
+
+static int lotus_fmc100_spinor_4addr_none(struct flash_regop *regop)
+{
+	return 0;
+}
+
+static void lotus_fmc100_spinor_sfdp(struct lotus_fmc_spinor *spinor, u32 addr,
+				     u8 *buf, int len)
+{
+	struct flash_regop_info info = {0};
+
+	info.priv = spinor->regop->priv;
+	info.cmd = 0x5a;
+	info.nr_cmd = 1;
+	info.addrl = addr;
+	info.addr_cycle = 3;
+	info.dummy = 1;
+	info.buf = buf;
+	info.sz_buf = len;
+	spinor->regop->read_reg(&info);
+}
+
+static u64 lotus_fmc100_spinor_sfdp_size(struct lotus_fmc_spinor *spinor)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp;
+	int i, n;
+
+	lotus_fmc100_spinor_sfdp(spinor, 0, hdr, sizeof(hdr));
+	if (memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		lotus_fmc100_spinor_sfdp(spinor, 8 + i * 8, ph, sizeof(ph));
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		lotus_fmc100_spinor_sfdp(spinor, ptp, bfpt, sizeof(bfpt));
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static struct spinor_flash_dev *lotus_fmc100_spinor_generic_dev(struct lotus_fmc_spinor *spinor,
+								int cs, u8 *id)
+{
+	struct spinor_flash_dev *dev = &lotus_fmc100_spinor_generic;
+	const char *how = "its SFDP";
+	u8 cap = id[2];
+	u64 size;
+
+	if (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff)
+		return NULL;
+
+	size = lotus_fmc100_spinor_sfdp_size(spinor);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		pr_err("cs%d JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+		       cs, id[0], id[1], id[2]);
+		return NULL;
+	}
+	snprintf(lotus_fmc100_spinor_generic_name, sizeof(lotus_fmc100_spinor_generic_name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	dev->name = lotus_fmc100_spinor_generic_name;
+	memcpy(dev->id, id, 3);
+	dev->id_len = 3;
+	dev->chipsize = size;
+	dev->erasesize = SZ_64K;
+	pr_info("cs%d JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		cs, id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
+	return dev;
+}
+
 static int lotus_fmc100_spinor_probe_device(struct lotus_fmc_spinor *spinor)
 {
 	int nrchip;
@@ -417,6 +515,8 @@ static int lotus_fmc100_spinor_probe_device(struct lotus_fmc_spinor *spinor)
 
 		if (!spinor->nr_chips) {
 			flash_dev = spinor_match_id(id, sizeof(id));
+			if (flash_dev == NULL)
+				flash_dev = lotus_fmc100_spinor_generic_dev(spinor, nrchip, id);
 			if (flash_dev == NULL) {
 				pr_info("Can't recognize this chip(cs%d).\n", nrchip);
 				return -EINVAL;
@@ -435,6 +535,13 @@ static int lotus_fmc100_spinor_probe_device(struct lotus_fmc_spinor *spinor)
 			else
 				spinor->addr_cycle = 3;
 
+			if (flash_dev == &lotus_fmc100_spinor_generic && spinor->addr_cycle == 4) {
+				lotus_fmc100_spinor_drv_4b = *spinor->drv;
+				lotus_fmc100_spinor_drv_4b.entry_4addr = lotus_fmc100_spinor_4addr_none;
+				lotus_fmc100_spinor_drv_4b.exit_4addr = lotus_fmc100_spinor_4addr_none;
+				spinor->drv = &lotus_fmc100_spinor_drv_4b;
+			}
+
 			continue;
 		}
 
@@ -448,8 +555,13 @@ static int lotus_fmc100_spinor_probe_device(struct lotus_fmc_spinor *spinor)
 		return -EINVAL;
 
 	/* anytime, there is a default value return. */
-	chip_xfer = spinor_get_xfer(lotus_fmc100_spinor_chip_xfer,
-				    (char *)flash_dev->id, flash_dev->id_len);
+	if (flash_dev != &lotus_fmc100_spinor_generic)
+		chip_xfer = spinor_get_xfer(lotus_fmc100_spinor_chip_xfer,
+					    (char *)flash_dev->id, flash_dev->id_len);
+	else if (spinor->addr_cycle == 4)
+		chip_xfer = &lotus_fmc100_spinor_xfer_4b;
+	else
+		chip_xfer = &lotus_fmc100_spinor_xfer_3b;
 
 	lotus_fmc100_spinor_setup(spinor, chip_xfer);
 
