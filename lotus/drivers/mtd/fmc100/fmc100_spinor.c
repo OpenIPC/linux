@@ -21,6 +21,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 static int lotus_fmc100_spinor_read_sr(struct flash_regop *regop)
 {
@@ -348,7 +354,7 @@ static void lotus_fmc100_spinor_setup(struct lotus_fmc_spinor *spinor,
 
 	spinor->erasesize = xfer->size;
 	reg->cmd = xfer->cmd;
-	reg->clock = xfer->clock * 2000000;
+	reg->clock = min(xfer->clock * 2000000, 2 * CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	reg->dummy = xfer->dummy;
 
 	/* setup read config */
@@ -358,6 +364,8 @@ static void lotus_fmc100_spinor_setup(struct lotus_fmc_spinor *spinor,
 	reg->clock = xfer->clock * 2000000;
 	reg->cmd = lotus_fmc100_spinor_no_quad(xfer->cmd);
 	reg->dummy = reg->cmd == xfer->cmd ? xfer->dummy : 1;
+	reg->clock = min(reg->clock, 2 * (reg->cmd == SPINOR_OP_READ || reg->cmd == SPINOR_OP_READ_4B ?
+			 min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000) : CONFIG_OPENIPC_FLASH_READ_HZ));
 
 	reg->op_cfg = LOTUS_FMC100_OP_CFG_ADDR_NUM(spinor->addr_cycle) |
 		LOTUS_FMC100_OP_CFG_DUMMY_NUM(reg->dummy) |
@@ -370,7 +378,7 @@ static void lotus_fmc100_spinor_setup(struct lotus_fmc_spinor *spinor,
 	xfer = chip_xfer->write;
 	reg = &spinor->xfer.write;
 
-	reg->clock = xfer->clock * 2000000;
+	reg->clock = min(xfer->clock * 2000000, 2 * CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	reg->cmd = lotus_fmc100_spinor_no_quad(xfer->cmd);
 	reg->dummy = xfer->dummy;
 

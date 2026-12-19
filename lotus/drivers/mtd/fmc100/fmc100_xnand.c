@@ -20,6 +20,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 struct page_info {
 	int page_addr;
@@ -1611,6 +1617,7 @@ static void lotus_fmc100_spinand_set_xfer(struct lotus_fmc_xnand *xnand)
 		xnand->id, sizeof(xnand->id));
 
 	xnand->clk_rate = xfer->clock  * 2000000;
+	xnand->clk_rate = min_t(ulong, xnand->clk_rate, 2 * CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	read = &xnand->reg.read;
 
