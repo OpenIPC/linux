@@ -28,6 +28,9 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
 #ifdef CONFIG_DEBUG_FS
 #include <linux/debugfs.h>
 #endif
@@ -670,7 +673,7 @@ int dw_ahb_spi_add_host(struct device *dev, struct dw_spi *dws)
 	master->set_cs = dw_ahb_spi_set_cs;
 	master->transfer_one = dw_spi_transfer_one;
 	master->handle_err = dw_spi_handle_err;
-	master->max_speed_hz = dws->max_freq;
+	master->max_speed_hz = min_t(u32, dws->max_freq, CONFIG_OPENIPC_FLASH_READ_HZ);
 	master->dev.of_node = dev->of_node;
 	master->flags = SPI_MASTER_GPIO_SS;
 
