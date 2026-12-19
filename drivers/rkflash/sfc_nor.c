@@ -5,6 +5,9 @@
 #include <linux/bug.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
+#include <linux/log2.h>
+#include <linux/sizes.h>
+#include <linux/string.h>
 #include <asm/string.h>
 
 #include "rkflash_debug.h"
@@ -591,7 +594,7 @@ int snor_read_id(u8 *data)
 	return ret;
 }
 
-static int snor_read_parameter(u32 addr, u8 *data)
+static int snor_read_parameter(u32 addr, u8 *data, u32 size)
 {
 	int ret;
 	struct rk_sfc_op op;
@@ -603,9 +606,35 @@ static int snor_read_parameter(u32 addr, u8 *data)
 
 	op.sfctrl.d32 = 0;
 
-	ret = sfc_request(&op, addr, data, 1);
+	ret = sfc_request(&op, addr, data, size);
 
 	return ret;
+}
+
+static u64 snor_sfdp_size(void)
+{
+	u8 hdr[8] __aligned(4), ph[8] __aligned(4), bfpt[8] __aligned(4);
+	u32 dw2, ptp;
+	int i, n;
+
+	if (snor_read_parameter(0, hdr, sizeof(hdr)) != SFC_OK ||
+	    memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		if (snor_read_parameter(8 + i * 8, ph, sizeof(ph)) != SFC_OK)
+			return 0;
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		if (snor_read_parameter(ptp, bfpt, sizeof(bfpt)) != SFC_OK)
+			return 0;
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
 }
 
 u32 snor_get_capacity(struct SFNOR_DEV *p_dev)
@@ -633,7 +662,7 @@ static void *snor_flash_info_adjust(struct flash_info *spi_flash_info)
 
 	if (spi_flash_info->id == 0xc84019) {
 		addr = 0x09;
-		snor_read_parameter(addr, &para_version);
+		snor_read_parameter(addr, &para_version, 1);
 		if (para_version == 0x06) {
 			spi_flash_info->QE_bits = 9;
 			spi_flash_info->prog_cmd_4 = 0x34;
@@ -704,7 +733,9 @@ static int snor_parse_flash_table(struct SFNOR_DEV *p_dev,
 int snor_init(struct SFNOR_DEV *p_dev)
 {
 	struct flash_info *g_spi_flash_info;
+	const char *how = "its SFDP";
 	u8 id_byte[5];
+	u64 size;
 
 	if (!p_dev)
 		return SFC_PARAM_ERR;
@@ -722,9 +753,27 @@ int snor_init(struct SFNOR_DEV *p_dev)
 	if (g_spi_flash_info) {
 		snor_parse_flash_table(p_dev, g_spi_flash_info);
 	} else {
+		snor_reset_device();
+		size = snor_sfdp_size();
+		if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+			how = "its JEDEC id";
+			size = 0;
+			if (id_byte[2] >= 0x14 && id_byte[2] <= 0x1c)
+				size = 1ULL << id_byte[2];
+			else if (id_byte[2] >= 0x20 && id_byte[2] <= 0x22)
+				size = 1ULL << (id_byte[2] - 6);
+		}
+		if (!size) {
+			rkflash_print_error("sfc nor id %02x%02x%02x: no SFDP and no size in the id\n",
+					    id_byte[0], id_byte[1], id_byte[2]);
+			return SFC_ERROR;
+		}
+		rkflash_print_error("sfc nor id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+				    id_byte[0], id_byte[1], id_byte[2],
+				    (unsigned long long)(size >> 10), how);
 		p_dev->manufacturer = id_byte[0];
 		p_dev->mem_type = id_byte[1];
-		p_dev->capacity = 1 << (id_byte[2] - 9);
+		p_dev->capacity = size >> 9;
 		p_dev->QE_bits = 0;
 		p_dev->blk_size = NOR_SECS_BLK;
 		p_dev->page_size = NOR_SECS_PAGE;
@@ -736,7 +785,13 @@ int snor_init(struct SFNOR_DEV *p_dev)
 		p_dev->prog_addr_lines = DATA_LINES_X1;
 		p_dev->read_lines = DATA_LINES_X1;
 		p_dev->write_status = snor_write_status;
-		snor_reset_device();
+		if (size > SZ_16M) {
+			p_dev->read_cmd = 0x13;
+			p_dev->prog_cmd = 0x12;
+			p_dev->sec_erase_cmd = 0x21;
+			p_dev->blk_erase_cmd = 0xDC;
+			p_dev->addr_mode = ADDR_MODE_4BYTE;
+		}
 	}
 
 	rkflash_print_info("addr_mode: %x\n", p_dev->addr_mode);
@@ -778,6 +833,8 @@ int snor_reinit_from_table_packet(struct SFNOR_DEV *p_dev,
 	g_spi_flash_info.block_erase_cmd = packet->block_erase_cmd;
 	g_spi_flash_info.feature = packet->feature;
 	g_spi_flash_info.density = id_byte[2] - 9;
+	if (!snor_get_flash_info(id_byte))
+		g_spi_flash_info.density = ilog2(p_dev->capacity);
 	g_spi_flash_info.QE_bits = packet->QE_bits;
 
 	ret = snor_parse_flash_table(p_dev, &g_spi_flash_info);
