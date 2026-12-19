@@ -22,6 +22,7 @@
 #include <linux/of_platform.h>
 #include <linux/spi/flash.h>
 #include <linux/mtd/spi-nor.h>
+#include <asm/unaligned.h>
 
 /* Define max times to check status register before we give up. */
 
@@ -1410,6 +1411,100 @@ static const struct flash_info spi_nor_ids[] = {
 	{ },
 };
 
+static struct flash_info spi_nor_generic;
+static char spi_nor_generic_name[16];
+
+static int spi_nor_generic_sfdp(struct spi_nor *nor, void *buf, u32 addr, size_t len)
+{
+	u8 opcode = nor->read_opcode, dummy = nor->read_dummy, width = nor->addr_width;
+	enum spi_nor_protocol proto = nor->read_proto;
+	ssize_t ret;
+
+	if (nor->prepare && nor->prepare(nor, SPI_NOR_OPS_READ))
+		return -EIO;
+	nor->read_opcode = SPINOR_OP_RDSFDP;
+	nor->read_dummy = 8;
+	nor->addr_width = 3;
+	nor->read_proto = SNOR_PROTO_1_1_1;
+	ret = nor->read(nor, addr, len, buf);
+	nor->read_opcode = opcode;
+	nor->read_dummy = dummy;
+	nor->addr_width = width;
+	nor->read_proto = proto;
+	if (nor->unprepare)
+		nor->unprepare(nor, SPI_NOR_OPS_READ);
+	return ret == len ? 0 : -EIO;
+}
+
+static u64 spi_nor_generic_sfdp_size(struct spi_nor *nor, bool *sect_4k)
+{
+	u8 hdr[8], ph[8];
+	u32 bfpt[2], ptp;
+	u64 bits;
+	int i, n;
+
+	if (spi_nor_generic_sfdp(nor, hdr, 0, sizeof(hdr)) ||
+	    get_unaligned_le32(hdr) != 0x50444653)
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		if (spi_nor_generic_sfdp(nor, ph, 8 + i * 8, sizeof(ph)))
+			return 0;
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		if (spi_nor_generic_sfdp(nor, bfpt, ptp, sizeof(bfpt)))
+			return 0;
+		bfpt[0] = le32_to_cpu(bfpt[0]);
+		bfpt[1] = le32_to_cpu(bfpt[1]);
+		if (bfpt[1] & BIT(31))
+			bits = (bfpt[1] & 0x7fffffff) < 64 ? 1ULL << (bfpt[1] & 0x7fffffff) : 0;
+		else
+			bits = (u64)bfpt[1] + 1;
+		*sect_4k = (bfpt[0] & 3) == 1 && ((bfpt[0] >> 8) & 0xff) == SPINOR_OP_BE_4K;
+		return bits >> 3;
+	}
+	return 0;
+}
+
+static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const u8 *id)
+{
+	struct flash_info *info = &spi_nor_generic;
+	bool sect_4k = false;
+	u64 size;
+	u8 cap = id[2];
+	const char *how = "its SFDP";
+
+	size = spi_nor_generic_sfdp_size(nor, &sect_4k);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		sect_4k = false;
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		dev_err(nor->dev, "JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+			id[0], id[1], id[2]);
+		return ERR_PTR(-ENODEV);
+	}
+	snprintf(spi_nor_generic_name, sizeof(spi_nor_generic_name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	memset(info, 0, sizeof(*info));
+	info->name = spi_nor_generic_name;
+	memcpy(info->id, id, 3);
+	info->id_len = 3;
+	info->sector_size = SZ_64K;
+	info->n_sectors = size >> 16;
+	info->page_size = 256;
+	info->flags = (sect_4k ? SECT_4K : 0) | (size > SZ_16M ? SPI_NOR_4B_OPCODES : 0);
+	dev_info(nor->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		 id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
+	return info;
+}
+
 static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 {
 	int			tmp;
@@ -1434,6 +1529,8 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 				return &spi_nor_ids[tmp];
 		}
 	}
+	if (memchr_inv(id, 0x00, 3) && memchr_inv(id, 0xff, 3))
+		return spi_nor_generic_info(nor, id);
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %02x, %02x, %02x\n",
 		id[0], id[1], id[2]);
 	return ERR_PTR(-ENODEV);
