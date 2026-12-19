@@ -62,7 +62,7 @@ static const char *sysaxi_mux_p[] __initconst = {
 	"24m", "200m"};
 static const char *sysapb_mux_p[] __initconst = {"24m", "50m"};
 static const char *uart_mux_p[] __initconst = {"24m", "6m"};
-static const char *fmc_mux_p[] __initconst = {"24m", "100", "150m", "200m", "300m", "360m"};
+static const char *fmc_mux_p[] __initconst = {"24m", "100m", "150m", "200m", "300m", "360m"};
 static const char *mmc_mux_p[] __initdata = {
 	"100k", "400k", "25m", "50m", "90m", "112m", "150m"};
 static const char *eth_mux_p[] __initconst = {"100m", "54m"};
