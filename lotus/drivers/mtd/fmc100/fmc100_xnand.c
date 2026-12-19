@@ -11,6 +11,7 @@
 #include <linux/platform_device.h>
 #include <linux/delay.h>
 #include <linux/lotus/flash_stats.h>
+#include <linux/mtd/openipc-spinand.h>
 
 #include "../nand/raw/internals.h"
 #include "../lotus_flash.h"
@@ -1607,6 +1608,105 @@ static int lotus_fmc100_nand_read_ahead(void *arg, int pageindex, int *skip_page
 }
 /******************************************************************************/
 
+static struct nand_flash_dev lotus_fmc100_spinand_generic[2];
+
+static u8 lotus_fmc100_spinand_feature(struct lotus_fmc_xnand *xnand, bool set, u8 value)
+{
+	struct flash_regop_info info = {0};
+
+	info.priv = xnand->host;
+	info.cmd = set ? SPINAND_OP_WRSR : SPINAND_OP_RDSR;
+	info.nr_cmd = 1;
+	info.addrl = 0xb0;
+	info.addr_cycle = 1;
+	info.buf = &value;
+	info.sz_buf = 1;
+	if (set)
+		xnand->regop->write_reg(&info);
+	else
+		xnand->regop->read_reg(&info);
+
+	return value;
+}
+
+static int lotus_fmc100_spinand_onfi(struct lotus_fmc_xnand *xnand,
+				     struct openipc_spinand *g)
+{
+	struct flash_regop_info info = {0};
+	u8 buf[3 * 256];
+	u8 feature;
+	int ret = -1;
+
+	feature = lotus_fmc100_spinand_feature(xnand, false, 0);
+	lotus_fmc100_spinand_feature(xnand, true, (feature | 0x40) & ~0x10);
+	if (xnand->regop->wait_device_ready(xnand->regop))
+		goto out;
+
+	info.priv = xnand->host;
+	info.cmd = SPINAND_OP_PGRD;
+	info.nr_cmd = 1;
+	info.addrl = 1;
+	info.addr_cycle = 3;
+	xnand->regop->read_reg(&info);
+	if (xnand->regop->wait_device_ready(xnand->regop))
+		goto out;
+
+	info.cmd = SPINAND_OP_READ;
+	info.addrl = 0;
+	info.addr_cycle = 2;
+	info.dummy = 1;
+	info.buf = buf;
+	info.sz_buf = sizeof(buf);
+	xnand->regop->read_reg(&info);
+	if (info.sz_buf == sizeof(buf))
+		ret = openipc_spinand_onfi(buf, sizeof(buf), g);
+out:
+	lotus_fmc100_spinand_feature(xnand, true, feature);
+	xnand->regop->wait_device_ready(xnand->regop);
+
+	return ret;
+}
+
+static int lotus_fmc100_spinand_generic_dev(struct lotus_fmc_xnand *xnand)
+{
+	static struct openipc_spinand onfi;
+	struct nand_flash_dev *d = lotus_fmc100_spinand_generic;
+	const struct openipc_spinand *g;
+	u8 *id = xnand->id;
+
+	g = openipc_spinand_find(id, sizeof(xnand->id), 0);
+	if (!g && !lotus_fmc100_spinand_onfi(xnand, &onfi))
+		g = &onfi;
+	if (!g) {
+		pr_err(DEVNAME ": SPI NAND 0x%02X 0x%02X is not in any table and no ONFI parameter page\n",
+			id[0], id[1]);
+		return -ENODEV;
+	}
+	if (g->planes > 1) {
+		pr_err(DEVNAME ": %s (0x%02X 0x%02X) has two planes, which this driver cannot address\n",
+			g->name, id[0], id[1]);
+		return -ENODEV;
+	}
+	if (g->page != xnand->pagesize || (g->page != SZ_2K && g->page != SZ_4K) ||
+	    g->ppb != 64 || g->oob < g->page / 32 || !is_power_of_2(g->blocks)) {
+		pr_err(DEVNAME ": %s (0x%02X 0x%02X): %u-byte pages, %u a block, %u blocks, %u-byte OOB, which this driver cannot drive with its %u-byte page\n",
+			g->name, id[0], id[1], g->page, g->ppb, g->blocks, g->oob, xnand->pagesize);
+		return -ENODEV;
+	}
+
+	d->name = (char *)g->name;
+	memcpy(d->id, id, g == &onfi ? 2 : g->id_len);
+	d->id_len = g == &onfi ? 2 : g->id_len;
+	d->pagesize = g->page;
+	d->erasesize = g->page * g->ppb;
+	d->chipsize = ((u64)g->page * g->ppb * g->blocks) >> 20;
+	d->oobsize = g->page / 32;
+	pr_info(DEVNAME ": %s (0x%02X 0x%02X) is not in the table, from %s\n", g->name,
+		id[0], id[1], g == &onfi ? "its ONFI parameter page" : "the shared one");
+
+	return 0;
+}
+
 static void lotus_fmc100_spinand_set_xfer(struct lotus_fmc_xnand *xnand)
 {
 	struct spinand_chip_xfer *xfer;
@@ -1622,6 +1722,10 @@ static void lotus_fmc100_spinand_set_xfer(struct lotus_fmc_xnand *xnand)
 	read = &xnand->reg.read;
 
 	rdatapin = (xfer->datapin >> 0) & 0xf;
+	if (lotus_fmc100_spinand_generic[0].name) {
+		xnand->clk_rate = min_t(ulong, xnand->clk_rate, 2 * CONFIG_OPENIPC_FLASH_WRITE_HZ);
+		rdatapin = 1;
+	}
 	if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (rdatapin < 1 || rdatapin > 2 ||
 	    rdatapin > CONFIG_OPENIPC_FLASH_WIDTH))
 		rdatapin = CONFIG_OPENIPC_FLASH_WIDTH >= 2 ? 2 : 1;
@@ -1645,7 +1749,7 @@ static void lotus_fmc100_spinand_set_xfer(struct lotus_fmc_xnand *xnand)
 	write = &xnand->reg.write;
 
 	wdatapin = (xfer->datapin >> 4) & 0xf;
-	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4 || lotus_fmc100_spinand_generic[0].name)
 		wdatapin = 1;
 	if (wdatapin == 1) {
 		write->op_cfg = LOTUS_FMC100_OP_CFG_MEM_IFTYPE_STD;
@@ -1821,6 +1925,10 @@ static int lotus_fmc100_xnand_probe_device(struct platform_device *pdev,
 
 		break;
 	}
+
+	if (!nand_dev->name && xnand->ifmode == LOTUS_FMC_IFMODE_SPINAND &&
+	    !lotus_fmc100_spinand_generic_dev(xnand))
+		nand_dev = nand_id_table = lotus_fmc100_spinand_generic;
 
 	if (!nand_dev->name)
 		return -ENODEV;
