@@ -16,6 +16,13 @@
 #include "../nfc_gen.h"
 #include "fmc100.h"
 
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 /*****************************************************************************/
 static void fmc100_switch_to_spi_nand(struct fmc_host *host)
 {
@@ -62,6 +69,8 @@ static void fmc100_operation_config(struct fmc_host *host, int op)
 		break;
 	}
 
+	clkrate = min_t(u_long, clkrate, 2 * (op == OP_STYPE_READ ?
+			CONFIG_OPENIPC_FLASH_READ_HZ : CONFIG_OPENIPC_FLASH_WRITE_HZ));
 	ret = clk_set_rate(host->clk, clkrate);
 	if (WARN_ON(ret)) {
 		pr_err("clk_set_rate failed: %d\n", ret);
