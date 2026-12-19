@@ -1506,6 +1506,71 @@ static int spi_nor_check(struct spi_nor *nor)
 	return 0;
 }
 
+static int read_sr3(struct spi_nor *nor)
+{
+	int ret;
+	u8 val;
+
+	ret = nor->read_reg(nor, 0x15, &val, 1);
+	if (ret < 0) {
+		dev_err(nor->dev, "error %d reading SR3\n", ret);
+		return ret;
+	}
+
+	return val;
+}
+
+static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, int *sr)
+{
+	sr[0] = read_sr(nor);
+	sr[1] = sr2 ? read_cr(nor) : 0;
+	sr[2] = sr2 ? read_sr3(nor) : 0;
+
+	return sr[0] < 0 || sr[1] < 0 || sr[2] < 0;
+}
+
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	u8 mfr = JEDEC_MFR(nor->info);
+	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == 0x9d;
+	bool sp = mfr == SNOR_MFR_SPANSION || mfr == 0x34;
+	bool sr2 = !mx && !sp && mfr != SNOR_MFR_MICRON;
+	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+		  SR_BP0 | SR_BP1 | SR_BP2 | SR_TB | SR_SRWD | (mx ? 0 : BIT(6));
+	int sr[3], err;
+
+	if (spi_nor_read_wp(nor, sr2, sr))
+		return;
+
+	write_enable(nor);
+	err = nor->write_reg(nor, 0x98, NULL, 0);
+	err |= spi_nor_wait_till_ready(nor);
+
+	if ((sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0)))) {
+		u8 sr1 = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
+
+		write_enable(nor);
+		if (sr2)
+			err |= write_sr_cr(nor, sr1 | (sr[1] & ~(BIT(6) | BIT(0))) << 8);
+		else
+			err |= write_sr(nor, sr1);
+		err |= spi_nor_wait_till_ready(nor);
+	}
+
+	if (sr[2] & BIT(2)) {
+		write_enable(nor);
+		nor->cmd_buf[0] = sr[2] & ~BIT(2);
+		err |= nor->write_reg(nor, 0x11, nor->cmd_buf, 1);
+		err |= spi_nor_wait_till_ready(nor);
+	}
+
+	err |= spi_nor_read_wp(nor, sr2, sr);
+	if (err || (sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0))) ||
+	    (sr[2] & BIT(2)))
+		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
+			 sr[0], sr[1], sr[2]);
+}
+
 static int spi_nor_init(struct spi_nor *nor)
 {
 	const struct  flash_info *info = nor->info;
@@ -1523,6 +1588,8 @@ static int spi_nor_init(struct spi_nor *nor)
 		write_sr(nor, 0);
 		spi_nor_wait_till_ready(nor);
 	}
+
+	spi_nor_clear_wp(nor);
 
 	if (nor->flash_read == SPI_NOR_QUAD && info->flags & SPI_NOR_QUAD_READ) {
 		err = set_quad_mode(nor, info);
