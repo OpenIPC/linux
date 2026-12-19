@@ -32,6 +32,12 @@
 #include "../../hifmc_common.h"
 #include "../hinfc_gen.h"
 #include "hifmc100.h"
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 #include <linux/mtd/openipc-spinand.h>
 
 #ifdef CONFIG_ARCH_HI3521A
@@ -1082,6 +1088,9 @@ static void hifmc100_map_spi_op(struct hifmc_spi *spi)
 	const char *clk_num[] = {"24", "75", "125", "150", "200"};
 
 	FMC_PR(BT_DBG, "\t||*-Start Get SPI operation iftype & clock\n");
+	spi->write->clock = min(spi->write->clock, CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000U);
+	spi->erase->clock = min(spi->erase->clock, CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000U);
+	spi->read->clock = min(spi->read->clock, CONFIG_OPENIPC_FLASH_READ_HZ / 1000000U);
 
 	for (ix = 0; iftype_write[ix]; ix += 2) {
 		if (spi->write->iftype == iftype_write[ix]) {
