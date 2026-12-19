@@ -48,6 +48,12 @@ typedef enum {
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 #define SFC_ERR  (1)
 #define SFC_INFO (2)
@@ -6791,6 +6797,7 @@ static int ak_sfc_probe(struct platform_device *pdev)
     ret = of_property_read_u32(dev->of_node, "sfc-frequency", &c->freq);
     if (ret)
         c->freq = clk_get_rate(c->clk);
+    c->freq = min_t(u32, c->freq, CONFIG_OPENIPC_FLASH_READ_HZ);
 
     /*
     ret = reset_control_assert(c->rstc);
