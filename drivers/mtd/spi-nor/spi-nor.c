@@ -1294,6 +1294,36 @@ static const struct flash_info spi_nor_generic_flash = {
 
 static int spi_nor_check_sfdp_signature(struct spi_nor *nor);
 
+static struct flash_info spi_nor_capacity_flash;
+static char spi_nor_capacity_name[16];
+
+static const struct flash_info *spi_nor_capacity_info(struct spi_nor *nor, const u8 *id)
+{
+	struct flash_info *info = &spi_nor_capacity_flash;
+	u8 cap = id[2];
+	u64 size = 0;
+
+	if (cap >= 0x14 && cap <= 0x1c)
+		size = 1ULL << cap;
+	else if (cap >= 0x20 && cap <= 0x22)
+		size = 1ULL << (cap - 6);
+	if (!size)
+		return NULL;
+	snprintf(spi_nor_capacity_name, sizeof(spi_nor_capacity_name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	memset(info, 0, sizeof(*info));
+	info->name = spi_nor_capacity_name;
+	memcpy(info->id, id, 3);
+	info->id_len = 3;
+	info->sector_size = SZ_64K;
+	info->n_sectors = size >> 16;
+	info->page_size = 256;
+	info->flags = size > SZ_16M ? SPI_NOR_4B_OPCODES : 0;
+	dev_info(nor->dev, "JEDEC id %02x%02x%02x is not in the table and has no SFDP: %llu KiB from its id\n",
+		 id[0], id[1], id[2], (unsigned long long)(size >> 10));
+	return info;
+}
+
 static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 {
 	int			tmp;
@@ -1315,6 +1345,11 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 	}
 	if (!spi_nor_check_sfdp_signature(nor))
 		return &spi_nor_generic_flash;
+	if (memchr_inv(id, 0x00, 3) && memchr_inv(id, 0xff, 3)) {
+		info = spi_nor_capacity_info(nor, id);
+		if (info)
+			return info;
+	}
 
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %02x, %02x, %02x\n",
 		id[0], id[1], id[2]);
