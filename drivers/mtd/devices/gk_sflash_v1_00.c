@@ -28,6 +28,7 @@
 #include <linux/math64.h>
 #include <linux/of.h>
 #include <linux/delay.h>
+#include <linux/log2.h>
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
@@ -42,6 +43,7 @@
 #include <mach/hardware.h>
 /*include write and read function*/
 #include <asm/io.h>
+#include <asm/sizes.h>
 #include <mach/flash.h>
 
 #include "gk_sflash_v1_00.h"
@@ -1047,6 +1049,122 @@ static u32 sflash_Unlock(goke_sflash_dev_s *device)
     return(0);
 }
 
+static goke_sflash_dev_s sflash_device_generic =
+{
+    /* manufacture_ID   */ 0x00,
+    /* device_ID        */ 0x0000,
+    /* manufacture_name */ "JEDEC",
+    /* device_name      */ NULL,
+    /* device_bytes     */ 0,
+    /* sector_count     */ 0,
+    /* sector_bytes     */ SZ_64K,
+    /* sector_pages     */ 256,
+    /* page_bytes       */ 256,
+    /* commands         */ &sflash_commands_wb,
+    /* feature          */ GD_SFLASH_1X_WRITE | GD_SFLASH_1X_READ,
+    /* lock_mask        */ 0xFC79,
+    /* io4_mask         */ 0xFFFF,
+    /* channel          */ 0x0,
+};
+static char sflash_device_generic_name[16];
+
+static void sflash_read_sfdp(u32 addr, u8 *buf, u32 len)
+{
+    goke_sflash_command_s   sflash_cmd;
+    u32 cmd_bit_set;
+    u32 data;
+
+    cmd_bit_set = (0x5A |
+        SFLASH_SEND_CMD|
+        SFLASH_SEND_ADDR_BYTE_NUM_3|
+        SFLASH_SEND_DUMMY_BYTE_NUM_1|
+        SFLASH_RWN_READ|
+        SFLASH_CMD_MODE_1X|
+        SFLASH_ADDR_DUMMY_CYCLE_NUM_0|
+        SFLASH_DATA_CYCLE_NUM_0|
+        SFLASH_TRANSFER_BYTE_NUM_4|
+        SFLASH_HOLD_TIME_100ns
+        );
+    sflash_cmd_bit_set(&sflash_cmd, &cmd_bit_set);
+    sflash_set_command(sflash_cmd.all);
+    sflash_set_data(addr);
+    for (; len >= 4; len -= 4)
+    {
+        data = sflash_get_data();
+        *buf++ = data >> 24;
+        *buf++ = data >> 16;
+        *buf++ = data >> 8;
+        *buf++ = data;
+    }
+}
+
+static u64 sflash_sfdp_size(void)
+{
+    u8 hdr[8], ph[8], bfpt[8];
+    u32 dw2, ptp;
+    int i, n;
+
+    sflash_read_sfdp(0, hdr, sizeof(hdr));
+    if (memcmp(hdr, "SFDP", 4))
+        return 0;
+    n = hdr[6] + 1;
+    for (i = 0; i < n && i < 8; i++)
+    {
+        sflash_read_sfdp(8 + i * 8, ph, sizeof(ph));
+        if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+            continue;
+        ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+        sflash_read_sfdp(ptp, bfpt, sizeof(bfpt));
+        dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+        if (dw2 & BIT(31))
+            return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+        return ((u64)dw2 + 1) >> 3;
+    }
+    return 0;
+}
+
+static goke_sflash_dev_s *sflash_generic_device(u32 sflash_data)
+{
+    goke_sflash_dev_s *device = &sflash_device_generic;
+    const char *how = "its SFDP";
+    u8 ids[3];
+    u64 size;
+
+    ids[0] = (sflash_data >> 16) & 0xff;
+    ids[1] = (sflash_data >> 8) & 0xff;
+    ids[2] = sflash_data & 0xff;
+    if ((ids[0] == 0x00 && ids[1] == 0x00 && ids[2] == 0x00) ||
+        (ids[0] == 0xff && ids[1] == 0xff && ids[2] == 0xff))
+        return NULL;
+
+    size = sflash_sfdp_size();
+    if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size))
+    {
+        how = "its JEDEC id";
+        size = 0;
+        if (ids[2] >= 0x14 && ids[2] <= 0x1c)
+            size = 1ULL << ids[2];
+        else if (ids[2] >= 0x20 && ids[2] <= 0x22)
+            size = 1ULL << (ids[2] - 6);
+    }
+    if (!size)
+    {
+        printk(KERN_ERR "sflash: JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+            ids[0], ids[1], ids[2]);
+        return NULL;
+    }
+    snprintf(sflash_device_generic_name, sizeof(sflash_device_generic_name),
+        "jedec-%02x%02x%02x", ids[0], ids[1], ids[2]);
+    device->manufacture_ID = ids[0];
+    device->device_ID = ids[1] << 8 | ids[2];
+    device->device_name = sflash_device_generic_name;
+    device->device_bytes = min_t(u64, size, SZ_16M);
+    device->sector_count = device->device_bytes / SZ_64K;
+    printk(KERN_INFO "sflash: JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+        ids[0], ids[1], ids[2], (unsigned long long)(size >> 10), how);
+    return device;
+}
+
 static  goke_sflash_dev_s*  jedec_probe(struct platform_device *dev)
 {
     u32 sflash_data;
@@ -1342,7 +1460,13 @@ static  goke_sflash_dev_s*  jedec_probe(struct platform_device *dev)
 #endif
         }
     }
-    return NULL;
+    device = sflash_generic_device(sflash_data);
+    if (device)
+    {
+        device->channel = channel;
+        sflash_Unlock(device);
+    }
+    return device;
 }
 
 static u32 sflash_enable_io4(goke_sflash_dev_s* device )
@@ -2784,7 +2908,7 @@ static int mtd_flash_erase(struct mtd_info *mtd, struct erase_info *instr)
 #endif
 
     /* whole-chip erase? */
-    if (len == flash->mtd.size)
+    if (len == flash->mtd.size && flash->device != &sflash_device_generic)
     {
         if (sflash_erase_chip(flash->device))
         {
