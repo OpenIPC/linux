@@ -11,6 +11,12 @@
 */
 #include "nvt_flash_spi020_int.h"
 #include "nvt_flash_spi020_reg.h"
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 DEFINE_MUTEX(spi020_lock);
 /*
@@ -25,15 +31,16 @@ void nand_hw_init(struct drv_nand_dev_info *info)
 	union FLASH_CONTROL_REG flash_ctrl_reg;
 	unsigned long src_freq = 0;
 	int ratio = 6;
+	u32 freq = min_t(u32, info->flash_freq, CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	if (!IS_ERR(info->clk)) {
 
 		src_freq = clk_get_rate(info->clk);
-		if ((info->flash_freq*2) >= src_freq) {
+		if ((freq*2) >= src_freq) {
 			ratio = 2;
-		} else if ((info->flash_freq*4) >= src_freq) {
+		} else if ((freq*4) >= src_freq) {
 			ratio = 4;
-		} else if ((info->flash_freq*6) >= src_freq) {
+		} else if ((freq*6) >= src_freq) {
 			ratio = 6;
 		} else {
 			ratio = 8;
@@ -61,6 +68,8 @@ void nand_hw_init(struct drv_nand_dev_info *info)
 		flash_ctrl_reg.bit.CLK_DIV = 3;
 	}
 	info->clk_div = flash_ctrl_reg.bit.CLK_DIV;
+	info->clk_div_write = max_t(int, info->clk_div, clamp_t(int, DIV_ROUND_UP(src_freq, 2 * CONFIG_OPENIPC_FLASH_WRITE_HZ) - 1, 0, 3));
+	info->clk_div_plain = max_t(int, info->clk_div, clamp_t(int, DIV_ROUND_UP(src_freq, 2 * min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000)) - 1, 0, 3));
 	NAND_SETREG(info, FLASH_CONTROL_REG_OFS, flash_ctrl_reg.reg);
 	mutex_unlock(&spi020_lock);
 }
@@ -317,6 +326,11 @@ int nand_host_issue_transfer(struct drv_nand_dev_info *info, PFTSPI_TRANS p_tran
 
 	flash_ctrl_reg.reg = NAND_GETREG(info, FLASH_CONTROL_REG_OFS);
         flash_ctrl_reg.bit.CLK_DIV = info->clk_div;
+	if (!(p_trans->data_len && p_trans->data_dir == FIFO_DIR_READ))
+		flash_ctrl_reg.bit.CLK_DIV = info->clk_div_write;
+	else if (info->flash_type == NANDCTRL_SPI_NOR_TYPE &&
+		 (p_trans->command == FLASH_CMD_READ || p_trans->command == FLASH_CMD_READ_4BYTE))
+		flash_ctrl_reg.bit.CLK_DIV = info->clk_div_plain;
         NAND_SETREG(info, FLASH_CONTROL_REG_OFS, flash_ctrl_reg.reg);
 
 
