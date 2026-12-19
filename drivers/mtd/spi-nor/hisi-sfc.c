@@ -32,6 +32,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 #define FMC_OP_DMA			0x68
 
@@ -148,6 +154,12 @@ static int hisi_spi_nor_prep(struct spi_nor *nor, enum spi_nor_ops ops)
 		goto out;
 
 	clkrate = min_t(u32, priv->clkrate, nor->clkrate);
+	if (ops != SPI_NOR_OPS_READ)
+		clkrate = min_t(u32, clkrate, 2 * CONFIG_OPENIPC_FLASH_WRITE_HZ);
+	else if (nor->read_opcode == SPINOR_OP_READ || nor->read_opcode == SPINOR_OP_READ_4B)
+		clkrate = min_t(u32, clkrate, 2 * min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000));
+	else
+		clkrate = min_t(u32, clkrate, 2 * CONFIG_OPENIPC_FLASH_READ_HZ);
 	ret = clk_set_rate(host->clk, clkrate);
 	if (ret)
 		goto out;
