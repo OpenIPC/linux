@@ -39,6 +39,13 @@
 #include "../spi_ids.h"
 #include "hisfc350.h"
 
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 #define THREE_BYTE_ADDR_BOOT 0
 
 #ifdef CONFIG_ARCH_HI3516A
@@ -150,6 +157,15 @@ static void hisfc350_map_iftype_and_clock(struct hisfc_spi *spi)
 		SPI_IF_WRITE_QUAD_ADDR, HISFC350_IFCYCLE_QUAD_ADDR,
 		0, 0,
 	};
+
+	spi->read->clock = min_t(unsigned int, spi->read->clock,
+		(spi->read->cmd == SPI_CMD_READ ?
+		 min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000) :
+		 CONFIG_OPENIPC_FLASH_READ_HZ) / 1000000);
+	spi->write->clock = min_t(unsigned int, spi->write->clock,
+		CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000);
+	spi->erase->clock = min_t(unsigned int, spi->erase->clock,
+		CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000);
 
 	for (ix = 0; iftype_write[ix]; ix += 2) {
 		if (spi->write->iftype == iftype_write[ix]) {
