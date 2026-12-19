@@ -1786,10 +1786,23 @@ static int hifmc100_spi_nand_reg_read(struct hifmc_host *host, u8 cmd,
                  | OP_CFG_OEN_EN);
     hifmc_writel(host, FMC_DATA_NUM, FMC_DATA_NUM_CNT(len));
     hifmc_writel(host, FMC_OP, FMC_OP_CMD1_EN | FMC_OP_ADDR_EN
+                 | (dummy ? FMC_OP_DUMMY_EN : 0)
                  | (len ? FMC_OP_READ_DATA_EN : 0) | FMC_OP_REG_OP_START);
     FMC_CMD_WAIT_CPU_FINISH(host);
     hifmc100_ecc0_switch(host, DISABLE);
     return 0;
+}
+
+static int hifmc100_spi_nand_ready(struct hifmc_spi *spi)
+{
+    int i;
+
+    for (i = 0; i < 2000; i++) {
+        if (!(spi_nand_feature_op(spi, GET_OP, STATUS_ADDR, 0) & STATUS_OIP_MASK))
+            return 0;
+        udelay(10);
+    }
+    return -1;
 }
 
 static int hifmc100_spi_nand_onfi(struct hifmc_host *host, struct openipc_spinand *g)
@@ -1797,46 +1810,45 @@ static int hifmc100_spi_nand_onfi(struct hifmc_host *host, struct openipc_spinan
     struct hifmc_spi *spi = host->spi;
     u8 buf[3 * 256];
     u8 feature;
-    int i, ret;
+    int i, ret = -1;
 
     spi->host = host;
     feature = spi_nand_feature_op(spi, GET_OP, FEATURE_ADDR, 0);
-    spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, feature | 0x40);
+    spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, (feature | 0x40) & ~0x10);
+    if (hifmc100_spi_nand_ready(spi))
+        goto out;
     hifmc100_spi_nand_reg_read(host, SPI_CMD_PAGE_READ, 1, STD_OP_ADDR_NUM, 0, 0);
-    for (i = 0; i < 2000; i++) {
-        if (!(spi_nand_feature_op(spi, GET_OP, STATUS_ADDR, 0) & STATUS_OIP_MASK))
-            break;
-        udelay(10);
-    }
-    if (i == 2000) {
-        spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, feature);
-        return -1;
-    }
+    if (hifmc100_spi_nand_ready(spi))
+        goto out;
     for (i = 0; i < 3; i++) {
         hifmc100_spi_nand_reg_read(host, SPI_CMD_READ_STD, i * 256, 2, 1, 256);
         memcpy_fromio(buf + i * 256, (void __iomem *)host->iobase, 256);
     }
-    spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, feature);
     ret = openipc_spinand_onfi(buf, sizeof(buf), g);
+out:
+    spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, feature);
+    hifmc100_spi_nand_ready(spi);
     return ret;
 }
 
 static const struct openipc_spinand *hifmc100_spinand_find(const unsigned char *id)
 {
     const struct openipc_spinand *p, *best = NULL;
+    int unverified = 0;
 
     for (p = openipc_spinand_ids;
          p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
         if (p->nodummy || memcmp(p->id, id, min_t(int, p->id_len, MAX_SPI_NAND_ID_LEN)))
             continue;
-        if (best && best->id_len > MAX_SPI_NAND_ID_LEN && p->id_len > MAX_SPI_NAND_ID_LEN &&
-            (best->page != p->page || best->ppb != p->ppb || best->blocks != p->blocks ||
-             best->oob != p->oob))
-            return NULL;
+        if (best && (best->page != p->page || best->ppb != p->ppb ||
+                     best->blocks != p->blocks || best->oob != p->oob))
+            unverified |= 2;
+        if (p->id_len > MAX_SPI_NAND_ID_LEN)
+            unverified |= 1;
         if (!best || p->id_len > best->id_len)
             best = p;
     }
-    return best;
+    return unverified == 3 ? NULL : best;
 }
 
 static struct spi_nand_info *spi_nand_generic_info(struct hifmc_host *host,
@@ -1848,7 +1860,8 @@ static struct spi_nand_info *spi_nand_generic_info(struct hifmc_host *host,
 
     if (!g && !hifmc100_spi_nand_onfi(host, &onfi))
         g = &onfi;
-    if (!g || (g->page != _2K && g->page != _4K) || g->ppb != 64 || g->oob < 64)
+    if (!g || (g->page != _2K && g->page != _4K) || g->ppb != 64 ||
+        g->oob < g->page / 32 || !is_power_of_2(g->blocks))
         return NULL;
     if (g->planes > 1) {
         pr_warn("SPI Nand: %s (%02x %02x) has two planes, which this driver cannot address\n",
