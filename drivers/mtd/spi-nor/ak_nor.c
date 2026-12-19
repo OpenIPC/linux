@@ -29,6 +29,8 @@
 #include <linux/reset.h>
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/nand.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 
 #include "ak_sfcv2.h"
 
@@ -2160,6 +2162,86 @@ static int sfc_nor_addr4_mode_enable(struct spi_nor *nor)
     return 0;
 }
 
+static char sfc_nor_generic_name[16];
+
+static u64 sfc_nor_sfdp_size(struct spi_nor *nor)
+{
+    struct sfc_nor_priv *priv = nor->priv;
+    u8 __attribute__((aligned(32))) sfdp[NOR_SFDP_MAX_LEN];
+    u8 *ph, *bfpt;
+    u32 dw2, ptp;
+    u64 size = 0;
+    int i, n;
+
+    if (sfc_alloc_l2buf(priv->c) ||
+            sfc_nor_dma_read_sfdp(nor, 0, sfdp, sizeof(sfdp), NULL) ||
+            memcmp(sfdp, "SFDP", 4))
+        goto out;
+    n = sfdp[6] + 1;
+    for (i = 0; i < n && i < 8; i++) {
+        ph = sfdp + 8 + i * 8;
+        if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+            continue;
+        ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+        bfpt = sfdp + ptp;
+        if (ptp + 8 > sizeof(sfdp)) {
+            if (sfc_nor_dma_read_sfdp(nor, ptp, sfdp, sizeof(sfdp), NULL))
+                break;
+            bfpt = sfdp;
+        }
+        dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+        if (dw2 & BIT(31))
+            size = (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+        else
+            size = ((u64)dw2 + 1) >> 3;
+        break;
+    }
+out:
+    sfc_free_l2buf(priv->c);
+    return size;
+}
+
+static struct ak_flash_info *sfc_nor_generic_info(struct spi_nor *nor, u8 *id)
+{
+    struct sfc_nor_priv *priv = nor->priv;
+    struct ak_flash_info *info = priv->info;
+    const char *how = "its SFDP";
+    u8 cap = id[2];
+    u64 size;
+
+    if ((!id[0] && !id[1] && !id[2]) ||
+            (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff))
+        return NULL;
+    size = sfc_nor_sfdp_size(nor);
+    if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+        how = "its JEDEC id";
+        size = 0;
+        if (cap >= 0x14 && cap <= 0x1c)
+            size = 1ULL << cap;
+        else if (cap >= 0x20 && cap <= 0x22)
+            size = 1ULL << (cap - 6);
+    }
+    if (!size) {
+        sfc_trace(SFC_ERR, "%s: JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+                __func__, id[0], id[1], id[2]);
+        return NULL;
+    }
+    snprintf(sfc_nor_generic_name, sizeof(sfc_nor_generic_name),
+            "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+    info->name = sfc_nor_generic_name;
+    info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
+    info->sector_size = SZ_64K;
+    info->n_sectors = size / SZ_64K;
+    info->flags = size > SZ_16M ? SFLAG_ADDR_4B : 0;
+    info->rd_status_cmd[0] = 0x05;
+    info->wr_status_cmd[0] = 0x01;
+    info->wr_status_flag = 1;
+    info->b_wel = 1;
+    sfc_trace(SFC_INFO, "%s: JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+            __func__, id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
+    return info;
+}
+
 static struct ak_flash_info *sfc_nor_read_id(struct spi_nor *nor)
 {
     int tmp;
@@ -2241,7 +2323,7 @@ static struct ak_flash_info *sfc_nor_read_id(struct spi_nor *nor)
 
     if (!info->child) {
         sfc_trace(SFC_ERR, "%s: no find match nor flash!\n", __func__);
-        return NULL;
+        return sfc_nor_generic_info(nor, id);
     }
 
     of_property_read_string(child, "norflash-name", &info->name);
@@ -2888,6 +2970,9 @@ static int sfc_nor_scan(struct spi_nor *nor)
     }
 #endif
 
+    if (!info->child)
+        goto generic;
+
     /* get dts parameter
      * if has no this property, return -22 less 0, so must judge return value
      * get spi norflash read status reg cmd from dtsi
@@ -2993,6 +3078,7 @@ static int sfc_nor_scan(struct spi_nor *nor)
     }
     info->dtr_dummy = val;
 
+generic:
     /*
      * Atmel, SST, Intel/Numonyx, and others serial NOR tend to power up
      * with the software protection bits set
