@@ -33,6 +33,12 @@
 
 #include "../../hifmc_common.h"
 #include "../../hifmc_spi_ids.h"
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 #include "hifmc100.h"
 
 #ifdef CONFIG_ARCH_HI3521A
@@ -2576,6 +2582,9 @@ static void hifmc_map_iftype_and_clock(struct hifmc_spi *spi)
 	const char *if_str[] = {"STD", "DUAL", "DIO", "QUAD", "QIO"};
 
 	FMC_PR(BT_DBG, "\t||*-Start Get SPI operation iftype & clock\n");
+	spi->write->clock = min(spi->write->clock, CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000U);
+	spi->erase->clock = min(spi->erase->clock, CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000U);
+	spi->read->clock = min(spi->read->clock, spi->read->cmd == SPI_CMD_READ_STD ? min(CONFIG_OPENIPC_FLASH_READ_HZ / 1000000U, 33U) : CONFIG_OPENIPC_FLASH_READ_HZ / 1000000U);
 
 	for (ix = 0; iftype_write[ix]; ix += 2) {
 		if (spi->write->iftype == iftype_write[ix]) {
