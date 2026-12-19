@@ -28,6 +28,8 @@
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
 #include <linux/sched.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
 #include <linux/of.h>
@@ -178,6 +180,85 @@ static void nvt_flash_hw_init(struct nvt_flash *dev)
 	dev->info->flash_type = NANDCTRL_SPI_NOR_TYPE;
 }
 
+static struct flash_device nvt_spinor_generic =
+	FLASH_ID(NULL, FLASH_CMD_BLOCK_ERASE, 0, 0x100, 0x10000, 0, 0, SPI_NOR_NORMAL_READ);
+static char nvt_spinor_generic_name[16];
+static u8 generic_path;
+
+static int nvt_spinor_read_sfdp(struct drv_nand_dev_info *info, u32 addr, u32 len, u8 *buf)
+{
+	FTSPI_TRANS_T trans = {0};
+
+	trans.cs_sel = info->flash_info->chip_sel;
+	trans.ctrl_mode = FCTRL_OP_NORMAL;
+	trans.io_mode = FCTRL_IO_SERIAL;
+	trans.command = FLASH_CMD_RD_SFDP;
+	trans.flash_addr = addr;
+	trans.flash_addr_count = 3;
+	trans.dummy_cyles = 8;
+	trans.data_len = len;
+	trans.data_dir = FIFO_DIR_READ;
+	trans.data_buf = (UINT32)buf;
+	return nand_host_issue_transfer(info, &trans);
+}
+
+static u64 nvt_spinor_sfdp_size(struct drv_nand_dev_info *info)
+{
+	u8 hdr[8] __aligned(4), ph[8] __aligned(4), bfpt[8] __aligned(4);
+	u32 dw2, ptp;
+	int i, n;
+
+	if (nvt_spinor_read_sfdp(info, 0, sizeof(hdr), hdr) || memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		if (nvt_spinor_read_sfdp(info, 8 + i * 8, sizeof(ph), ph))
+			return 0;
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		if (nvt_spinor_read_sfdp(info, ptp, sizeof(bfpt), bfpt))
+			return 0;
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static int nvt_spinor_generic_index(struct drv_nand_dev_info *info, u32 flash_id)
+{
+	u8 mfr = flash_id & 0xff, type = (flash_id >> 8) & 0xff, cap = flash_id >> 16;
+	const char *how = "its SFDP";
+	u64 size;
+
+	size = nvt_spinor_sfdp_size(info);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		dev_err(&info->pdev->dev, "JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+			mfr, type, cap);
+		return -ENODEV;
+	}
+	snprintf(nvt_spinor_generic_name, sizeof(nvt_spinor_generic_name),
+		 "jedec-%02x%02x%02x", mfr, type, cap);
+	nvt_spinor_generic.name = nvt_spinor_generic_name;
+	nvt_spinor_generic.device_id = flash_id;
+	nvt_spinor_generic.size_in_bytes = size;
+	nvt_spinor_generic.erase_cmd = FLASH_CMD_BLOCK_ERASE;
+	generic_path = 1;
+	dev_info(&info->pdev->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		 mfr, type, cap, (unsigned long long)(size >> 10), how);
+	return 0;
+}
+
 /**
  * get_flash_index - match chip id from a flash list.
  * @flash_id: a valid nor flash chip id obtained from board.
@@ -191,6 +272,7 @@ static int get_flash_index(struct nvt_flash *dev, u32 flash_id)
 	int index;
 	u32 std_id = flash_id & 0xFF0000;
 
+	generic_path = 0;
 	if (dev->info->trace_stdtable) {
 		/* Matches chip-id to entire list of standard table*/
 		for (index = 0; index < ARRAY_SIZE(flash_std_devices); index++) {
@@ -206,6 +288,9 @@ static int get_flash_index(struct nvt_flash *dev, u32 flash_id)
 		if (flash_devices[index].device_id == flash_id)
 			return index;
 	}
+
+	if (flash_id && flash_id != 0xffffff)
+		return nvt_spinor_generic_index(dev->info, flash_id);
 
 	/* Memory chip is not listed and not supported */
 	return -ENODEV;
@@ -561,7 +646,9 @@ static int nvt_flash_setup(struct platform_device *pdev,
 	of_property_read_string_index(pdev->dev.of_node, "nvt-devname", 0, (void *)&flash_info->name);
 #endif
 
-	if (std_path)
+	if (generic_path)
+		trace_flash_devices = &nvt_spinor_generic;
+	else if (std_path)
 		trace_flash_devices = flash_std_devices;
 	else
 		trace_flash_devices = flash_devices;
