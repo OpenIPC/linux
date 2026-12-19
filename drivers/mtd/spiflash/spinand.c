@@ -39,6 +39,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 /* OPENIPC_FLASH_WIDTH below 4 is the vendor's FLASH_ONLY_DUAL, and 1 narrows that to one line */
 #if CONFIG_OPENIPC_FLASH_WIDTH < 4 && !defined(CONFIG_FLASH_ONLY_DUAL)
 #define CONFIG_FLASH_ONLY_DUAL 1
@@ -1363,6 +1369,7 @@ static int spinand_probe(struct platform_device *pdev)
 
 	of_property_read_u32(pdev->dev.of_node, "clock-frequency",
 				&info->flash_freq);
+	info->flash_freq = min_t(u32, info->flash_freq, CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	mutex_init(&info->lock);
 

@@ -42,6 +42,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 /* OPENIPC_FLASH_WIDTH below 4 is the vendor's FLASH_ONLY_DUAL, and 1 narrows that to one line */
 #if CONFIG_OPENIPC_FLASH_WIDTH < 4 && !defined(CONFIG_FLASH_ONLY_DUAL)
 #define CONFIG_FLASH_ONLY_DUAL 1
@@ -785,6 +791,12 @@ static int nvt_flash_setup(struct platform_device *pdev,
 	dev->info->flash_info->nor_read_mode = trace_flash_devices[flash_index].read_mode == SPI_NOR_NORMAL_READ ?
 		SPI_NOR_NORMAL_READ : OPENIPC_NARROW_NOR_READ;
 #endif
+	if (dev->info->flash_info->nor_read_mode == SPI_NOR_NORMAL_READ) {
+		dev->info->flash_freq = min_t(u32, dev->info->flash_freq, min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000));
+		mutex_lock(&dev->lock);
+		clk_set_rate(dev->clk, dev->info->flash_freq);
+		mutex_unlock(&dev->lock);
+	}
 	dev->info->flash_info->phy_page_ratio = 0;
 	dev->info->flash_info->chip_id = flash->dev_id;
 
@@ -937,6 +949,7 @@ static int nvt_flash_probe(struct platform_device *pdev)
 
 	of_property_read_u32(pdev->dev.of_node, "clock-frequency",
 				&dev->info->flash_freq);
+	dev->info->flash_freq = min_t(u32, dev->info->flash_freq, CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	of_property_read_u32(pdev->dev.of_node, "trace-stdtable",
 				&dev->info->trace_stdtable);
