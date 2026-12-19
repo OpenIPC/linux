@@ -52,7 +52,17 @@ static int spinand_set_feature(struct flash_regop *regop, int addr, u8 value)
 
 static void spinand_chip_prepare(struct flash_regop *regop)
 {
-	//nothing to do.
+	u8 stat, new_stat;
+
+	new_stat = stat = (u8)spinand_get_feature(regop, 0xa0);
+	new_stat &= ~SPINAND_BLOCK_PROT_WINBOND;
+	if (stat != new_stat)
+		spinand_set_feature(regop, 0xa0, new_stat);
+
+	new_stat = stat = (u8)spinand_get_feature(regop, 0xb0);
+	new_stat &= ~SPINAND_STATUS_ECC_EN;
+	if (stat != new_stat)
+		spinand_set_feature(regop, 0xb0, new_stat);
 }
 /******************************************************************************/
 
