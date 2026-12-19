@@ -14,6 +14,7 @@
 #include "nvt_flash_spi_reg.h"
 #include <mach/drvdump.h>
 #include <plat/pad.h>
+#include <linux/mtd/openipc-spinand.h>
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
@@ -163,6 +164,28 @@ static int spinand_wait_status(struct drv_nand_dev_info *info, uint32_t feature,
 	return ret;
 }
 
+static int spinand_openipc_ecc(const struct openipc_spinand *p, uint8_t status)
+{
+	if (!((status >> p->ecc_shift) & ((1 << p->ecc_bits) - 1)))
+		return E_OK;
+	return openipc_spinand_uncorrectable(p, status) ? E_CTX : ECC_CORRECTED;
+}
+
+static uint32_t spinand_cache_read(struct drv_nand_dev_info *info)
+{
+	if (info->flash_info->generic_planes) {
+		nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_NORMAL_DUPLEX_MODE, NAND_SPI_ORDER_MODE_1);
+		return SPINAND_CMD_CACHE_READ;
+	}
+#ifndef CONFIG_FLASH_ONLY_DUAL
+	nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
+	return SPINAND_CMD_CACHE_READX4;
+#else
+	nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
+	return OPENIPC_NARROW_CACHE_READ;
+#endif
+}
+
 /*
     SPI NAND read page(SPI Single page read)
 
@@ -227,15 +250,7 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 			if (ret != E_OK)
 				return ret;
 
-#ifndef CONFIG_FLASH_ONLY_DUAL
-			reg_cmd_cycle.bit.cmd_cyc_1st = SPINAND_CMD_CACHE_READX4;
-
-			nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
-#else
-			reg_cmd_cycle.bit.cmd_cyc_1st = OPENIPC_NARROW_CACHE_READ;
-
-			nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
-#endif
+			reg_cmd_cycle.bit.cmd_cyc_1st = spinand_cache_read(info);
 			if (clk_get_phase(info->clk))
 				clk_set_phase(info->clk, 0);
 
@@ -312,7 +327,16 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 			if (col_addr != info->flash_info->page_size) {
 				status = (uint8_t)NAND_GETREG(info, NAND_CTRL_STS_REG_OFS);
 				if (info->use_ecc == NANDCTRL_SPIFLASH_USE_ONDIE_ECC) {
-					if(status & (SPINAND_FEATURE_STATUS_ECC_ERR | SPINAND_FEATURE_STATUS_ECC_UNCORR_ERR)) {
+					if (info->flash_info->openipc_part) {
+						int ecc = spinand_openipc_ecc(info->flash_info->openipc_part, status);
+
+						if (ecc != E_OK) {
+							ret = ecc;
+							if (ecc == E_CTX)
+								pr_err("uncorrect ecc error sts 0x%02x, row Addr 0x%08x, col Addr 0x%08x\r\n", status, (uint32_t)row_addr, (uint32_t)col_addr);
+							break;
+						}
+					} else if(status & (SPINAND_FEATURE_STATUS_ECC_ERR | SPINAND_FEATURE_STATUS_ECC_UNCORR_ERR)) {
 						// ECC uncorrectable
 						if((status & SPINAND_FEATURE_STATUS_ECC_MASK) == SPINAND_FEATURE_STATUS_ECC_UNCORR_ERR) {
 							ret = E_CTX;
@@ -376,15 +400,7 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 
 				reg_cmd_cycle.bit.cmd_cyc_3rd = SPINAND_FEATURE_STATUS;
 
-#ifndef CONFIG_FLASH_ONLY_DUAL
-				reg_cmd_cycle.bit.cmd_cyc_4th = SPINAND_CMD_CACHE_READX4;
-
-				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
-#else
-				reg_cmd_cycle.bit.cmd_cyc_4th = OPENIPC_NARROW_CACHE_READ;
-
-				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
-#endif
+				reg_cmd_cycle.bit.cmd_cyc_4th = spinand_cache_read(info);
 
 				reg_cmd2_cycle.bit.cmd_cyc_5th = SPINAND_CMD_GET_FEATURE;
 
@@ -437,15 +453,7 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 
 				reg_cmd_cycle.bit.cmd_cyc_3rd = SPINAND_FEATURE_STATUS;
 
-#ifndef CONFIG_FLASH_ONLY_DUAL
-				reg_cmd_cycle.bit.cmd_cyc_4th = SPINAND_CMD_CACHE_READX4;
-
-				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, NAND_SPI_QUAD_MODE, NAND_SPI_ORDER_MODE_1);
-#else
-				reg_cmd_cycle.bit.cmd_cyc_4th = OPENIPC_NARROW_CACHE_READ;
-
-				nand_host_set_spi_io(info, NAND_SPI_CS_ACTIVE_LOW, OPENIPC_NARROW_SPI_IO, NAND_SPI_ORDER_MODE_1);
-#endif
+				reg_cmd_cycle.bit.cmd_cyc_4th = spinand_cache_read(info);
 
 				reg_cmd2_cycle.bit.cmd_cyc_5th = SPINAND_CMD_GET_FEATURE;
 
@@ -488,7 +496,16 @@ static int spinand_read_page(struct drv_nand_dev_info *info, uint32_t row_addr, 
 				status = (uint8_t)NAND_GETREG(info, NAND_CTRL_STS_REG_OFS);
 
 				if (info->use_ecc == NANDCTRL_SPIFLASH_USE_ONDIE_ECC) {
-					if(status & (SPINAND_FEATURE_STATUS_ECC_ERR | SPINAND_FEATURE_STATUS_ECC_UNCORR_ERR)) {
+					if (info->flash_info->openipc_part) {
+						int ecc = spinand_openipc_ecc(info->flash_info->openipc_part, status);
+
+						if (ecc != E_OK) {
+							ret = ecc;
+							if (ecc == E_CTX)
+								pr_err("uncorrect ecc error sts 0x%02x, row Addr 0x%08x, col Addr 0x%08x\r\n", status, (uint32_t)row_addr, (uint32_t)col_addr);
+							break;
+						}
+					} else if(status & (SPINAND_FEATURE_STATUS_ECC_ERR | SPINAND_FEATURE_STATUS_ECC_UNCORR_ERR)) {
 						// ECC uncorrectable
 						if((status & SPINAND_FEATURE_STATUS_ECC_MASK) == SPINAND_FEATURE_STATUS_ECC_UNCORR_ERR) {
 							ret = E_CTX;
