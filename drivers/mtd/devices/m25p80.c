@@ -29,6 +29,13 @@
 #include <linux/spi/flash.h>
 #include <linux/mtd/spi-nor.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 #define	MAX_CMD_SIZE		6
 struct m25p {
 	struct spi_device	*spi;
@@ -67,12 +74,17 @@ static int m25p80_write_reg(struct spi_nor *nor, u8 opcode, u8 *buf, int len)
 {
 	struct m25p *flash = nor->priv;
 	struct spi_device *spi = flash->spi;
+	struct spi_transfer t = {
+		.tx_buf = flash->command,
+		.len = len + 1,
+		.speed_hz = min_t(u32, spi->max_speed_hz, CONFIG_OPENIPC_FLASH_WRITE_HZ),
+	};
 
 	flash->command[0] = opcode;
 	if (buf)
 		memcpy(&flash->command[1], buf, len);
 
-	return spi_write(spi, flash->command, len + 1);
+	return spi_sync_transfer(spi, &t, 1);
 }
 
 static ssize_t m25p80_write(struct spi_nor *nor, loff_t to, size_t len,
@@ -97,8 +109,10 @@ static ssize_t m25p80_write(struct spi_nor *nor, loff_t to, size_t len,
 	t[0].len = cmd_sz;
 	spi_message_add_tail(&t[0], &m);
 
+	t[0].speed_hz = min_t(u32, spi->max_speed_hz, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	t[1].tx_buf = buf;
 	t[1].len = len;
+	t[1].speed_hz = t[0].speed_hz;
 	spi_message_add_tail(&t[1], &m);
 
 	ret = spi_sync(spi, &m);
@@ -172,8 +186,12 @@ static ssize_t m25p80_read(struct spi_nor *nor, loff_t from, size_t len,
 	t[0].len = m25p_cmdsz(nor) + dummy;
 	spi_message_add_tail(&t[0], &m);
 
+	t[0].speed_hz = min_t(u32, spi->max_speed_hz,
+			      nor->read_opcode == SPINOR_OP_READ || nor->read_opcode == SPINOR_OP_READ4 ?
+			      min(CONFIG_OPENIPC_FLASH_READ_HZ, 30000000) : CONFIG_OPENIPC_FLASH_READ_HZ);
 	t[1].rx_buf = buf;
 	t[1].rx_nbits = m25p80_rx_nbits(nor);
+	t[1].speed_hz = t[0].speed_hz;
 	t[1].len = min3(len, spi_max_transfer_size(spi),
 			spi_max_message_size(spi) - t[0].len);
 	spi_message_add_tail(&t[1], &m);
@@ -243,6 +261,9 @@ static int m25p_probe(struct spi_device *spi)
 	else
 		flash_name = spi->modalias;
 
+	spi->max_speed_hz = min_t(u32, spi->max_speed_hz, mode == SPI_NOR_NORMAL ?
+				  min(CONFIG_OPENIPC_FLASH_READ_HZ, 30000000) :
+				  CONFIG_OPENIPC_FLASH_READ_HZ);
 	ret = spi_nor_scan(nor, flash_name, mode);
 	if (ret)
 		return ret;
