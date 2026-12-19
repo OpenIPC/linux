@@ -29,6 +29,8 @@
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 
 
 #include <asm/uaccess.h>
@@ -97,6 +99,7 @@
 	JZ_NOR_INIT(CMD_FAST_READ,3,1,0,0,8,1), \
 	JZ_NOR_INIT(CMD_EN4B,0,0,0,0,0,0),\
 	JZ_NOR_INIT(CMD_EX4B,0,0,0,0,0,0),\
+	JZ_NOR_INIT(0x5a,3,1,0,0,8,0),\
 	JZ_NOR_INIT(CMD_RESET_EN,0,0,0,0,0,0), \
 	JZ_NOR_INIT(CMD_RESET,0,0,0,0,0,0), \
 	JZ_NOR_INIT(CMD_NON,0,0,0,0,0,0)
@@ -1076,6 +1079,45 @@ static int jz_spi_norflash_write(struct mtd_info *mtd, loff_t to, size_t len,
 
 
 
+static void jz_sfc_sfdp(struct jz_sfc *flash, u32 addr, u32 *buf, int len)
+{
+	unsigned char cmd[4] = { 0x5a, addr >> 16, addr >> 8, addr };
+	struct sfc_transfer transfer[1];
+
+	transfer[0].tx_buf = cmd;
+	transfer[0].tx_buf1 = NULL;
+	transfer[0].rx_buf = buf;
+	transfer[0].len = len;
+	if (jz_sfc_pio_txrx(flash, transfer) != len)
+		memset(buf, 0xff, len);
+}
+
+static u64 jz_sfc_sfdp_size(struct jz_sfc *flash)
+{
+	u32 hdr[2], ph[2], bfpt[2];
+	u8 *h = (u8 *)hdr, *p = (u8 *)ph, *b = (u8 *)bfpt;
+	u32 dw2, ptp;
+	int i, n;
+
+	flash->addr_len = 3;
+	jz_sfc_sfdp(flash, 0, hdr, sizeof(hdr));
+	if (memcmp(h, "SFDP", 4))
+		return 0;
+	n = h[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		jz_sfc_sfdp(flash, 8 + i * 8, ph, sizeof(ph));
+		if (p[0] != 0x00 || p[7] != 0xff || p[3] < 2)
+			continue;
+		ptp = p[4] | p[5] << 8 | p[6] << 16;
+		jz_sfc_sfdp(flash, ptp, bfpt, sizeof(bfpt));
+		dw2 = b[4] | b[5] << 8 | b[6] << 16 | (u32)b[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
 static int jz_spi_norflash_match_device(struct jz_sfc *flash)
 {
 	int ret;
@@ -1106,9 +1148,39 @@ static int jz_spi_norflash_match_device(struct jz_sfc *flash)
 	}
 
 	if (i == flash->board_info_size) {
-		printk("#####unsupport flash,the id code = %x\n",id);
-		mutex_unlock(&flash->lock);
-		return EINVAL;
+		static struct spi_nor_platform_data generic;
+		static char name[16];
+		const char *how = "its SFDP";
+		u8 cap = id & 0xff;
+		u64 size = 0;
+
+		if (id != 0 && id != 0xffffff)
+			size = jz_sfc_sfdp_size(flash);
+		if (id != 0 && id != 0xffffff &&
+		    (size < SZ_1M || size > SZ_256M || !is_power_of_2(size))) {
+			how = "its JEDEC id";
+			size = 0;
+			if (cap >= 0x14 && cap <= 0x1c)
+				size = 1ULL << cap;
+			else if (cap >= 0x20 && cap <= 0x22)
+				size = 1ULL << (cap - 6);
+		}
+		if (!size) {
+			mutex_unlock(&flash->lock);
+			printk("jz_sfc: JEDEC id %06x: no SFDP and no size in the id\n", id);
+			return EINVAL;
+		}
+		generic = flash->board_info[0];
+		snprintf(name, sizeof(name), "jedec-%06x", id);
+		generic.name = name;
+		generic.id = id;
+		generic.chipsize = size;
+		generic.pagesize = 256;
+		generic.erasesize = SZ_64K;
+		generic.addrsize = size > SZ_16M ? 4 : 3;
+		board_info = &generic;
+		printk("jz_sfc: JEDEC id %06x is not in the table: %llu KiB from %s\n",
+		       id, (unsigned long long)(size >> 10), how);
 	}
 	mutex_unlock(&flash->lock);
 	return 0;
