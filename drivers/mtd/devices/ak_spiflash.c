@@ -1834,6 +1834,68 @@ static int ak_spiflash_init_stat_reg(struct ak_spiflash *flash)
 
 
 
+static u8 ak_spiflash_rdreg(struct ak_spiflash *flash, u8 code)
+{
+	u8 val;
+
+	if (spi_write_then_read(flash->spi, &code, 1, &val, 1) < 0)
+		return 0xff;
+	return val;
+}
+
+static void ak_spiflash_wrreg(struct ak_spiflash *flash, u8 code, u8 *buf, int len)
+{
+	write_enable(flash);
+	flash->command[0] = code;
+	if (len)
+		memcpy(&flash->command[1], buf, len);
+	spi_write(flash->spi, flash->command, len + 1);
+	wait_till_ready(flash);
+}
+
+static void ak_spiflash_unlock(struct ak_spiflash *flash)
+{
+	u32 jedec = flash->info.jedec_id;
+	u8 mfr = jedec >> 16, dev = jedec >> 8;
+	int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50 ||
+				  dev == 0x60 || dev == 0x70);
+	int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+		   mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+	int wps = mfr == 0xef || xmc;
+	u8 mask = sr2f && jedec != 0xc84019 ? 0xfc : 0xbc;
+	u8 sr[3] = { 0 }, buf[2];
+
+	wait_till_ready(flash);
+	ak_spiflash_wrreg(flash, 0x98, NULL, 0);
+	sr[0] = ak_spiflash_rdreg(flash, OPCODE_RDSR1);
+	if (sr[0] == 0xff)
+		goto out;
+	if (sr2f)
+		sr[1] = ak_spiflash_rdreg(flash, OPCODE_RDSR2);
+	if ((sr[0] & mask) || (sr[1] & 0x41)) {
+		buf[0] = sr[0] & ~mask & ~0x03;
+		buf[1] = sr[1] & ~0x41;
+		ak_spiflash_wrreg(flash, OPCODE_WRSR1, buf, sr2f ? 2 : 1);
+		if (sr2f && (ak_spiflash_rdreg(flash, OPCODE_RDSR2) & 0x41))
+			ak_spiflash_wrreg(flash, OPCODE_WRSR2, &buf[1], 1);
+	}
+	if (wps) {
+		sr[2] = ak_spiflash_rdreg(flash, OPCODE_RDSR3);
+		if (sr[2] & 0x04) {
+			buf[0] = sr[2] & ~0x04;
+			ak_spiflash_wrreg(flash, OPCODE_WRSR3, buf, 1);
+		}
+	}
+	sr[0] = ak_spiflash_rdreg(flash, OPCODE_RDSR1);
+	sr[1] = sr2f ? ak_spiflash_rdreg(flash, OPCODE_RDSR2) : 0;
+	sr[2] = wps ? ak_spiflash_rdreg(flash, OPCODE_RDSR3) : 0;
+	if ((sr[0] & mask) || (sr[1] & 0x41) || (sr[2] & 0x04))
+		pr_warn("ak_spiflash: flash still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			sr[0], sr[1], sr[2]);
+out:
+	write_disable(flash);
+}
+
 /**
 * @brief	 spi flash probe
 *
@@ -1922,16 +1984,6 @@ static int ak_spiflash_probe(struct spi_device *spi)
 		flash->bus_width = bw;
 	}
 
-	/*
-	 * Atmel serial flash tend to power up
-	 * with the software protection bits set
-	 */
-
-	if (info->jedec_id >> 16 == 0x1f) {
-		write_enable(flash);
-		write_sr(flash, 0);
-	}
-
 	if (data && data->name)
 		flash->mtd.name = data->name;
 	else
@@ -1962,6 +2014,7 @@ static int ak_spiflash_probe(struct spi_device *spi)
 	}
 
 	ak_spiflash_init_stat_reg(flash);
+	ak_spiflash_unlock(flash);
 	if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (flash->bus_width & FLASH_BUS_WIDTH_4WIRE))
 		flash->bus_width = (flash->bus_width & ~FLASH_BUS_WIDTH_4WIRE) | FLASH_BUS_WIDTH_2WIRE;
 	if (CONFIG_OPENIPC_FLASH_WIDTH < 2)
