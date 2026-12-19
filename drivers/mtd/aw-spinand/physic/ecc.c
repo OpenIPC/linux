@@ -179,10 +179,26 @@ static int aw_spinand_ecc_check_ecc(enum ecc_limit_err type, u8 status)
 	}
 }
 
+static int aw_spinand_ecc_check_ecc_mask(unsigned int bits,
+		unsigned int uncor, u8 status)
+{
+	unsigned char ecc = status & ((1 << bits) - 1);
+
+	if (!ecc)
+		return ECC_GOOD;
+	if (uncor >> ecc & 1) {
+		pr_err("ecc error 0x%x\n", ecc);
+		return ECC_ERR;
+	}
+	pr_debug("ecc limit 0x%x\n", ecc);
+	return ECC_LIMIT;
+}
+
 static struct aw_spinand_ecc aw_spinand_ecc = {
 	.copy_to_oob = aw_spinand_ecc_copy_to_oob,
 	.copy_from_oob = aw_spinand_ecc_copy_from_oob,
 	.check_ecc = aw_spinand_ecc_check_ecc,
+	.check_ecc_mask = aw_spinand_ecc_check_ecc_mask,
 };
 
 int aw_spinand_chip_ecc_init(struct aw_spinand_chip *chip)

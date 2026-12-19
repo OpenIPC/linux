@@ -357,6 +357,9 @@ static int aw_spinand_chip_check_ecc(struct aw_spinand_chip *chip, u8 status)
 		status = (status << 2) | ext_status;
 	}
 
+	if (pinfo->EccType == BITS_UNCOR_MASK)
+		return ecc->check_ecc_mask(pinfo->EccBits, pinfo->EccUncor,
+				status);
 	return ecc->check_ecc(pinfo->EccType, status);
 }
 

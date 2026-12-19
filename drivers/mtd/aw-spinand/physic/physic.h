@@ -78,6 +78,7 @@ enum ecc_limit_err {
 	BIT3_LIMIT3_TO_4_ERR7,
 	BIT3_LIMIT5_ERR2,
 	BIT4_LIMIT5_TO_7_ERR8_LIMIT_12,
+	BITS_UNCOR_MASK,
 };
 
 enum ecc_oob_protected {
@@ -99,6 +100,7 @@ struct aw_spinand_ecc {
 	int (*copy_from_oob)(enum ecc_oob_protected type, unsigned char *to,
 			unsigned char *from, unsigned int len);
 	int (*check_ecc)(enum ecc_limit_err type, u8 status);
+	int (*check_ecc_mask)(unsigned int bits, unsigned int uncor, u8 status);
 };
 
 struct aw_spinand_phy_info {
@@ -128,6 +130,8 @@ struct aw_spinand_phy_info {
 	int EccFlag;
 	enum ecc_limit_err EccType;
 	enum ecc_oob_protected EccProtectedType;
+	unsigned int EccBits;
+	unsigned int EccUncor;
 };
 
 /* bbt: bad block table */
