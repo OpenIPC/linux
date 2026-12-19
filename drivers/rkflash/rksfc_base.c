@@ -21,6 +21,9 @@
 #include "sfc.h"
 #include "rkflash_api.h"
 #include "rkflash_blk.h"
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
 
 #define RKSFC_VERSION_AND_DATE		"rksfc_base v1.1 2016-01-08"
 #define RKSFC_CLK_MAX_RATE		(150 * 1000 * 1000)
@@ -178,8 +181,8 @@ static int rksfc_probe(struct platform_device *pdev)
 	}
 	clk_prepare_enable(g_sfc_info.ahb_clk);
 	g_sfc_info.clk_rate = clk_get_rate(g_sfc_info.clk);
-	if (g_sfc_info.clk_rate > RKSFC_CLK_MAX_RATE) {
-		clk_set_rate(g_sfc_info.clk, RKSFC_CLK_MAX_RATE);
+	if (g_sfc_info.clk_rate > min(RKSFC_CLK_MAX_RATE, CONFIG_OPENIPC_FLASH_READ_HZ)) {
+		clk_set_rate(g_sfc_info.clk, min(RKSFC_CLK_MAX_RATE, CONFIG_OPENIPC_FLASH_READ_HZ));
 		g_sfc_info.clk_rate = clk_get_rate(g_sfc_info.clk);
 	}
 	clk_prepare_enable(g_sfc_info.clk);
