@@ -16,6 +16,9 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
 #ifdef CONFIG_ARCH_BSP
 #include <linux/mfd/bsp_fmc.h>
 #include <linux/mtd/partitions.h>
@@ -239,6 +242,10 @@ static int bsp_spi_nor_prep(struct spi_nor *nor)
 	mutex_lock(host->lock);
 
 	clkrate = min_t(u32, priv->clkrate, nor->clkrate);
+	if (nor->read_opcode == SPINOR_OP_READ || nor->read_opcode == SPINOR_OP_READ_4B)
+		clkrate = min_t(u_long, clkrate, 2 * min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000));
+	else
+		clkrate = min_t(u_long, clkrate, 2 * CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	hifmc100_voltage_state_check(&clkrate);
 	ret = clk_set_rate(host->clk, clkrate);
