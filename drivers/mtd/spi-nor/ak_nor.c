@@ -2863,6 +2863,66 @@ erase_err:
     return ret;
 }
 
+static u8 sfc_nor_unlock_rdreg(struct spi_nor *nor, u8 opcode)
+{
+    u8 val;
+
+    if (nor->read_reg(nor, opcode, &val, 1) < 0)
+        return 0xff;
+    return val;
+}
+
+static void sfc_nor_unlock_wrreg(struct spi_nor *nor, u8 opcode, u8 *buf, int len)
+{
+    _nor_write_enable(nor);
+    nor->write_reg(nor, opcode, buf, len);
+    sfc_nor_wait_till_ready(nor);
+}
+
+static void sfc_nor_unlock(struct spi_nor *nor)
+{
+    struct sfc_nor_priv *priv = nor->priv;
+    struct ak_flash_info *info = priv->info;
+    u8 mfr = SFC_JEDEC_MFR(info), dev = (info->jedec_id >> 8) & 0xff;
+    int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50 ||
+            dev == 0x60 || dev == 0x70);
+    int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+            mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+    int wps = mfr == 0xef || xmc;
+    u8 mask = sr2f && info->jedec_id != 0xc84019 ? 0xfc : 0xbc;
+    u8 sr[3] = { 0 }, buf[2];
+
+    sfc_nor_wait_till_ready(nor);
+    sfc_nor_unlock_wrreg(nor, 0x98, NULL, 0);
+    sr[0] = sfc_nor_unlock_rdreg(nor, 0x05);
+    if (sr[0] == 0xff)
+        goto out;
+    if (sr2f)
+        sr[1] = sfc_nor_unlock_rdreg(nor, 0x35);
+    if ((sr[0] & mask) || (sr[1] & 0x41)) {
+        buf[0] = sr[0] & ~mask & ~0x03;
+        buf[1] = sr[1] & ~0x41;
+        sfc_nor_unlock_wrreg(nor, 0x01, buf, sr2f ? 2 : 1);
+        if (sr2f && (sfc_nor_unlock_rdreg(nor, 0x35) & 0x41))
+            sfc_nor_unlock_wrreg(nor, 0x31, &buf[1], 1);
+    }
+    if (wps) {
+        sr[2] = sfc_nor_unlock_rdreg(nor, 0x15);
+        if (sr[2] & 0x04) {
+            buf[0] = sr[2] & ~0x04;
+            sfc_nor_unlock_wrreg(nor, 0x11, buf, 1);
+        }
+    }
+    sr[0] = sfc_nor_unlock_rdreg(nor, 0x05);
+    sr[1] = sr2f ? sfc_nor_unlock_rdreg(nor, 0x35) : 0;
+    sr[2] = wps ? sfc_nor_unlock_rdreg(nor, 0x15) : 0;
+    if ((sr[0] & mask) || (sr[1] & 0x41) || (sr[2] & 0x04))
+        pr_warn("ak_nor: flash still write-protected (SR %02x %02x %02x): WP# held low?\n",
+                sr[0], sr[1], sr[2]);
+out:
+    nor_write_disable(nor);
+}
+
 static int sfc_nor_scan(struct spi_nor *nor)
 {
     struct ak_flash_info *info = NULL;
@@ -3089,6 +3149,7 @@ generic:
         nor_write_enable(nor);
         sfc_nor_write_sr(nor, 0);
     }
+    sfc_nor_unlock(nor);
 
     mtd->dev.parent = dev;
     nor->page_size = NOR_PAGESIZE;
