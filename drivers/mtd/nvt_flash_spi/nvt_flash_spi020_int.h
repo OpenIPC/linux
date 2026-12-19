@@ -410,6 +410,8 @@ struct drv_nand_dev_info {
 
 	/* FTSPI020 specific */
 	unsigned int		clk_div;
+	unsigned int		clk_div_write;
+	unsigned int		clk_div_plain;
 };
 
 
