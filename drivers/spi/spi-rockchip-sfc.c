@@ -27,6 +27,9 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
 
 /* System control */
 #define SFC_CTRL			0x0
@@ -704,6 +707,7 @@ static int rockchip_sfc_exec_mem_op(struct spi_mem *mem, const struct spi_mem_op
 {
 	struct rockchip_sfc *sfc = spi_master_get_devdata(mem->spi->master);
 	u32 len = op->data.nbytes;
+	u32 speed = min_t(u32, mem->spi->max_speed_hz, CONFIG_OPENIPC_FLASH_READ_HZ);
 	int ret;
 	u8 cs = mem->spi->chip_select;
 
@@ -713,13 +717,13 @@ static int rockchip_sfc_exec_mem_op(struct spi_mem *mem, const struct spi_mem_op
 		return ret;
 	}
 
-	if (unlikely(mem->spi->max_speed_hz != sfc->speed[cs]) &&
+	if (unlikely(speed != sfc->speed[cs]) &&
 	    !has_acpi_companion(sfc->dev)) {
-		ret = rockchip_sfc_clk_set_rate(sfc, mem->spi->max_speed_hz);
+		ret = rockchip_sfc_clk_set_rate(sfc, speed);
 		if (ret)
 			goto out;
-		sfc->speed[cs] = mem->spi->max_speed_hz;
-		sfc->cur_speed = mem->spi->max_speed_hz;
+		sfc->speed[cs] = speed;
+		sfc->cur_speed = speed;
 		sfc->cur_real_speed = rockchip_sfc_clk_get_rate(sfc);
 		if (rockchip_sfc_get_version(sfc) >= SFC_VER_4) {
 			if (sfc->cur_real_speed > SFC_DLL_THRESHOLD_RATE)
