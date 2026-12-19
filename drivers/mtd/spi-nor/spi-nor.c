@@ -447,7 +447,8 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
 #ifdef CONFIG_HISI_SPI_BLOCK_PROTECT
 	if ((nor->level) && (addr < nor->end_addr)) {
 		dev_err(nor->dev, "Error: The erase area was locked\n");
-		return -EINVAL;
+		ret = -EINVAL;
+		goto erase_err;
 	}
 #endif
 	/* whole-chip erase? */
@@ -1646,7 +1647,8 @@ static int spi_nor_write(struct mtd_info *mtd, loff_t to, size_t len,
 #ifdef CONFIG_HISI_SPI_BLOCK_PROTECT
 	if (nor->level && (to < nor->end_addr)) {
 		dev_err(nor->dev, "Error: The DMA write area was locked\n");
-		return -EINVAL;
+		ret = -EINVAL;
+		goto write_err;
 	}
 #endif
 	write_enable(nor);
@@ -2249,6 +2251,106 @@ static int spi_nor_config(struct spi_nor *nor, const struct flash_info *info,
 	return 0;
 }
 
+#define UNLOCK_MID_WINBOND	0xef
+#define UNLOCK_MID_GD		0xc8
+#define UNLOCK_MID_XMC		0x20
+#define UNLOCK_MID_XTX		0x0b
+#define UNLOCK_MID_FM		0xa1
+#define UNLOCK_MID_ZBIT		0x5e
+#define UNLOCK_MID_BOYA		0x68
+#define UNLOCK_MID_PUYA		0x85
+
+#define UNLOCK_CMD_GBULK	0x98
+#define UNLOCK_CMD_RDSR2	0x35
+#define UNLOCK_CMD_WRSR2	0x31
+#define UNLOCK_CMD_RDSR3	0x15
+#define UNLOCK_CMD_WRSR3	0x11
+
+static int spi_nor_unlock_read(struct spi_nor *nor, u8 opcode)
+{
+	int ret;
+	u8 val;
+
+	ret = nor->read_reg(nor, opcode, &val, 1);
+	return ret < 0 ? ret : val;
+}
+
+static int spi_nor_unlock_write(struct spi_nor *nor, u8 opcode, int len)
+{
+	int ret;
+
+	write_enable(nor);
+	ret = nor->write_reg(nor, opcode, len ? nor->cmd_buf : NULL, len);
+	if (ret < 0)
+		return ret;
+	return spi_nor_wait_till_ready(nor);
+}
+
+static void spi_nor_global_unlock(struct spi_nor *nor,
+				  const struct flash_info *info)
+{
+	const u8 *id = info->id;
+	u8 clear, bp;
+	int sr1, sr2 = 0, sr3 = 0, now, err;
+	bool sr2f, wps, xmc;
+
+	xmc = id[0] == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x50 ||
+					  id[1] == 0x60 || id[1] == 0x70);
+	sr2f = id[0] == UNLOCK_MID_WINBOND || id[0] == UNLOCK_MID_GD || xmc ||
+	       id[0] == UNLOCK_MID_XTX || id[0] == UNLOCK_MID_FM ||
+	       id[0] == UNLOCK_MID_ZBIT || id[0] == UNLOCK_MID_BOYA ||
+	       id[0] == UNLOCK_MID_PUYA;
+	wps = id[0] == UNLOCK_MID_WINBOND || xmc;
+	clear = (sr2f || id[0] == UNLOCK_MID_XMC) ? 0xfc : 0xbc;
+	bp = clear & 0x7c;
+	if (id[0] == UNLOCK_MID_GD && id[1] == 0x40 && id[2] == 0x19) {
+		clear = 0xbc;
+		bp = 0x3c;
+	}
+
+	sr1 = spi_nor_unlock_read(nor, SPINOR_OP_RDSR);
+	if (sr1 >= 0 && sr2f)
+		sr2 = spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR2);
+	if (sr1 >= 0 && sr2 >= 0 && wps)
+		sr3 = spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR3);
+	if (sr1 < 0 || sr1 == 0xff || sr2 < 0 || sr3 < 0) {
+		dev_warn(nor->dev, "status unreadable, write protection left as it is\n");
+		return;
+	}
+
+	err = spi_nor_unlock_write(nor, UNLOCK_CMD_GBULK, 0);
+	if ((sr1 & clear) || (sr2f && (sr2 & 0x41)) || (wps && (sr3 & 0x04)))
+		dev_info(nor->dev, "clearing write protection, SR1 %#x SR2 %#x SR3 %#x\n",
+			 sr1, sr2, sr3);
+	if ((sr1 & clear) || (sr2f && (sr2 & 0x41))) {
+		nor->cmd_buf[0] = sr1 & ~clear & ~(SR_WIP | SR_WEL);
+		nor->cmd_buf[1] = sr2 & ~0x41;
+		err |= spi_nor_unlock_write(nor, SPINOR_OP_WRSR, sr2f ? 2 : 1);
+		now = sr2f ? spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR2) : 0;
+		if (now > 0 && (now & 0x41)) {
+			nor->cmd_buf[0] = sr2 & ~0x41;
+			err |= spi_nor_unlock_write(nor, UNLOCK_CMD_WRSR2, 1);
+		}
+	}
+	if (wps && (sr3 & 0x04)) {
+		nor->cmd_buf[0] = sr3 & ~0x04;
+		err |= spi_nor_unlock_write(nor, UNLOCK_CMD_WRSR3, 1);
+	}
+	write_disable(nor);
+
+	sr1 = spi_nor_unlock_read(nor, SPINOR_OP_RDSR);
+	if (sr2f)
+		sr2 = spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR2);
+	if (wps)
+		sr3 = spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR3);
+	if (sr1 < 0 || sr2 < 0 || sr3 < 0)
+		dev_warn(nor->dev, "status unreadable after the unlock\n");
+	else if (err || (sr1 & bp) || (sr2f && (sr2 & 0x40)) ||
+		 (wps && (sr3 & 0x04)))
+		dev_warn(nor->dev, "still write-protected (SR1 %#x SR2 %#x SR3 %#x): WP# held low?\n",
+			 sr1, sr2, sr3);
+}
+
 int spi_nor_scan(struct spi_nor *nor, const char *name,
 		 struct spi_nor_modes *modes)
 {
@@ -2304,6 +2406,8 @@ int spi_nor_scan(struct spi_nor *nor, const char *name,
 		params = info->params;
 
 	mutex_init(&nor->lock);
+
+	spi_nor_global_unlock(nor, info);
 
 #ifdef CONFIG_HISI_SPI_BLOCK_PROTECT
 	/* NOR block protection support */
