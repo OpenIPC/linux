@@ -34,6 +34,13 @@
 #include "hifmc100.h"
 #include <linux/mfd/hisi_fmc.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 /*****************************************************************************/
 static void hifmc100_switch_to_spi_nand(struct hifmc_host *host)
 {
@@ -70,6 +77,8 @@ static void hifmc100_operation_config(struct hifmc_host *host, int op)
 		break;
 	}
 
+	clkrate = min_t(u_long, clkrate, 2 * (op == OP_STYPE_READ ?
+			CONFIG_OPENIPC_FLASH_READ_HZ : CONFIG_OPENIPC_FLASH_WRITE_HZ));
 	ret = clk_set_rate(host->clk, clkrate);
 	BUG_ON(ret);
 }
