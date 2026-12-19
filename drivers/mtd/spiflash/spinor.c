@@ -40,6 +40,24 @@
 #include "../nvt_flash_spi/nvt_flash_spi_reg.h"
 #include "../nvt_flash_spi/nvt_flash_spi_int.h"
 #include "ext_flash_table.h"
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+/* OPENIPC_FLASH_WIDTH below 4 is the vendor's FLASH_ONLY_DUAL, and 1 narrows that to one line */
+#if CONFIG_OPENIPC_FLASH_WIDTH < 4 && !defined(CONFIG_FLASH_ONLY_DUAL)
+#define CONFIG_FLASH_ONLY_DUAL 1
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 2
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READX2
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_DUAL_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_DUAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_DUAL_READ
+#else
+#define OPENIPC_NARROW_CACHE_READ	SPINAND_CMD_CACHE_READ
+#define OPENIPC_NARROW_SPI_IO		NAND_SPI_NORMAL_DUPLEX_MODE
+#define OPENIPC_NARROW_FCTRL_IO		FCTRL_IO_SERIAL
+#define OPENIPC_NARROW_NOR_READ		SPI_NOR_NORMAL_READ
+#endif
 
 #define NOR_VERSION "1.00.019"
 
@@ -1021,11 +1039,9 @@ static int nvt_flash_setup(struct platform_device *pdev,
 	dev->info->flash_info->nor_quad_support = trace_flash_devices[flash_index].quad_mode;
 	dev->info->flash_info->nor_read_mode = trace_flash_devices[flash_index].read_mode;
 #else
-	if (trace_flash_devices[flash_index].quad_mode == WR_QPP)
-		dev->info->flash_info->nor_quad_support = 0;
-
-	if (trace_flash_devices[flash_index].read_mode == SPI_NOR_QUAD_READ)
-		dev->info->flash_info->nor_read_mode = SPI_NOR_DUAL_READ;
+	dev->info->flash_info->nor_quad_support = 0;
+	dev->info->flash_info->nor_read_mode = trace_flash_devices[flash_index].read_mode == SPI_NOR_NORMAL_READ ?
+		SPI_NOR_NORMAL_READ : OPENIPC_NARROW_NOR_READ;
 #endif
 	dev->info->flash_info->phy_page_ratio = 0;
 	dev->info->flash_info->chip_id = flash->dev_id;
