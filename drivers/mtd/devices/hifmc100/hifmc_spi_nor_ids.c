@@ -24,6 +24,8 @@
 #include <linux/io.h>
 #include <linux/sched.h>
 #include <linux/printk.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 #include <linux/platform_device.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
@@ -2436,6 +2438,88 @@ static struct spi_nor_info hifmc_spi_nor_info_table[] = {
 };
 
 /*****************************************************************************/
+static struct spi_nor_info hifmc_spi_nor_generic = {
+	.read = { &READ_STD(0, INFINITE, 50), &READ_FAST(1, INFINITE, 50), 0 },
+	.write = { &WRITE_STD(0, 256, 50), 0 },
+	.erase = { &ERASE_SECTOR_64K(0, _64K, 50), 0 },
+	.driver = &spi_driver_general,
+};
+static char hifmc_spi_nor_generic_name[16];
+
+static void hifmc_spi_nor_sfdp(struct hifmc_host *host, u_char cs, u32 addr,
+			       u8 *buf, int len)
+{
+	hifmc_write(host, FMC_CMD, FMC_CMD_CMD1(0x5a));
+	hifmc_write(host, FMC_ADDRL, addr);
+	hifmc_write(host, FMC_OP_CFG, OP_CFG_FM_CS(cs) | OP_CFG_ADDR_NUM(3)
+		    | OP_CFG_DUMMY_NUM(1));
+	hifmc_write(host, FMC_DATA_NUM, FMC_DATA_NUM_CNT(len));
+	hifmc_write(host, FMC_OP, FMC_OP_CMD1_EN(ENABLE) | FMC_OP_ADDR_EN(ENABLE)
+		    | FMC_OP_DUMMY_EN(ENABLE) | FMC_OP_READ_DATA_EN(ENABLE)
+		    | FMC_OP_REG_OP_START);
+	FMC_CMD_WAIT_CPU_FINISH(host);
+	memcpy(buf, host->iobase, len);
+}
+
+static u64 hifmc_spi_nor_sfdp_size(struct hifmc_host *host, u_char cs)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp;
+	int i, n;
+
+	hifmc_spi_nor_sfdp(host, cs, 0, hdr, sizeof(hdr));
+	if (memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		hifmc_spi_nor_sfdp(host, cs, 8 + i * 8, ph, sizeof(ph));
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		hifmc_spi_nor_sfdp(host, cs, ptp, bfpt, sizeof(bfpt));
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static struct spi_nor_info *hifmc_spi_nor_generic_info(struct hifmc_host *host,
+						       u_char cs, u_char *ids)
+{
+	struct spi_nor_info *info = &hifmc_spi_nor_generic;
+	const char *how = "its SFDP";
+	u8 cap = ids[2];
+	u64 size;
+
+	size = hifmc_spi_nor_sfdp_size(host, cs);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		pr_err("SPI Nor(cs %d) ID %02x%02x%02x: no SFDP and no size in the id\n",
+		       cs, ids[0], ids[1], ids[2]);
+		return NULL;
+	}
+	snprintf(hifmc_spi_nor_generic_name, sizeof(hifmc_spi_nor_generic_name),
+		 "jedec-%02x%02x%02x", ids[0], ids[1], ids[2]);
+	info->name = hifmc_spi_nor_generic_name;
+	memcpy(info->id, ids, 3);
+	info->id_len = 3;
+	info->chipsize = size;
+	info->erasesize = _64K;
+	info->addrcycle = size > SZ_16M ? 4 : 3;
+	pr_info("SPI Nor(cs %d) ID %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		cs, ids[0], ids[1], ids[2], (unsigned long long)(size >> 10), how);
+	return info;
+}
+
 static struct spi_nor_info *hifmc_spi_nor_serach_ids(u_char ids[8])
 {
 	struct spi_nor_info *info = hifmc_spi_nor_info_table;
@@ -2570,6 +2654,8 @@ int hifmc_spi_nor_probe(struct mtd_info *mtd, struct hifmc_spi *spi)
 				ids[0], ids[1], ids[2]);
 
 		spiinfo = hifmc_spi_nor_serach_ids(ids);
+		if (!spiinfo)
+			spiinfo = hifmc_spi_nor_generic_info(spi->host, cs, ids);
 		for (ix = 3; (spiinfo) && (ix < spiinfo->id_len); ix++)
 			len += sprintf(buffer + len, " %#x", ids[ix]);
 
