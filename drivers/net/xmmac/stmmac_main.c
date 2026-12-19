@@ -1645,7 +1645,7 @@ static struct platform_driver stmmac_driver = {
 /* PLATFORM DEVICE */
 struct plat_stmmacenet_data xm550_gmac_platdata = {
     .bus_id      = 0,  /* MAC挂在哪条总线上面，默认axi为0,需要和phy的bus_id保持一致， --0*/
-    .pbl        = 16,
+    .pbl        = IS_ENABLED(CONFIG_XM8520V200) ? 32 : 16,
     .clk_csr    = 0,  /* mdio的时钟频率范围， 必须确保在1-2.5M之间，传输时钟为50M，设为--0000（存在一点问题?） */
     .has_gmac   = 0,  /* 千兆-1/百兆-0, 使用百兆，--0 */
     .enh_desc   = 0,  /* 增强形描述符-1/一般描述符-0, 使用一般描述符，--0 */

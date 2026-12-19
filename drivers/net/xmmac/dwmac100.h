@@ -144,7 +144,12 @@
 #define DMA_BUS_MODE_DSL_SHIFT	2	/*   (in DWORDS)      */
 #define DMA_BUS_MODE_BAR_BUS	0x00000002	/* Bar-Bus Arbitration */
 #define DMA_BUS_MODE_SFT_RESET	0x00000001	/* Software Reset */
+#define DMA_BUS_MODE_4PBL	0x01000000	/* PBL times 4 */
+#ifdef CONFIG_XM8520V200
+#define DMA_BUS_MODE_DEFAULT	DMA_BUS_MODE_4PBL
+#else
 #define DMA_BUS_MODE_DEFAULT	0x00000000
+#endif
 
 /* DMA Control register defines */
 #define DMA_CONTROL_SF		0x00200000	/* Store And Forward */
