@@ -6,6 +6,7 @@
 #include <linux/types.h>
 #include <linux/io.h>
 #include <linux/sched.h>
+#include <linux/delay.h>
 #include <linux/printk.h>
 #include <linux/platform_device.h>
 #include <linux/mtd/nand.h>
@@ -14,6 +15,7 @@
 
 #include "../nfc_gen.h"
 #include "fmc100.h"
+#include <linux/mtd/openipc-spinand.h>
 
 /*****************************************************************************/
 SET_READ_STD(1, INFINITE, 24);
@@ -2181,6 +2183,123 @@ static void fmc100_spi_ids_probe(struct mtd_info *mtd,
 }
 
 static struct nand_flash_dev spi_nand_dev;
+
+static struct spi_nand_info spi_nand_generic = {
+	.badblock_pos = BBP_FIRST_PAGE,
+	.read = { &READ_STD(1, INFINITE, 24), &READ_FAST(1, INFINITE, 104), 0 },
+	.write = { &WRITE_STD(0, 256, 104), 0 },
+	.driver = &spi_driver_general,
+};
+
+static int fmc100_spi_nand_reg_read(struct fmc_host *host, u8 cmd,
+									  u32 addr, int addr_num, int dummy, int len)
+{
+	fmc100_ecc0_switch(host, ENABLE);
+	fmc_writel(host, FMC_CMD, FMC_CMD_CMD1(cmd));
+	fmc_writel(host, FMC_ADDRL, addr);
+	fmc_writel(host, FMC_OP_CFG, OP_CFG_FM_CS(host->cmd_op.cs)
+				 | OP_CFG_ADDR_NUM(addr_num) | OP_CFG_DUMMY_NUM(dummy)
+				 | OP_CFG_OEN_EN);
+	fmc_writel(host, FMC_DATA_NUM, FMC_DATA_NUM_CNT(len));
+	fmc_writel(host, FMC_OP, FMC_OP_CMD1_EN | FMC_OP_ADDR_EN
+				 | (dummy ? FMC_OP_DUMMY_EN : 0)
+				 | (len ? FMC_OP_READ_DATA_EN : 0) | FMC_OP_REG_OP_START);
+	FMC_CMD_WAIT_CPU_FINISH(host);
+	fmc100_ecc0_switch(host, DISABLE);
+	return 0;
+}
+
+static int fmc100_spi_nand_ready(struct fmc_spi *spi)
+{
+	int i;
+
+	for (i = 0; i < 2000; i++) {
+		if (!(spi_nand_feature_op(spi, GET_OP, STATUS_ADDR, 0) & STATUS_OIP_MASK))
+			return 0;
+		udelay(10);
+	}
+	return -1;
+}
+
+static int fmc100_spi_nand_onfi(struct fmc_host *host, struct openipc_spinand *g)
+{
+	struct fmc_spi *spi = host->spi;
+	u8 buf[3 * 256];
+	u8 feature;
+	int i, ret = -1;
+
+	spi->host = host;
+	feature = spi_nand_feature_op(spi, GET_OP, FEATURE_ADDR, 0);
+	spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, (feature | 0x40) & ~0x10);
+	if (fmc100_spi_nand_ready(spi))
+		goto out;
+	fmc100_spi_nand_reg_read(host, SPI_CMD_PAGE_READ, 1, STD_OP_ADDR_NUM, 0, 0);
+	if (fmc100_spi_nand_ready(spi))
+		goto out;
+	for (i = 0; i < 3; i++) {
+		fmc100_spi_nand_reg_read(host, SPI_CMD_READ_STD, i * 256, 2, 1, 256);
+		memcpy_fromio(buf + i * 256, (void __iomem *)host->iobase, 256);
+	}
+	ret = openipc_spinand_onfi(buf, sizeof(buf), g);
+out:
+	spi_nand_feature_op(spi, SET_OP, FEATURE_ADDR, feature);
+	fmc100_spi_nand_ready(spi);
+	return ret;
+}
+
+static const struct openipc_spinand *fmc100_spinand_find(const unsigned char *id)
+{
+	const struct openipc_spinand *p, *best = NULL;
+	int unverified = 0;
+
+	for (p = openipc_spinand_ids;
+		 p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
+		if (p->nodummy || memcmp(p->id, id, min_t(int, p->id_len, MAX_SPI_NAND_ID_LEN)))
+			continue;
+		if (best && (best->page != p->page || best->ppb != p->ppb ||
+					 best->blocks != p->blocks || best->oob != p->oob))
+			unverified |= 2;
+		if (p->id_len > MAX_SPI_NAND_ID_LEN)
+			unverified |= 1;
+		if (!best || p->id_len > best->id_len)
+			best = p;
+	}
+	return unverified == 3 ? NULL : best;
+}
+
+static struct spi_nand_info *spi_nand_generic_info(struct fmc_host *host,
+												   const unsigned char *id)
+{
+	static struct openipc_spinand onfi;
+	const struct openipc_spinand *g = fmc100_spinand_find(id);
+	struct spi_nand_info *d = &spi_nand_generic;
+
+	if (!g && !fmc100_spi_nand_onfi(host, &onfi))
+		g = &onfi;
+	if (!g || (g->page != _2K && g->page != _4K) || g->ppb != 64 ||
+		g->oob < g->page / 32 || !is_power_of_2(g->blocks))
+		return NULL;
+	if (g->planes > 1) {
+		pr_warn("SPI Nand: %s (%02x %02x) has two planes, which this driver cannot address\n",
+				g->name, id[0], id[1]);
+		return NULL;
+	}
+	d->name = (char *)g->name;
+	memcpy(d->id, id, MAX_SPI_NAND_ID_LEN);
+	d->id_len = MAX_SPI_NAND_ID_LEN;
+	d->pagesize = g->page;
+	d->oobsize = g->oob;
+	d->erasesize = g->page * g->ppb;
+	d->chipsize = (unsigned long long)d->erasesize * g->blocks;
+	if (d->erasesize != _128K && d->erasesize != _256K)
+		return NULL;
+	d->erase[0] = d->erasesize == _256K ? &ERASE_SECTOR_256K(0, _256K, 104) :
+				  &ERASE_SECTOR_128K(0, _128K, 104);
+	d->erase[1] = NULL;
+	pr_info("SPI Nand: %s (%02x %02x) is not in the table, from %s\n", g->name,
+			id[0], id[1], g == &onfi ? "its ONFI page" : "OpenIPC's");
+	return d;
+}
 /*****************************************************************************/
 static struct nand_flash_dev *spi_nand_get_flash_info(struct mtd_info *mtd,
 		unsigned char *id)
@@ -2202,6 +2321,7 @@ static struct nand_flash_dev *spi_nand_get_flash_info(struct mtd_info *mtd,
 			continue;
 		}
 
+found:
 		for (ix = 2; ix < spi_dev->id_len; ix++) {
 			len += sprintf(buffer + len, " %#x", id[ix]);
 		}
@@ -2232,6 +2352,9 @@ static struct nand_flash_dev *spi_nand_get_flash_info(struct mtd_info *mtd,
 	}
 
 	FMC_PR(BT_DBG, "\t*-Not found SPI nand flash, %s\n", buffer);
+	spi_dev = spi_nand_generic_info(host, id);
+	if (spi_dev)
+		goto found;
 
 	return NULL;
 }
