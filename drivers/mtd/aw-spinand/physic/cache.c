@@ -144,11 +144,14 @@ static int aw_spinand_cahce_write_to_cache_do(struct aw_spinand_chip *chip,
 	txbuf[2] = column & 0xFF;
 	t[0].tx_buf = txbuf;
 	t[0].len = 3;
+	t[0].speed_hz = min_t(u32, chip->spi->max_speed_hz,
+			CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	spi_message_add_tail(&t[0], &msg);
 
 	t[1].tx_buf = buf;
 	t[1].len = len;
 	t[1].tx_nbits = chip->tx_bit;
+	t[1].speed_hz = t[0].speed_hz;
 	spi_message_add_tail(&t[1], &msg);
 	return spi_sync(chip->spi, &msg);
 }
@@ -382,12 +385,15 @@ static int aw_spinand_cache_read_from_cache(struct aw_spinand_chip *chip,
 	}
 
 	t[0].tx_buf = txbuf;
+	t[0].speed_hz = min_t(u32, chip->spi->max_speed_hz,
+			CONFIG_OPENIPC_FLASH_READ_HZ);
 	spi_message_add_tail(&t[0], &msg);
 
 	/* to select the signal line count */
 	t[1].rx_nbits = chip->rx_bit;
 	t[1].rx_buf = rbuf;
 	t[1].len = rbytes;
+	t[1].speed_hz = t[0].speed_hz;
 	spi_message_add_tail(&t[1], &msg);
 
 	ret = spi_sync(chip->spi, &msg);

@@ -10,6 +10,39 @@
 
 #include "physic.h"
 
+static int aw_spinand_chip_spi_write(struct aw_spinand_chip *chip,
+		const void *buf, unsigned int len)
+{
+	struct spi_transfer t = {
+		.tx_buf = buf,
+		.len = len,
+		.speed_hz = min_t(u32, chip->spi->max_speed_hz,
+				CONFIG_OPENIPC_FLASH_WRITE_HZ),
+	};
+
+	return spi_sync_transfer(chip->spi, &t, 1);
+}
+
+static int aw_spinand_chip_spi_read(struct aw_spinand_chip *chip,
+		const void *txbuf, unsigned int n_tx, void *rxbuf,
+		unsigned int n_rx)
+{
+	struct spi_transfer t[2] = {
+		{
+			.tx_buf = txbuf,
+			.len = n_tx,
+		}, {
+			.rx_buf = rxbuf,
+			.len = n_rx,
+		},
+	};
+
+	t[0].speed_hz = min_t(u32, chip->spi->max_speed_hz,
+			CONFIG_OPENIPC_FLASH_READ_HZ);
+	t[1].speed_hz = t[0].speed_hz;
+	return spi_sync_transfer(chip->spi, t, n_rx ? 2 : 1);
+}
+
 static int aw_spinand_chip_wait(struct aw_spinand_chip *chip, u8 *status)
 {
 	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
@@ -47,7 +80,7 @@ static int aw_spinand_chip_reset(struct aw_spinand_chip *chip)
 
 	txbuf[0] = SPI_NAND_RESET;
 
-	ret = spi_write(chip->spi, txbuf, 1);
+	ret = aw_spinand_chip_spi_write(chip, txbuf, 1);
 	if (ret)
 		return ret;
 
@@ -66,9 +99,9 @@ static int aw_spinand_chip_read_id(struct aw_spinand_chip *chip, void *id,
 
 	/* some spinand readid conmand should follow one byte dummy */
 	if (dummy)
-		return spi_write_then_read(chip->spi, txbuf, 2, id, len);
+		return aw_spinand_chip_spi_read(chip, txbuf, 2, id, len);
 	else
-		return spi_write_then_read(chip->spi, txbuf, 1, id, len);
+		return aw_spinand_chip_spi_read(chip, txbuf, 1, id, len);
 }
 
 static int aw_spinand_chip_read_reg(struct aw_spinand_chip *chip, u8 cmd,
@@ -79,7 +112,7 @@ static int aw_spinand_chip_read_reg(struct aw_spinand_chip *chip, u8 cmd,
 	txbuf[0] = cmd;
 	txbuf[1] = reg;
 
-	return spi_write_then_read(chip->spi, txbuf, 2, val, 1);
+	return aw_spinand_chip_spi_read(chip, txbuf, 2, val, 1);
 }
 
 static int aw_spinand_chip_write_reg(struct aw_spinand_chip *chip, u8 cmd,
@@ -91,7 +124,7 @@ static int aw_spinand_chip_write_reg(struct aw_spinand_chip *chip, u8 cmd,
 	txbuf[1] = reg;
 	txbuf[2] = val;
 
-	return spi_write(chip->spi, txbuf, 3);
+	return aw_spinand_chip_spi_write(chip, txbuf, 3);
 }
 
 static int aw_spinand_chip_read_status(struct aw_spinand_chip *chip,
@@ -142,7 +175,7 @@ static int aw_spinand_chip_write_enable(struct aw_spinand_chip *chip)
 	unsigned char txbuf[1];
 
 	txbuf[0] = SPI_NAND_WREN;
-	return spi_write(chip->spi, txbuf, 1);
+	return aw_spinand_chip_spi_write(chip, txbuf, 1);
 }
 
 /**
@@ -217,7 +250,7 @@ static int aw_spinand_chip_erase_single_block(struct aw_spinand_chip *chip,
 	txbuf[2] = (paddr >> 8) & 0xFF;
 	txbuf[3] = paddr & 0xFF;
 
-	ret = spi_write(chip->spi, txbuf, 4);
+	ret = aw_spinand_chip_spi_write(chip, txbuf, 4);
 	if (ret)
 		return ret;
 
@@ -252,7 +285,7 @@ static int aw_spinand_chip_program(struct aw_spinand_chip *chip,
 	txbuf[2] = (paddr >> 8) & 0xFF;
 	txbuf[3] = paddr & 0xFF;
 
-	return spi_write(chip->spi, txbuf, 4);
+	return aw_spinand_chip_spi_write(chip, txbuf, 4);
 }
 
 static int aw_spinand_chip_write_single_page(struct aw_spinand_chip *chip,
@@ -316,7 +349,7 @@ static int aw_spinand_chip_load_page(struct aw_spinand_chip *chip,
 	txbuf[2] = (paddr >> 8) & 0xFF;
 	txbuf[3] = paddr & 0xFF;
 
-	return spi_write(chip->spi, txbuf, 4);
+	return aw_spinand_chip_spi_read(chip, txbuf, 4, NULL, 0);
 }
 
 static inline int aw_spinand_chip_read_from_cache(struct aw_spinand_chip *chip,
