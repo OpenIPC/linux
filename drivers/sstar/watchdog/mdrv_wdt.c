@@ -53,6 +53,9 @@
 #define REPEAT_DELAY 500                       //unit=10ms
 
 int tmr_margin = CONFIG_WATCHDOG_DEFAULT_TIME;
+static bool start_on_boot = true;
+module_param(start_on_boot, bool, 0444);
+MODULE_PARM_DESC(start_on_boot, "Start the watchdog at boot; the kernel pings it until /dev/watchdog is opened");
 //static bool nowayout = WATCHDOG_NOWAYOUT;
 
 struct ms_wdt {
@@ -361,6 +364,12 @@ static int infinity_wdt_probe(struct platform_device *pdev)
     }
 
     //watchdog_set_nowayout(&infinity_wdd, nowayout);
+
+    if (start_on_boot) {
+        infinity_wdt_start(&infinity_wdd);
+        set_bit(WDOG_HW_RUNNING, &infinity_wdd.status);
+        dev_info(dev, "started at boot, %d s\n", tmr_margin);
+    }
 
     ret = watchdog_register_device(&infinity_wdd);
     if (ret) {
