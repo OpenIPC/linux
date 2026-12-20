@@ -205,6 +205,8 @@ struct nvt_nand_flash {
 	uint32_t nor_quad_support; /*if nor flash support quad mode*/
 	NAND_SPI_NOR_READ_MODE nor_read_mode; /*normal/dual/quad read*/
 	int plane_flags;        /*Flags to distinguish dual planes flash*/
+	int generic_planes;
+	const struct openipc_spinand *openipc_part;
 	struct spi_nand_sts spi_nand_status;
 };
 

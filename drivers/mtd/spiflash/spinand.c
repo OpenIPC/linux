@@ -36,6 +36,8 @@
 #include <linux/uaccess.h>
 #include <asm/div64.h>
 #include "../mtdcore.h"
+#include <linux/delay.h>
+#include <linux/mtd/openipc-spinand.h>
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
@@ -463,6 +465,7 @@ static struct nand_flash_dev spinand_flash_ids[] = {
 	{"F35SQA512M 512Mbit 3.3V",
 		{ .id = {MFG_ID_FORESEE, 0x70} },
 		SZ_2K, SZ_64, SZ_128K, 0, 2, 64 },
+	{ NULL },
 	{ NULL }
 };
 
@@ -851,6 +854,130 @@ static int spinand_write_page_hwecc(struct mtd_info *mtd, struct nand_chip *chip
 }
 
 
+static int spinand_onfi_ready(struct drv_nand_dev_info *info)
+{
+	int i;
+
+	for (i = 0; i < 2000; i++) {
+		if (!(nand_cmd_read_status(info, NAND_SPI_STS_FEATURE_3) & 0x1))
+			return 0;
+		udelay(10);
+	}
+	return -1;
+}
+
+static int spinand_onfi_read(struct drv_nand_dev_info *info, struct openipc_spinand *g)
+{
+	struct smc_setup_trans trans_param;
+	uint32_t buf[3 * 256 / 4];
+	uint8_t feature;
+	int ret = -1;
+
+	trans_param.col_addr = 0;
+	trans_param.row_addr = 1;
+	trans_param.fifo_dir = _FIFO_READ;
+	trans_param.trans_mode = _PIO_MODE;
+	trans_param.type = _CMD_ADDR;
+	trans_param.cs = 0;
+
+	feature = nand_cmd_read_status(info, NAND_SPI_STS_FEATURE_2);
+	nand_cmd_write_status(info, NAND_SPI_STS_FEATURE_2, (feature | 0x40) & ~0x10);
+	if (spinand_onfi_ready(info))
+		goto out;
+
+	nand_host_setup_transfer(info, &trans_param, 0, 0, _SINGLE_PAGE);
+	nand_host_setup_address_cycle(info, NAND_ROW_ADDRESS_3_CYCLE_CNT, NAND_COL_ADDRESS_1_CYCLE_CNT);
+	nand_host_send_command(info, SPINAND_CMD_PAGE_READ, FALSE);
+	if (nand_cmd_wait_complete(info) != E_OK || spinand_onfi_ready(info))
+		goto out;
+
+	if (clk_get_phase(info->clk))
+		clk_set_phase(info->clk, 0);
+	nand_host_set_cs_active(info, NAND_SPI_CS_HIGH);
+	nand_host_config_cs_opmode(info, NAND_SPI_CS_MANUAL_MODE);
+	nand_host_set_cs_active(info, NAND_SPI_CS_LOW);
+
+	trans_param.row_addr = 0;
+	nand_host_setup_transfer(info, &trans_param, 0, 0, _SINGLE_PAGE);
+	nand_host_setup_address_cycle(info, NAND_ROW_ADDRESS_3_CYCLE_CNT, NAND_COL_ADDRESS_1_CYCLE_CNT);
+	nand_host_send_command(info, SPINAND_CMD_CACHE_READ, FALSE);
+	if (nand_cmd_wait_complete(info) == E_OK) {
+		nand_host_set_nand_type(info, NANDCTRL_SPI_NOR_TYPE);
+		trans_param.type = _SPI_READ_N_BYTES;
+		nand_host_setup_transfer(info, &trans_param, 0, sizeof(buf), _SINGLE_PAGE);
+		nand_host_send_command(info, SPINAND_CMD_CACHE_READ, FALSE);
+		if (nand_host_receive_data(info, (uint8_t *)buf, sizeof(buf), _PIO_MODE) == E_OK)
+			ret = openipc_spinand_onfi((uint8_t *)buf, sizeof(buf), g);
+		nand_host_set_nand_type(info, NANDCTRL_SPI_NAND_TYPE);
+	}
+
+	nand_host_set_cs_active(info, NAND_SPI_CS_HIGH);
+	nand_host_config_cs_opmode(info, NAND_SPI_CS_AUTO_MODE);
+	if (!(clk_get_phase(info->clk)))
+		clk_set_phase(info->clk, 1);
+out:
+	nand_cmd_write_status(info, NAND_SPI_STS_FEATURE_2, feature);
+	spinand_onfi_ready(info);
+	return ret;
+}
+
+static const struct openipc_spinand *spinand_openipc_find(const uint8_t *id)
+{
+	const struct openipc_spinand *p, *best = NULL;
+	int unverified = 0;
+
+	for (p = openipc_spinand_ids;
+	     p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
+		if (p->nodummy || memcmp(p->id, id, min_t(int, p->id_len, 4)))
+			continue;
+		if (best && (best->page != p->page || best->ppb != p->ppb ||
+			     best->blocks != p->blocks || best->oob != p->oob ||
+			     best->planes != p->planes))
+			unverified |= 2;
+		if (p->id_len > 4)
+			unverified |= 1;
+		if (!best || p->id_len > best->id_len)
+			best = p;
+	}
+	return unverified == 3 ? NULL : best;
+}
+
+static int spinand_generic_dev(struct drv_nand_dev_info *info,
+			       struct nand_flash_dev *d, const uint8_t *id)
+{
+	static struct openipc_spinand onfi;
+	const struct openipc_spinand *g = spinand_openipc_find(id);
+
+	if (!g && !spinand_onfi_read(info, &onfi))
+		g = &onfi;
+	if (!g) {
+		dev_err(&info->pdev->dev,
+			"flash ID 0x%02x 0x%02x is not in any table and no ONFI parameter page\n",
+			id[0], id[1]);
+		return 0;
+	}
+	if ((g->page != SZ_2K && g->page != SZ_4K) || g->ppb != 64 ||
+	    g->oob < g->page / 32 || !is_power_of_2(g->blocks) ||
+	    (g->planes > 1 && g->page != SZ_2K)) {
+		dev_err(&info->pdev->dev,
+			"%s (0x%02x 0x%02x): %u-byte pages, %u a block, %u blocks, %u-byte OOB, %u planes, which this driver cannot drive\n",
+			g->name, id[0], id[1], g->page, g->ppb, g->blocks, g->oob, g->planes);
+		return 0;
+	}
+	d->name = (char *)g->name;
+	memcpy(d->id, id, 4);
+	d->id_len = g == &onfi ? 2 : min_t(int, g->id_len, 4);
+	d->pagesize = g->page;
+	d->chipsize = ((uint64_t)g->page * g->ppb * g->blocks) >> 20;
+	d->erasesize = g->page * g->ppb;
+	d->oobsize = g->page / 32;
+	info->flash_info->generic_planes = g->planes;
+	info->flash_info->openipc_part = g == &onfi ? NULL : g;
+	dev_info(&info->pdev->dev, "%s (0x%02x 0x%02x) is not in the table, from %s\n",
+		 g->name, id[0], id[1], g == &onfi ? "its ONFI parameter page" : "the shared one");
+	return 1;
+}
+
 static int drv_nand_read_id(struct drv_nand_dev_info *info, uint32_t *id)
 {
 	uint8_t  card_id[4];
@@ -871,6 +998,7 @@ static int drv_nand_read_id(struct drv_nand_dev_info *info, uint32_t *id)
 		for (i = 0; spinand_flash_ids[i].name; i++) {
 			if ((card_id[0] == spinand_flash_ids[i].mfr_id) && \
 			(card_id[1] == spinand_flash_ids[i].dev_id)) {
+found:
 				id_count = spinand_flash_ids[i].id_len;
 				memset(card_id + id_count, 0, 4 - id_count);
 				info->flash_info->page_size = spinand_flash_ids[i].pagesize;
@@ -882,14 +1010,14 @@ static int drv_nand_read_id(struct drv_nand_dev_info *info, uint32_t *id)
 				break;
 			}
 		}
+		if (!spinand_flash_ids[i].name &&
+		    spinand_generic_dev(info, &spinand_flash_ids[i], card_id))
+			goto found;
 		if (spinand_flash_ids[i].name) {
 			*id = card_id[0] | (card_id[1] << 8) |
 				(card_id[2] << 16) | (card_id[3] << 24);
 			ret = E_OK;
 		} else {
-			dev_err(&info->pdev->dev,
-				"flash ID 0x%02x 0x%02x is not in the ID table\n",
-				card_id[0], card_id[1]);
 			ret = -ENODEV;
 		}
 	}
@@ -1183,7 +1311,7 @@ static int drv_nand_identify(struct drv_nand_dev_info *info)
 
 	total_block_cnt = info->flash_info->num_blocks;
 	
-	if (nvt_nand_scan_2plane_id(id) == 1) {
+	if (nvt_nand_scan_2plane_id(id) == 1 || info->flash_info->generic_planes > 1) {
 		info->flash_info->plane_flags = 1;
 	} else {
 		info->flash_info->plane_flags = 0;
@@ -1391,6 +1519,11 @@ static int spinand_probe(struct platform_device *pdev)
 		goto fail_free_irq;
 	}
 
+	if (info->flash_info->generic_planes) {
+		info->flash_freq = min_t(u32, info->flash_freq, CONFIG_OPENIPC_FLASH_WRITE_HZ);
+		clk_set_rate(info->clk, info->flash_freq);
+	}
+
 	spinand_init_mtd(info);
 
 	nand_set_flash_node(&info->nand_chip, pdev->dev.of_node);
@@ -1447,7 +1580,8 @@ static int spinand_probe(struct platform_device *pdev)
 	}
 
 #ifndef CONFIG_FLASH_ONLY_DUAL
-	if (info->flash_info->chip_id != TOSHIBA_TC58CVG)
+	if (info->flash_info->chip_id != TOSHIBA_TC58CVG &&
+	    !info->flash_info->generic_planes)
 		info->flash_info->spi_nand_status.quad_program = TRUE;
 #endif
 
