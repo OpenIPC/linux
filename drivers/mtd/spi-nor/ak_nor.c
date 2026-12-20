@@ -2885,7 +2885,7 @@ static void sfc_nor_unlock(struct spi_nor *nor)
     struct ak_flash_info *info = priv->info;
     u8 mfr = SFC_JEDEC_MFR(info), dev = (info->jedec_id >> 8) & 0xff;
     int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50 ||
-            dev == 0x60 || dev == 0x70);
+            dev == 0x70);
     int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
             mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
     int wps = mfr == 0xef || xmc;
