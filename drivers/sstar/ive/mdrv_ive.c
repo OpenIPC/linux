@@ -483,6 +483,12 @@ RETURN:
     return err;
 }
 
+long mdrv_ive_drv_process(struct file *filp, unsigned int cmd, unsigned long arg)
+{
+    return mdrv_ive_drv_ioctl(filp, cmd, arg);
+}
+EXPORT_SYMBOL(mdrv_ive_drv_process);
+
 /*******************************************************************************************************************
  * mdrv_ive_drv_ioctl
  *   poll handler entry for file operator

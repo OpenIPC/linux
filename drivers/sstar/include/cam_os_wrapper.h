@@ -969,6 +969,8 @@ void CamOsMemFlushExt(void* pVa, void* pPa, u32 nSize);
 //=============================================================================
 void CamOsMemInvalidate(void* pPtr, u32 nSize);
 
+CamOsRet_e CamOsMemIsUserSpace(void *pVirtPtr);
+
 //=============================================================================
 // Description:
 //      A block of memory previously allocated by a call to CamOsMemAlloc,

@@ -3455,6 +3455,18 @@ void CamOsMemInvalidate(void* pPtr, u32 nSize)
 #endif
 }
 
+CamOsRet_e CamOsMemIsUserSpace(void *pVirtPtr)
+{
+#ifdef CAM_OS_RTK
+    return CAM_OS_FAIL;
+#elif defined(CAM_OS_LINUX_USER)
+    CAM_OS_WARN("not support in "OS_NAME);
+    return CAM_OS_FAIL;
+#elif defined(CAM_OS_LINUX_KERNEL)
+    return (pVirtPtr < (void *)TASK_SIZE) ? CAM_OS_OK : CAM_OS_FAIL;
+#endif
+}
+
 void CamOsMiuPipeFlush(void)
 {
 #ifdef CAM_OS_RTK

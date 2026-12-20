@@ -95,6 +95,7 @@ EXPORT_SYMBOL(CamOsMemRelease);
 EXPORT_SYMBOL(CamOsMemFlush);
 EXPORT_SYMBOL(CamOsMemFlushExt);
 EXPORT_SYMBOL(CamOsMemInvalidate);
+EXPORT_SYMBOL(CamOsMemIsUserSpace);
 EXPORT_SYMBOL(CamOsMiuPipeFlush);
 EXPORT_SYMBOL(CamOsDirectMemAlloc);
 EXPORT_SYMBOL(CamOsDirectMemRelease);

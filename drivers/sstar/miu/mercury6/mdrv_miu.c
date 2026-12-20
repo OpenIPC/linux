@@ -310,6 +310,7 @@ int MDrv_MIU_ClientIdToName(MS_U16 clientId, char *clientName)
 {
     return HAL_MIU_ClientIdToName(clientId, clientName);
 }
+EXPORT_SYMBOL(MDrv_MIU_ClientIdToName);
 
 MS_BOOL MDrv_MIU_Slits(MS_U8 u8Blockx, MS_PHY u64SlitsStart, MS_PHY u64SlitsEnd, MS_BOOL bSetFlag)
 {
