@@ -1,0 +1,145 @@
+/*
+ * Juan 5523-W6-Q (EseeCloud OEM, ONVIF "GUANGZHOU 5523-W6-Q", HiSeeU/Tmezon):
+ * AK3918AV100X (128 MB), SmartSens SC3336 on 2-lane MIPI (I2C0 0x30), USB
+ * AIC8800D80 Wi-Fi 6, 8 MB SPI NOR (GD25Q64 or XM25QH64C), microSD on mmc1, two
+ * 28BYJ-48 pan/tilt steppers on GPIO, microphone and speaker on the SoC
+ * codec. PCB marking: "2023/09/11 AK3918AV100 V242P5".
+ *
+ * Every pin comes from the camera's stock firmware: its device tree
+ * ("ak3918av100_v160_sc223a_4g_qj board", in the DTB partition), the
+ * board_version=0x0 fixups its kernel applies over that tree at boot, and
+ * its kernel log. The board follows the SDK's EVB_CBDM_AK3918AV100X design, so
+ * this tree builds on the SoC dtsi and EVB_CBDM_AK3918AV100XP_V1.0.0.dtsi (as
+ * ak3918av100-oqo-icf001 does for AV100N) and overrides only what differs: the
+ * EVB puts I2C0, sensor reset, microSD and the speaker enable on other pins,
+ * and its SDIO host, keys, LEDs and PWM0 on pads this board uses for other
+ * things. What already matches (the inner Ethernet PHY and its C-chip pinctrl
+ * + GPIO 29 reset, MIPI lane order, internal RC RTC, adkeys, PWM1, SPI1 and
+ * UART2 disabled, and the other pins' pull settings) comes from the EVB
+ * description unchanged.
+ *
+ * GPIOs that userspace drives are left unclaimed: the motors (gpiostep),
+ * and the pins the stock device tree leaves to userspace (verified on
+ * hardware): reset button, Wi-Fi power, IR-cut, IR LEDs, status LED,
+ * white LEDs and the digital light sensor. The stock kernel itself power-cycles
+ * the Wi-Fi radio (GPIO 7 low, 1.5 s, high) for this board; OpenIPC does it
+ * from userspace before the USB host driver loads.
+ *
+ * GPIO map (the Linux number is the pad number):
+ *   66 65 50 55   pan motor coils, in the stock driver's order
+ *   58 67 68 69   tilt motor coils, in the stock driver's order
+ *   2             IR LEDs
+ *   3             reset button, active low
+ *   5             speaker amplifier enable
+ *   6             status LED
+ *   7             Wi-Fi power, active high
+ *   8 9           IR-cut bridge
+ *   11            light sensor, digital
+ *   20 21         I2C0 SDA/SCL (sensor)
+ *   23            sensor reset, active low
+ *   29            Ethernet PHY reset
+ *   37            microSD power, active low
+ *   56            white LEDs
+ *   98            microSD card detect, active low
+ */
+
+/dts-v1/;
+#include "anycloud_ak3918av100x.dtsi"
+#include "EVB_CBDM_AK3918AV100XP_V1.0.0.dtsi"
+
+/ {
+	model = "Juan 5523-W6-Q";
+
+	chosen {
+		/*
+		 * OpenIPC NOR layout; U-Boot's own bootargs replace this, and
+		 * the split layout parser sizes kernel and rootfs from the
+		 * image, not from these numbers.
+		 */
+		bootargs = "console=ttySAK0,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init mem=128M memsize=128M mtdparts=spi0.0:256k(boot),64k(env),2048k(kernel),5120k(rootfs),-(rootfs_data)";
+	};
+};
+
+/* stock: the sensor's I2C0 is on GPIO 20/21; the AV100X EVB uses 6/7 */
+&i2c0_pins {
+	anyka,pins = <XGPIO_020 XGPIO_021>;
+	anyka,function = <XGPIO_020_FUNC_TWI0_SDA XGPIO_021_FUNC_TWI0_SCL>;
+};
+
+/* stock: fast slew rate on the sensor clock pad (EVB: 0x00010010) */
+&csi0_sclk_pin {
+	anyka,pull = <0x1010010>;
+};
+
+/* stock: sensor reset on GPIO 23, no power-down line (EVB: 8 and 4) */
+&sensor0 {
+	reset-gpio = <&gpio XGPIO_023 1>;
+	pwdn-gpio = <&gpio 0xffff 1>;
+};
+
+/* stock: card detect GPIO 98, card power GPIO 37 (active low / inverted) */
+&tf_det_pins {
+	anyka,pins = <XGPIO_098>;
+	anyka,function = <XGPIO_098_FUNC_GPIO98>;
+};
+
+&tf_en_pins {
+	anyka,pins = <XGPIO_037>;
+	anyka,function = <XGPIO_037_FUNC_GPIO37>;
+};
+
+&mmc1 {
+	detect-gpio = <&gpio XGPIO_098 1>;
+	power-pins = <&gpio XGPIO_037 1>;
+	power-inverted;
+};
+
+/*
+ * The EVB's SDIO Wi-Fi host: its pads (58, 65-69) are this board's motor
+ * coils and its power pin (98) our card detect. The radio here is on USB.
+ */
+&mmc2 {
+	status = "disable";
+};
+
+/* stock: speaker amplifier enable on GPIO 5 (EVB: 37, our card power) */
+&speaker_en_pins {
+	anyka,pins = <XGPIO_005>;
+	anyka,function = <XGPIO_005_FUNC_GPIO5>;
+};
+
+&adc_dac {
+	speak-gpios = <&gpio XGPIO_005 1>;
+};
+
+/*
+ * EVB parts this board does not have, all "disable" in the stock DTB. On
+ * the EVB they take GPIO 3 (here the reset button), 5 (the speaker
+ * enable), 21 (I2C0 SCL) and 48.
+ */
+&gpiokeys {
+	status = "disable";
+};
+
+&leds {
+	status = "disable";
+};
+
+&pwm0 {
+	status = "disable";
+};
+
+/*
+ * PTZ: two 28BYJ-48 steppers wired straight to GPIOs. The stock firmware
+ * drives them with the vendor ak_motor.ko (motor0/motor1 nodes, hardware
+ * timers 5 and 6); under OpenIPC they are run by gpiostep.ko instead, so
+ * motor0/motor1 stay disabled as in the EVB description and the pads are
+ * left to the GPIO claim (the AK3918AV100 pinctrl switches a pad to GPIO
+ * when its direction is set). Coils: pan 66 65 50 55 (stock motor0), tilt
+ * 58 67 68 69 (stock motor1), in the order the stock driver logs at boot;
+ * see OpenIPC/builder's /etc/modules. These are what the stock kernel patches
+ * into pwm-pins for this board at boot: the stock DTB partition still holds
+ * another board's order (pan 67 58 66 65, tilt 68 69 55 50). The other
+ * users of those pads in the EVB description are mmc2, disabled above,
+ * and uart2, which the EVB already leaves disabled.
+ */
