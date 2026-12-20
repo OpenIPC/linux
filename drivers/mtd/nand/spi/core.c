@@ -12,8 +12,10 @@
 #include <linux/device.h>
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
+#include <linux/log2.h>
 #include <linux/module.h>
 #include <linux/mtd/bbt_store.h>
+#include <linux/mtd/openipc-spinand.h>
 #include <linux/mtd/spinand.h>
 #include <linux/of.h>
 #include <linux/slab.h>
@@ -1046,6 +1048,178 @@ int spinand_match_and_init(struct spinand_device *spinand,
 	return -ENOTSUPP;
 }
 
+static SPINAND_OP_VARIANTS(spinand_generic_read_cache,
+		SPINAND_PAGE_READ_FROM_CACHE_OP(true, 0, 1, NULL, 0),
+		SPINAND_PAGE_READ_FROM_CACHE_OP(false, 0, 1, NULL, 0));
+
+static SPINAND_OP_VARIANTS(spinand_generic_read_cache_3a,
+		SPINAND_PAGE_READ_FROM_CACHE_OP_3A(true, 0, 1, NULL, 0),
+		SPINAND_PAGE_READ_FROM_CACHE_OP_3A(false, 0, 0, NULL, 0));
+
+static SPINAND_OP_VARIANTS(spinand_generic_write_cache,
+		SPINAND_PROG_LOAD(true, 0, NULL, 0));
+
+static SPINAND_OP_VARIANTS(spinand_generic_update_cache,
+		SPINAND_PROG_LOAD(false, 0, NULL, 0));
+
+static const struct spinand_manufacturer_ops spinand_generic_ops;
+
+static struct spinand_manufacturer spinand_generic_manufacturer = {
+	.ops = &spinand_generic_ops,
+};
+
+static const struct openipc_spinand *spinand_generic_find(const u8 *id,
+							   int len, int nodummy)
+{
+	const struct openipc_spinand *p, *best = NULL;
+	int unverified = 0;
+
+	for (p = openipc_spinand_ids;
+	     p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
+		if (p->nodummy != nodummy ||
+		    memcmp(p->id, id, min_t(int, p->id_len, len)))
+			continue;
+		if (best && (best->page != p->page || best->ppb != p->ppb ||
+			     best->blocks != p->blocks || best->oob != p->oob ||
+			     best->planes != p->planes))
+			unverified |= 2;
+		if (p->id_len > len)
+			unverified |= 1;
+		if (!best || p->id_len > best->id_len)
+			best = p;
+	}
+	return unverified == 3 ? NULL : best;
+}
+
+static int spinand_onfi_detect(struct spinand_device *spinand,
+			       struct openipc_spinand *g)
+{
+	struct spi_mem_op op = SPINAND_PAGE_READ_OP(1);
+	u8 *buf, cfg;
+	int i, ret;
+
+	buf = kmalloc(3 * 256, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	ret = spinand_read_reg_op(spinand, REG_CFG, &cfg);
+	if (ret)
+		goto out_free;
+
+	ret = spinand_write_reg_op(spinand, REG_CFG,
+				   (cfg | CFG_OTP_ENABLE) & ~CFG_ECC_ENABLE);
+	if (!ret)
+		ret = spinand_wait(spinand, NULL);
+	if (!ret)
+		ret = spi_mem_exec_op(spinand->spimem, &op);
+	if (!ret)
+		ret = spinand_wait(spinand, NULL);
+	for (i = 0; !ret && i < 3; i++) {
+		struct spi_mem_op rd = SPINAND_PAGE_READ_FROM_CACHE_OP(false,
+					i * 256, 1, buf + i * 256, 256);
+
+		ret = spi_mem_exec_op(spinand->spimem, &rd);
+	}
+	if (!ret)
+		ret = openipc_spinand_onfi(buf, 3 * 256, g);
+
+	spinand_write_reg_op(spinand, REG_CFG, cfg);
+	spinand_wait(spinand, NULL);
+out_free:
+	kfree(buf);
+	return ret;
+}
+
+static const struct openipc_spinand *spinand_generic_part;
+
+static int spinand_generic_ecc_get_status(struct spinand_device *spinand,
+					  u8 status)
+{
+	const struct openipc_spinand *g = spinand_generic_part;
+
+	if (!((status >> g->ecc_shift) & ((1 << g->ecc_bits) - 1)))
+		return 0;
+	if (openipc_spinand_uncorrectable(g, status))
+		return -EBADMSG;
+	return nanddev_get_ecc_requirements(spinand_to_nand(spinand))->strength;
+}
+
+static int spinand_generic_init(struct spinand_device *spinand,
+				const struct openipc_spinand *g,
+				enum spinand_readid_method method, int len)
+{
+	struct spinand_info info = {
+		.devid = { .id = spinand->id.data + 1, .len = len - 1, .method = method },
+		.memorg = NAND_MEMORG(1, g->page, g->oob, g->ppb, g->blocks,
+				      g->blocks / 50, g->planes, 1, 1),
+		.eccreq = NAND_ECCREQ(8, 512),
+		.eccinfo = { .get_status = spinand_generic_part ?
+					   spinand_generic_ecc_get_status : NULL,
+			     .ooblayout = &spinand_noecc_ooblayout },
+		.op_variants = SPINAND_INFO_OP_VARIANTS(g->addr3 ?
+					&spinand_generic_read_cache_3a :
+					&spinand_generic_read_cache,
+					&spinand_generic_write_cache,
+					&spinand_generic_update_cache),
+	};
+
+	return spinand_match_and_init(spinand, &info, 1, method);
+}
+
+static int spinand_generic_detect(struct spinand_device *spinand)
+{
+	static struct openipc_spinand onfi;
+	struct device *dev = &spinand->spimem->spi->dev;
+	enum spinand_readid_method method = SPINAND_READID_METHOD_OPCODE_DUMMY;
+	const struct openipc_spinand *g;
+	u8 *id = spinand->id.data;
+	int len, ret;
+
+	g = spinand_generic_find(id, SPINAND_MAX_ID_LEN, 0);
+	if (!g) {
+		ret = spinand_read_id_op(spinand, 0, 0, id);
+		if (ret)
+			return ret;
+		g = spinand_generic_find(id, SPINAND_MAX_ID_LEN, 1);
+		method = SPINAND_READID_METHOD_OPCODE;
+	}
+	if (!g) {
+		ret = spinand_read_id_op(spinand, 0, 1, id);
+		if (ret)
+			return ret;
+		method = SPINAND_READID_METHOD_OPCODE_DUMMY;
+		if (!spinand_onfi_detect(spinand, &onfi))
+			g = &onfi;
+	}
+	if (!g) {
+		dev_err(dev, "%*ph is not in any table and no ONFI parameter page\n",
+			SPINAND_MAX_ID_LEN, id);
+		return -ENOTSUPP;
+	}
+
+	len = min_t(int, g == &onfi ? SPINAND_MAX_ID_LEN : g->id_len,
+		    SPINAND_MAX_ID_LEN);
+	if ((g->page != 2048 && g->page != 4096) || g->ppb != 64 ||
+	    g->oob < g->page / 32 || !is_power_of_2(g->blocks) ||
+	    g->planes > 2) {
+		dev_err(dev, "%s (%*ph) is not in the table, its geometry is not supported\n",
+			g->name, len, id);
+		return -ENOTSUPP;
+	}
+
+	spinand_generic_part = g == &onfi ? NULL : g;
+	ret = spinand_generic_init(spinand, g, method, len);
+	if (ret)
+		return ret;
+
+	spinand_generic_manufacturer.id = id[0];
+	spinand_generic_manufacturer.name = (char *)g->name;
+	spinand->manufacturer = &spinand_generic_manufacturer;
+	dev_info(dev, "%s (%*ph) is not in the table, from %s\n", g->name,
+		 len, id, g == &onfi ? "its ONFI parameter page" : "the shared one");
+	return 0;
+}
+
 static int spinand_detect(struct spinand_device *spinand)
 {
 	struct device *dev = &spinand->spimem->spi->dev;
@@ -1057,6 +1231,8 @@ static int spinand_detect(struct spinand_device *spinand)
 		return ret;
 
 	ret = spinand_id_detect(spinand);
+	if (ret)
+		ret = spinand_generic_detect(spinand);
 	if (ret) {
 		dev_err(dev, "unknown raw ID %*phN\n", SPINAND_MAX_ID_LEN,
 			spinand->id.data);
