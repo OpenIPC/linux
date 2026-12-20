@@ -1,0 +1,37 @@
+/*
+ * JORTAN A03AK2H1N_JW_SC1345_V1_0, sold as a Yoosee camera: AK3918EV200,
+ * SC1345 on DVP, 8 MiB SPI NOR, USB Wi-Fi, no Ethernet jack. The generic
+ * EV200 board, with the two pads this board wires differently from the
+ * Cloud39EV2 reference it inherits, as its stock firmware drives them and
+ * as its owner measured them (OpenIPC/majestic#469).
+ */
+
+#include "ak3918ev200-demb.dts"
+
+/ {
+	model = "JORTAN A03AK2H1N_JW_SC1345_V1_0 (AK3918EV200)";
+	compatible = "jortan,a03ak2h1n", "anyka,ak3918ev200";
+};
+
+/*
+ * The reference board resets the sensor on GPIO 0. Here GPIO 0 enables the
+ * speaker amplifier, active low (the stock config's ioremap_aoamp=10000),
+ * and the stock firmware pulses GPIO 5 high-low-high as the SC1345 starts.
+ * Held high as a reset line, GPIO 0 kept the amplifier off for good.
+ */
+&sensor0 {
+	reset-gpio = <&gpio 5 1>;
+};
+
+/*
+ * The reference board's amplifier enable is GPIO 7, which the codec raises
+ * while it plays. Nothing on this board listens to GPIO 7 for that, and the
+ * stock firmware keeps it low, so the codec leaves it alone and GPIO 0 is
+ * left to the camera software (audio.speakerPin 0, inverted).
+ */
+&adc_dac {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	/delete-property/ speak-gpios;
+	/delete-property/ speak-gpios-en;
+};
