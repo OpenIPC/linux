@@ -35,6 +35,12 @@
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 
 //#define SPIFLASH_DEBUG
@@ -1888,6 +1894,8 @@ static int ak_spiflash_probe(struct spi_device *spi)
 
 	if (!info)
 		return -ENODEV;
+	spi->max_speed_hz = min_t(u32, spi->max_speed_hz, CONFIG_OPENIPC_FLASH_READ_HZ);
+	spi_setup(spi);
 
 	flash = kzalloc(sizeof *flash, GFP_KERNEL);
 	if (!flash)
