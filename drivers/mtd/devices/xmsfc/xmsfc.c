@@ -255,7 +255,7 @@ static void xmsfc_unlock(unsigned int jedec)
 {
 	const u8 mfr = jedec >> 16, dev = jedec >> 8;
 	const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
-			dev == 0x50 || dev == 0x60 || dev == 0x70);
+			dev == 0x50 || dev == 0x70);
 	const int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
 			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
 	const int wps = mfr == 0xef || xmc;
@@ -272,8 +272,8 @@ static void xmsfc_unlock(unsigned int jedec)
 		sr3 = xmsfc_unlock_read(0x15);
 	if ((sr1 & mask) || (sr2 & 0x41)) {
 		if (sr2f)
-			xmsfc_unlock_write(0x01, (sr1 & ~mask & ~0x03) << 8 |
-					   (sr2 & ~0x41), 2);
+			xmsfc_unlock_write(0x01, (sr2 & ~0x41) << 8 |
+					   (sr1 & ~mask & ~0x03), 2);
 		else
 			xmsfc_unlock_write(0x01, sr1 & ~mask & ~0x03, 1);
 		if (sr2f && (xmsfc_unlock_read(0x35) & 0x41))
