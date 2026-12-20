@@ -1190,7 +1190,7 @@ static void hisfc350_unlock(struct hisfc_spi *spi, unsigned char *ids)
 	struct hisfc_host *host = (struct hisfc_host *)spi->host;
 	const u_char mfr = ids[0], dev = ids[1];
 	const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
-		dev == 0x50 || dev == 0x60 || dev == 0x70);
+		dev == 0x50 || dev == 0x70);
 	const int wps = mfr == 0xef || xmc;
 	const int sr2 = wps || mfr == 0xc8 || mfr == 0x5e || mfr == 0x68 ||
 		mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
