@@ -1,0 +1,6 @@
+config SS_GYRO
+    tristate "Gyro ICG60220 Sensor Support"
+    default n
+    help
+        Create /dev/gyro file.
+

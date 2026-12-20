@@ -3100,6 +3100,63 @@ static void sd_probe_async(void *data, async_cookie_t cookie)
 	put_device(&sdkp->dev);
 }
 
+
+/******************************************************************************
+* FUNCTION		: slp_detect_usb_disk()
+* AUTHOR		: Wu Yin (wuyin@tp-link.net)
+                              changed by Yu Jixian(yujixian@tp-link.com.cn)
+                              changed by Wang Zehui(wangzehui@tp-link.com.hk)
+* DESCRIPTION	: detect scsi device is a usb disk or a sata disk.
+* INPUT			: struct scsi_device *sdp, int *usb_disk_ptr
+*
+* OUTPUT		: N/A
+* RETURN		: N/A
+* OTHERS		:
+******************************************************************************/
+static int slp_detect_usb_disk(struct scsi_device *sdp, int *usb_disk_ptr)
+{	
+	int index = 0;
+	/* default treat device as an usb device */
+	*usb_disk_ptr = 1;
+
+	if((!sdp->host || !sdp->host->hostt || !sdp->host->hostt->info) && !sdp->host->hostt->name)
+	{
+		printk("sdp-host info and name not exist, sata and usb disk cannot be distinguished\n");
+		return 0;
+	}
+	//printk("sdp-host info is %s\n", sdp->host->hostt->info(sdp->host));
+
+	if (0 == strncmp(sdp->host->hostt->name, "ahci", strlen("ahci")))
+	{
+		*usb_disk_ptr = 0;
+		index = 0;
+	}
+	else if (0 == strncmp(sdp->host->hostt->info(sdp->host), "usb-storage 4", strlen("usb-storage 4")))
+	{
+		/* usb interface use bus no.4 */
+		*usb_disk_ptr = 1;
+	}
+	else if (0 == strncmp(sdp->host->hostt->info(sdp->host), "usb-storage 1", strlen("usb-storage 1")))
+	{
+		/* usb interface use bus no.1 */
+		*usb_disk_ptr = 1;
+	}
+	else if (0 == strncmp(sdp->host->hostt->info(sdp->host), "usb-storage 3", strlen("usb-storage 3")))
+	{
+		/* usb interface use bus no.3 */
+		*usb_disk_ptr = 1;
+	}
+	else
+	{
+		*usb_disk_ptr = 1;
+		printk("usb device not in a high-speed mode\n");
+	}
+
+	return index;
+}
+
+
+
 /**
  *	sd_probe - called during driver initialization and whenever a
  *	new scsi device is attached to the system. It is called once
@@ -3125,6 +3182,7 @@ static int sd_probe(struct device *dev)
 	struct gendisk *gd;
 	int index;
 	int error;
+	int usb_disk = 0;
 
 	scsi_autopm_get_device(sdp);
 	error = -ENODEV;
@@ -3142,13 +3200,21 @@ static int sd_probe(struct device *dev)
 	gd = alloc_disk(SD_MINORS);
 	if (!gd)
 		goto out_free;
+	printk("sdp-host hostt's name is %s\n", sdp->host->hostt->name);
+	slp_detect_usb_disk(sdp, &usb_disk);
 
 	do {
 		if (!ida_pre_get(&sd_index_ida, GFP_KERNEL))
 			goto out_put;
-
 		spin_lock(&sd_index_lock);
-		error = ida_get_new(&sd_index_ida, &index);
+		if (usb_disk)
+		{
+			error = ida_get_new_ud(&sd_index_ida, &index);
+		}
+		else
+		{
+			error = ida_get_new(&sd_index_ida, &index);
+		}
 		spin_unlock(&sd_index_lock);
 	} while (error == -EAGAIN);
 
@@ -3157,7 +3223,14 @@ static int sd_probe(struct device *dev)
 		goto out_put;
 	}
 
-	error = sd_format_disk_name("sd", index, gd->disk_name, DISK_NAME_LEN);
+	if (usb_disk)
+	{
+		error = sd_format_disk_name("ud", (index), gd->disk_name, DISK_NAME_LEN);
+	}
+	else
+	{
+		error = sd_format_disk_name("sd", index, gd->disk_name, DISK_NAME_LEN);
+	}
 	if (error) {
 		sdev_printk(KERN_WARNING, sdp, "SCSI disk (sd) name length exceeded.\n");
 		goto out_free_index;

@@ -78,6 +78,12 @@
 
 #include "libata.h"
 #include "libata-transport.h"
+#include "ahci.h"
+#include <linux/gpio.h>
+
+#ifdef CONFIG_SS_SATA_AHCI_PLATFORM_HOST
+#include "../sstar/sata_host/mdrv_sata_host_ahci.h"
+#endif
 
 /* debounce timing parameters in msecs { interval, duration, timeout } */
 const unsigned long sata_deb_timing_normal[]		= {   5,  100, 2000 };
@@ -176,6 +182,7 @@ MODULE_DESCRIPTION("Library module for ATA devices");
 MODULE_LICENSE("GPL");
 MODULE_VERSION(DRV_VERSION);
 
+extern void ss_sata_ssc_enable(struct ata_link *link , bool enable);
 
 static bool ata_sstatus_online(u32 sstatus)
 {
@@ -2898,6 +2905,7 @@ static void sata_print_link_status(struct ata_link *link)
 		tmp = (sstatus >> 4) & 0xf;
 		ata_link_info(link, "SATA link up %s (SStatus %X SControl %X)\n",
 			      sata_spd_string(tmp), sstatus, scontrol);
+		ss_sata_ssc_enable(link,1);
 	} else {
 		ata_link_info(link, "SATA link down (SStatus %X SControl %X)\n",
 			      sstatus, scontrol);
@@ -3946,6 +3954,9 @@ int ata_std_prereset(struct ata_link *link, unsigned long deadline)
  *	RETURNS:
  *	0 on success, -errno otherwise.
  */
+
+#if (!defined(CONFIG_ARCH_INFINITY2M)) && (!defined(CONFIG_ARCH_MERCURY6))   // native code & i2
+// must no need to move this function to drivers/sstar , many other functions call this "sata_link_hardreset()"
 int sata_link_hardreset(struct ata_link *link, const unsigned long *timing,
 			unsigned long deadline,
 			bool *online, int (*check_ready)(struct ata_link *))
@@ -4033,6 +4044,235 @@ int sata_link_hardreset(struct ata_link *link, const unsigned long *timing,
 	DPRINTK("EXIT, rc=%d\n", rc);
 	return rc;
 }
+
+#elif  defined(CONFIG_ARCH_MERCURY6)
+// must no need to move this function to drivers/sstar , many other functions call this "sata_link_hardreset()"
+int sata_link_hardreset(struct ata_link *link, const unsigned long *timing,
+			unsigned long deadline,
+			bool *online, int (*check_ready)(struct ata_link *))
+{
+	u32 scontrol;
+	int rc;
+
+	DPRINTK("ENTER\n");
+
+	if (online)
+		*online = false;
+
+    ss_sata_ssc_enable(link,0);
+
+	if (sata_set_spd_needed(link)) {
+		/* SATA spec says nothing about how to reconfigure
+		 * spd.  To be on the safe side, turn off phy during
+		 * reconfiguration.  This works for at least ICH7 AHCI
+		 * and Sil3124.
+		 */
+		if ((rc = sata_scr_read(link, SCR_CONTROL, &scontrol)))
+			goto out;
+
+		scontrol = (scontrol & 0x0f0) | 0x304;
+
+		if ((rc = sata_scr_write(link, SCR_CONTROL, scontrol)))
+			goto out;
+
+		sata_set_spd(link);
+	}
+
+	/* issue phy wake/reset */
+	if ((rc = sata_scr_read(link, SCR_CONTROL, &scontrol)))
+		goto out;
+
+	scontrol = (scontrol & 0x0f0) | 0x301;
+
+	if ((rc = sata_scr_write_flush(link, SCR_CONTROL, scontrol)))
+		goto out;
+
+	/* Couldn't find anything in SATA I/II specs, but AHCI-1.1
+	 * 10.4.2 says at least 1 ms.
+	 */
+	ata_msleep(link->ap, 1);
+
+    if(ata_is_host_link(link))
+    {
+        ahci_port_apply_hd_link(link);
+    }
+
+	/* bring link back */
+	rc = sata_link_resume(link, timing, deadline);
+	if (rc)
+		goto out;
+	/* if link is offline nothing more to do */
+	if (ata_phys_link_offline(link))
+		goto out;
+
+	/* Link is online.  From this point, -ENODEV too is an error. */
+	if (online)
+		*online = true;
+
+	if (sata_pmp_supported(link->ap) && ata_is_host_link(link)) {
+		/* If PMP is supported, we have to do follow-up SRST.
+		 * Some PMPs don't send D2H Reg FIS after hardreset if
+		 * the first port is empty.  Wait only for
+		 * ATA_TMOUT_PMP_SRST_WAIT.
+		 */
+		if (check_ready) {
+			unsigned long pmp_deadline;
+
+			pmp_deadline = ata_deadline(jiffies,
+						    ATA_TMOUT_PMP_SRST_WAIT);
+			if (time_after(pmp_deadline, deadline))
+				pmp_deadline = deadline;
+			ata_wait_ready(link, pmp_deadline, check_ready);
+		}
+		rc = -EAGAIN;
+		goto out;
+	}
+
+	rc = 0;
+	if (check_ready)
+		rc = ata_wait_ready(link, deadline, check_ready);
+ out:
+	if (rc && rc != -EAGAIN) {
+		/* online is set iff link is online && reset succeeded */
+		if (online)
+			*online = false;
+		ata_link_err(link, "COMRESET failed (errno=%d)\n", rc);
+	}
+	DPRINTK("EXIT, rc=%d\n", rc);
+	return rc;
+}
+
+#else   // i2m
+// must no need to move this function to drivers/sstar , many other functions call this "sata_link_hardreset()"
+int sata_link_hardreset(struct ata_link *link, const unsigned long *timing,
+			unsigned long deadline,
+			bool *online, int (*check_ready)(struct ata_link *))
+{
+	u32 scontrol;
+	int rc;
+#ifdef CONFIG_SS_SATA_AHCI_PLATFORM_HOST
+        struct ata_host	 *host = link->ap->host;
+        struct ahci_host_priv *hpriv = host->private_data;
+        struct sstar_ahci_priv *priv = hpriv->plat_data;
+#endif
+        int resetAgain = 1;
+
+DO_AGAIN:
+
+	DPRINTK("ENTER\n");
+
+	if (online)
+		*online = false;
+
+        //printk("%s , priv->bFirstOOB = %d \n", __func__ , priv->bFirstOOB );
+
+	if (sata_set_spd_needed(link)) {
+		/* SATA spec says nothing about how to reconfigure
+		 * spd.  To be on the safe side, turn off phy during
+		 * reconfiguration.  This works for at least ICH7 AHCI
+		 * and Sil3124.
+		 */
+		if ((rc = sata_scr_read(link, SCR_CONTROL, &scontrol)))
+			goto out;
+
+		scontrol = (scontrol & 0x0f0) | 0x304;
+
+		if ((rc = sata_scr_write(link, SCR_CONTROL, scontrol)))
+			goto out;
+
+		sata_set_spd(link);
+            //printk("%s , sata_set_spd \n", __func__ );
+	}
+
+#ifdef CONFIG_SS_SATA_AHCI_PLATFORM_HOST
+    if(ata_is_host_link(link) && ((priv->bFirstOOB == 0) || (priv->phy_mode > 0)) )
+    {
+        ahci_port_phy_fsm_reset(link);
+    }
+
+    if( (0 == priv->bFirstOOB) || (priv->phy_mode > 0))
+    {
+        //printk("%s , line = %d ,  2nd OOB \n", __func__ , __LINE__ );
+    	/* issue phy wake/reset */
+    	if ((rc = sata_scr_read(link, SCR_CONTROL, &scontrol)))
+    		goto out;
+
+    	scontrol = (scontrol & 0x0f0) | 0x301;
+
+    	if ((rc = sata_scr_write_flush(link, SCR_CONTROL, scontrol)))
+    		goto out;
+    }
+    else if(priv->phy_mode == 0)
+    {
+        priv->bFirstOOB = 0 ;
+    }
+#else
+    	/* issue phy wake/reset */
+    	if ((rc = sata_scr_read(link, SCR_CONTROL, &scontrol)))
+    		goto out;
+
+    	scontrol = (scontrol & 0x0f0) | 0x301;
+
+    	if ((rc = sata_scr_write_flush(link, SCR_CONTROL, scontrol)))
+    		goto out;
+#endif
+	/* Couldn't find anything in SATA I/II specs, but AHCI-1.1
+	 * 10.4.2 says at least 1 ms.
+	 */
+	ata_msleep(link->ap, 1);
+
+	/* bring link back */
+	rc = sata_link_resume(link, timing, deadline);
+	if (rc)
+		goto out;
+	/* if link is offline nothing more to do */
+	if (ata_phys_link_offline(link))
+		goto out;
+
+	/* Link is online.  From this point, -ENODEV too is an error. */
+	if (online)
+		*online = true;
+
+	if (sata_pmp_supported(link->ap) && ata_is_host_link(link)) {
+		/* If PMP is supported, we have to do follow-up SRST.
+		 * Some PMPs don't send D2H Reg FIS after hardreset if
+		 * the first port is empty.  Wait only for
+		 * ATA_TMOUT_PMP_SRST_WAIT.
+		 */
+		if (check_ready) {
+			unsigned long pmp_deadline;
+
+			pmp_deadline = ata_deadline(jiffies,
+						    ATA_TMOUT_PMP_SRST_WAIT);
+			if (time_after(pmp_deadline, deadline))
+				pmp_deadline = deadline;
+			ata_wait_ready(link, pmp_deadline, check_ready);
+		}
+		rc = -EAGAIN;
+		goto out;
+	}
+
+	rc = 0;
+	if (check_ready)
+		rc = ata_wait_ready(link, deadline, check_ready);
+ out:
+	if (rc && rc != -EAGAIN) {
+		/* online is set iff link is online && reset succeeded */
+		if (online)
+			*online = false;
+		ata_link_err(link, "COMRESET failed (errno=%d)\n", rc);
+	}
+	DPRINTK("EXIT, rc=%d\n", rc);
+
+    if(rc==0 && resetAgain > 0)
+    {
+        resetAgain--;
+        goto DO_AGAIN;
+    }
+	return rc;
+}
+#endif
+
 
 /**
  *	sata_std_hardreset - COMRESET w/o waiting or classification

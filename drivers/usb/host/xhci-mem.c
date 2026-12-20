@@ -29,6 +29,18 @@
 #include "xhci.h"
 #include "xhci-trace.h"
 
+#ifndef MP_USB_MSTAR
+#include <mstar/mpatch_macro.h>
+#endif
+
+#if (MP_USB_MSTAR==1)
+#include "xhci-mstar.h"
+#endif
+
+#if (MP_USB_MSTAR==1) && (XHCI_FLUSHPIPE_PATCH)
+extern void Chip_Flush_MIU_Pipe(void);
+#endif
+
 /*
  * Allocates a generic ring segment from the ring pool, sets the dma address,
  * initializes the segment to zero, and sets the private next pointer to NULL.
@@ -55,6 +67,9 @@ static struct xhci_segment *xhci_segment_alloc(struct xhci_hcd *xhci,
 		return NULL;
 	}
 
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	dma = BUS2PA(dma);
+#endif
 	if (max_packet) {
 		seg->bounce_buf = kzalloc(max_packet, flags);
 		if (!seg->bounce_buf) {
@@ -77,6 +92,9 @@ static struct xhci_segment *xhci_segment_alloc(struct xhci_hcd *xhci,
 static void xhci_segment_free(struct xhci_hcd *xhci, struct xhci_segment *seg)
 {
 	if (seg->trbs) {
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+		seg->dma = PA2BUS(seg->dma);
+#endif
 		dma_pool_free(xhci->segment_pool, seg->trbs, seg->dma);
 		seg->trbs = NULL;
 	}
@@ -535,6 +553,11 @@ static struct xhci_container_ctx *xhci_alloc_container_ctx(struct xhci_hcd *xhci
 		kfree(ctx);
 		return NULL;
 	}
+
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	ctx->dma = BUS2PA(ctx->dma);
+#endif
+
 	return ctx;
 }
 
@@ -543,6 +566,11 @@ static void xhci_free_container_ctx(struct xhci_hcd *xhci,
 {
 	if (!ctx)
 		return;
+
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	ctx->dma = PA2BUS(ctx->dma);
+#endif
+
 	dma_pool_free(xhci->device_pool, ctx->bytes, ctx->dma);
 	kfree(ctx);
 }
@@ -589,6 +617,10 @@ static void xhci_free_stream_ctx(struct xhci_hcd *xhci,
 	struct device *dev = xhci_to_hcd(xhci)->self.controller;
 	size_t size = sizeof(struct xhci_stream_ctx) * num_stream_ctxs;
 
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	dma = PA2BUS(dma);
+#endif
+
 	if (size > MEDIUM_STREAM_ARRAY_SIZE)
 		dma_free_coherent(dev, size,
 				stream_ctx, dma);
@@ -617,6 +649,23 @@ static struct xhci_stream_ctx *xhci_alloc_stream_ctx(struct xhci_hcd *xhci,
 	struct device *dev = xhci_to_hcd(xhci)->self.controller;
 	size_t size = sizeof(struct xhci_stream_ctx) * num_stream_ctxs;
 
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+    struct xhci_stream_ctx *pRet;
+
+	if (size > MEDIUM_STREAM_ARRAY_SIZE)
+		pRet = dma_alloc_coherent(dev, size,
+				dma, mem_flags);
+	else if (size <= SMALL_STREAM_ARRAY_SIZE)
+		pRet = dma_pool_alloc(xhci->small_streams_pool,
+				mem_flags, dma);
+	else
+		pRet = dma_pool_alloc(xhci->medium_streams_pool,
+				mem_flags, dma);
+
+	*dma = BUS2PA(*dma);
+
+    return pRet;
+#else
 	if (size > MEDIUM_STREAM_ARRAY_SIZE)
 		return dma_alloc_coherent(dev, size,
 				dma, mem_flags);
@@ -626,6 +675,7 @@ static struct xhci_stream_ctx *xhci_alloc_stream_ctx(struct xhci_hcd *xhci,
 	else
 		return dma_pool_alloc(xhci->medium_streams_pool,
 				mem_flags, dma);
+#endif
 }
 
 struct xhci_ring *xhci_dma_to_transfer_ring(
@@ -1731,6 +1781,10 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 	if (!xhci->scratchpad->sp_array)
 		goto fail_sp2;
 
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	xhci->scratchpad->sp_dma = BUS2PA(xhci->scratchpad->sp_dma);
+#endif
+
 	xhci->scratchpad->sp_buffers = kzalloc(sizeof(void *) * num_sp, flags);
 	if (!xhci->scratchpad->sp_buffers)
 		goto fail_sp3;
@@ -1749,6 +1803,9 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 		if (!buf)
 			goto fail_sp5;
 
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+		dma = BUS2PA(dma);
+#endif
 		xhci->scratchpad->sp_array[i] = dma;
 		xhci->scratchpad->sp_buffers[i] = buf;
 		xhci->scratchpad->sp_dma_buffers[i] = dma;
@@ -1758,6 +1815,9 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 
  fail_sp5:
 	for (i = i - 1; i >= 0; i--) {
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+		xhci->scratchpad->sp_dma_buffers[i] = PA2BUS(xhci->scratchpad->sp_dma_buffers[i]);
+#endif
 		dma_free_coherent(dev, xhci->page_size,
 				    xhci->scratchpad->sp_buffers[i],
 				    xhci->scratchpad->sp_dma_buffers[i]);
@@ -1768,6 +1828,9 @@ static int scratchpad_alloc(struct xhci_hcd *xhci, gfp_t flags)
 	kfree(xhci->scratchpad->sp_buffers);
 
  fail_sp3:
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	xhci->scratchpad->sp_dma = PA2BUS(xhci->scratchpad->sp_dma);
+#endif
 	dma_free_coherent(dev, num_sp * sizeof(u64),
 			    xhci->scratchpad->sp_array,
 			    xhci->scratchpad->sp_dma);
@@ -1792,12 +1855,19 @@ static void scratchpad_free(struct xhci_hcd *xhci)
 	num_sp = HCS_MAX_SCRATCHPAD(xhci->hcs_params2);
 
 	for (i = 0; i < num_sp; i++) {
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+		xhci->scratchpad->sp_dma_buffers[i] =
+		    PA2BUS(xhci->scratchpad->sp_dma_buffers[i]);
+#endif
 		dma_free_coherent(dev, xhci->page_size,
 				    xhci->scratchpad->sp_buffers[i],
 				    xhci->scratchpad->sp_dma_buffers[i]);
 	}
 	kfree(xhci->scratchpad->sp_dma_buffers);
 	kfree(xhci->scratchpad->sp_buffers);
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	xhci->scratchpad->sp_dma = PA2BUS(xhci->scratchpad->sp_dma);
+#endif
 	dma_free_coherent(dev, num_sp * sizeof(u64),
 			    xhci->scratchpad->sp_array,
 			    xhci->scratchpad->sp_dma);
@@ -1868,9 +1938,18 @@ void xhci_mem_cleanup(struct xhci_hcd *xhci)
 
 	/* Free the Event Ring Segment Table and the actual Event Ring */
 	size = sizeof(struct xhci_erst_entry)*(xhci->erst.num_entries);
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	if (xhci->erst.entries) {
+		xhci->erst.erst_dma_addr = PA2BUS(xhci->erst.erst_dma_addr);
+		dma_free_coherent(dev, size,
+				xhci->erst.entries, xhci->erst.erst_dma_addr);
+	}
+#else
 	if (xhci->erst.entries)
 		dma_free_coherent(dev, size,
 				xhci->erst.entries, xhci->erst.erst_dma_addr);
+#endif
+
 	xhci->erst.entries = NULL;
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init, "Freed ERST");
 	if (xhci->event_ring)
@@ -1918,9 +1997,18 @@ void xhci_mem_cleanup(struct xhci_hcd *xhci)
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init,
 			"Freed medium stream array pool");
 
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	if (xhci->dcbaa) {
+		xhci->dcbaa->dma = PA2BUS(xhci->dcbaa->dma);
+		dma_free_coherent(dev, sizeof(*xhci->dcbaa),
+				xhci->dcbaa, xhci->dcbaa->dma);
+	}
+#else
 	if (xhci->dcbaa)
 		dma_free_coherent(dev, sizeof(*xhci->dcbaa),
 				xhci->dcbaa, xhci->dcbaa->dma);
+#endif
+
 	xhci->dcbaa = NULL;
 
 	scratchpad_free(xhci);
@@ -2121,7 +2209,11 @@ static int xhci_check_trb_in_td_math(struct xhci_hcd *xhci)
 	return 0;
 }
 
+#if (MP_USB_MSTAR==1)
+void xhci_set_hc_event_deq(struct xhci_hcd *xhci)
+#else
 static void xhci_set_hc_event_deq(struct xhci_hcd *xhci)
+#endif
 {
 	u64 temp;
 	dma_addr_t deq;
@@ -2462,6 +2554,11 @@ int xhci_mem_init(struct xhci_hcd *xhci, gfp_t flags)
 			flags);
 	if (!xhci->dcbaa)
 		goto fail;
+
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	dma = BUS2PA(dma);
+#endif
+
 	memset(xhci->dcbaa, 0, sizeof *(xhci->dcbaa));
 	xhci->dcbaa->dma = dma;
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init,
@@ -2481,7 +2578,11 @@ int xhci_mem_init(struct xhci_hcd *xhci, gfp_t flags)
 
 	/* See Table 46 and Note on Figure 55 */
 	xhci->device_pool = dma_pool_create("xHCI input/output contexts", dev,
+#if (MP_USB_MSTAR==1) && (_USB_128_ALIGMENT)
+			2112, 128, xhci->page_size);
+#else
 			2112, 64, xhci->page_size);
+#endif
 	if (!xhci->segment_pool || !xhci->device_pool)
 		goto fail;
 
@@ -2490,10 +2591,18 @@ int xhci_mem_init(struct xhci_hcd *xhci, gfp_t flags)
 	 */
 	xhci->small_streams_pool =
 		dma_pool_create("xHCI 256 byte stream ctx arrays",
+#if (MP_USB_MSTAR==1) && (_USB_128_ALIGMENT)
+			dev, SMALL_STREAM_ARRAY_SIZE, 128, 0);
+#else
 			dev, SMALL_STREAM_ARRAY_SIZE, 16, 0);
+#endif
 	xhci->medium_streams_pool =
 		dma_pool_create("xHCI 1KB stream ctx arrays",
+#if (MP_USB_MSTAR==1) && (_USB_128_ALIGMENT)
+			dev, MEDIUM_STREAM_ARRAY_SIZE, 128, 0);
+#else
 			dev, MEDIUM_STREAM_ARRAY_SIZE, 16, 0);
+#endif
 	/* Any stream context array bigger than MEDIUM_STREAM_ARRAY_SIZE
 	 * will be allocated with dma_alloc_coherent()
 	 */
@@ -2558,6 +2667,11 @@ int xhci_mem_init(struct xhci_hcd *xhci, gfp_t flags)
 			flags);
 	if (!xhci->erst.entries)
 		goto fail;
+
+#if (MP_USB_MSTAR==1) && (XHCI_PA_PATCH)
+	dma = BUS2PA(dma);
+#endif
+
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init,
 			"// Allocated event ring segment table at 0x%llx",
 			(unsigned long long)dma);
@@ -2579,6 +2693,10 @@ int xhci_mem_init(struct xhci_hcd *xhci, gfp_t flags)
 		entry->rsvd = 0;
 		seg = seg->next;
 	}
+
+#if (MP_USB_MSTAR==1) && (XHCI_FLUSHPIPE_PATCH)
+	Chip_Flush_MIU_Pipe();
+#endif
 
 	/* set ERST count with the number of entries in the segment table */
 	val = readl(&xhci->ir_set->erst_size);

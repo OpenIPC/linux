@@ -644,6 +644,9 @@ static int gic_set_affinity(struct irq_data *d, const struct cpumask *mask_val,
 	void __iomem *reg;
 	int enabled;
 	u64 val;
+#ifdef CONFIG_SS_GIC_SET_MULTI_CPUS
+	struct irq_desc *desc = irq_to_desc(d->irq);
+#endif
 
 	if (cpu >= nr_cpu_ids)
 		return -EINVAL;
@@ -657,7 +660,26 @@ static int gic_set_affinity(struct irq_data *d, const struct cpumask *mask_val,
 		gic_mask_irq(d);
 
 	reg = gic_dist_base(d) + GICD_IROUTER + (gic_irq(d) * 8);
+
+#ifdef CONFIG_SS_GIC_SET_MULTI_CPUS
+    if(desc && desc->affinity_hint && cpumask_equal(mask_val, cpu_online_mask))
+    {
+        // GICD_IROUTER<n>[31]
+        // Interrupt Routing Mode. Defines how SPIs are routed in an affinity hierarchy:
+        // 0 - Interrupts routed to the PE specified by a.b.c.d. In this routing, a, b, c, and d are the
+        //     values of fields Aff3, Aff2, Aff1, and Aff0 respectively.
+        // 1 - Interrupts routed to any PE defined as a participating node.
+        //
+        // Switch to Interrupt_Routing_Mode: 1
+        val |= ((unsigned long long)1 << 31);
+    }
+    else
+    {
+        val = gic_mpidr_to_affinity(cpu_logical_map(cpu));
+    }
+#else
 	val = gic_mpidr_to_affinity(cpu_logical_map(cpu));
+#endif
 
 	gic_write_irouter(val, reg);
 

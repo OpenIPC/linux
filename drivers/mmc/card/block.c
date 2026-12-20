@@ -69,6 +69,9 @@ MODULE_ALIAS("mmc:block");
 #define PACKED_CMD_VER	0x01
 #define PACKED_CMD_WR	0x02
 
+int emmc_type = 0; // 0:16G 1:32G
+EXPORT_SYMBOL(emmc_type);
+
 static DEFINE_MUTEX(block_mutex);
 
 /*
@@ -2580,6 +2583,7 @@ static int mmc_blk_probe(struct mmc_card *card)
 {
 	struct mmc_blk_data *md, *part_md;
 	char cap_str[10];
+	sector_t sectors;
 
 	/*
 	 * Check that the card supports the command class(es) we need.
@@ -2598,6 +2602,12 @@ static int mmc_blk_probe(struct mmc_card *card)
 	pr_info("%s: %s %s %s %s\n",
 		md->disk->disk_name, mmc_card_id(card), mmc_card_name(card),
 		cap_str, md->read_only ? "(ro)" : "");
+
+	sectors = get_capacity(md->disk);
+	pr_info("emmc_sectors: %lld\n", sectors);
+	if (sectors >= 60735488) { // 16G: 30535680  32G: 60735488
+		emmc_type = 1;
+	}
 
 	if (mmc_blk_alloc_parts(card, md))
 		goto out;

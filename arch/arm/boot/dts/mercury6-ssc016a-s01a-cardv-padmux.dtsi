@@ -1,0 +1,191 @@
+/*
+* mercury6-ssc016a-s01a-padmux.dtsi- Sigmastar
+*
+* Copyright (c) [2019~2020] SigmaStar Technology.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+
+#include <../../../../drivers/sstar/include/mercury6/padmux.h>
+#include <../../../../drivers/sstar/include/mdrv_puse.h>
+
+/ {
+    soc {
+         padmux {
+            compatible = "sstar-padmux";
+            schematic =
+                #if 1
+                <PAD_GPIO2               PINMUX_FOR_SPI0_MODE_2          MDRV_PUSE_SPI0_CZ>,
+                <PAD_GPIO3               PINMUX_FOR_SPI0_MODE_2          MDRV_PUSE_SPI0_CK>,
+                <PAD_GPIO4               PINMUX_FOR_SPI0_MODE_2          MDRV_PUSE_SPI0_DI>,
+                <PAD_GPIO5               PINMUX_FOR_SPI0_MODE_2          MDRV_PUSE_SPI0_DO>,
+                #endif
+                #if 0
+                <PAD_SR1_IO00            PINMUX_FOR_SPI1_MODE_4          MDRV_PUSE_SPI1_CZ>,
+                <PAD_SR1_IO01            PINMUX_FOR_SPI1_MODE_4          MDRV_PUSE_SPI1_CK>,
+                <PAD_SR1_IO02            PINMUX_FOR_SPI1_MODE_4          MDRV_PUSE_SPI1_DI>,
+                <PAD_SR1_IO03            PINMUX_FOR_SPI1_MODE_4          MDRV_PUSE_SPI1_DO>,
+                #endif
+                #if 0
+                <PAD_GPIO13              PINMUX_FOR_SPI2_MODE_5          MDRV_PUSE_SPI2_CZ>,
+                <PAD_GPIO14              PINMUX_FOR_SPI2_MODE_5          MDRV_PUSE_SPI2_CK>,
+                <PAD_GPIO15              PINMUX_FOR_SPI2_MODE_5          MDRV_PUSE_SPI2_DI>,
+                <PAD_GPIO16              PINMUX_FOR_SPI2_MODE_5          MDRV_PUSE_SPI2_DO>,
+                #endif
+                #if 0
+                <PAD_TTL26               PINMUX_FOR_UART2_MODE_5         MDRV_PUSE_UART2_RX>,
+                <PAD_TTL27               PINMUX_FOR_UART2_MODE_5         MDRV_PUSE_UART2_TX>,
+                #endif
+                #if 0
+                <PAD_GPIO13              PINMUX_FOR_FUART_MODE_9         MDRV_PUSE_FUART_RX>,
+                <PAD_GPIO14              PINMUX_FOR_FUART_MODE_9         MDRV_PUSE_FUART_TX>,
+                <PAD_GPIO15              PINMUX_FOR_FUART_MODE_9         MDRV_PUSE_FUART_CTS>,
+                <PAD_GPIO16              PINMUX_FOR_FUART_MODE_9         MDRV_PUSE_FUART_RTS>,
+                #endif
+                #if 0
+                <PAD_GPIO10              PINMUX_FOR_UART1_MODE_6         MDRV_PUSE_UART1_RX>,
+                <PAD_GPIO11              PINMUX_FOR_UART1_MODE_6         MDRV_PUSE_UART1_TX>,
+                #endif
+                #if 0
+                <PAD_GPIO4               PINMUX_FOR_UART3_MODE_1         MDRV_PUSE_UART3_RX>,
+                <PAD_GPIO5               PINMUX_FOR_UART3_MODE_1         MDRV_PUSE_UART3_TX>,
+                #endif
+                #if 1
+                <PAD_SR0_IO18            PINMUX_FOR_I2C1_MODE_3          MDRV_PUSE_I2C1_SCL>,
+                <PAD_SR0_IO19            PINMUX_FOR_I2C1_MODE_3          MDRV_PUSE_I2C1_SDA>,
+                #endif
+                #if 1
+                <PAD_SR1_IO18            PINMUX_FOR_I2C2_MODE_5          MDRV_PUSE_I2C2_SCL>,
+                <PAD_SR1_IO19            PINMUX_FOR_I2C2_MODE_5          MDRV_PUSE_I2C2_SDA>,
+                #endif
+                #if 0
+                <PAD_PM_IRIN             PINMUX_FOR_PM_IR_IN_MODE_1      MDRV_PUSE_IR>,
+                #endif
+                #if 0
+                //pwm0-3 group0
+                <PAD_PM_GPIO0            PINMUX_FOR_PWM0_MODE_1          MDRV_PUSE_PWM0>,
+                <PAD_PM_GPIO1            PINMUX_FOR_PWM1_MODE_1          MDRV_PUSE_PWM1>,
+                <PAD_PM_GPIO2            PINMUX_FOR_PWM2_MODE_1          MDRV_PUSE_PWM2>,
+                <PAD_PM_GPIO3            PINMUX_FOR_PWM3_MODE_1          MDRV_PUSE_PWM3>,
+                #endif
+                #if 0
+                //pwm4-7 group1
+                <PAD_TTL13               PINMUX_FOR_PWM4_MODE_4          MDRV_PUSE_PWM4>,
+                <PAD_TTL14               PINMUX_FOR_PWM5_MODE_4          MDRV_PUSE_PWM5>,
+                <PAD_SPI0_DO             PINMUX_FOR_PWM6_MODE_2          MDRV_PUSE_PWM6>,
+                <PAD_FUART_RX            PINMUX_FOR_PWM7_MODE_2          MDRV_PUSE_PWM7>,
+                #endif
+                #if 0
+                //pwm8-10 group2
+                <PAD_GPIO8               PINMUX_FOR_PWM8_MODE_6          MDRV_PUSE_PWM8>,
+                <PAD_GPIO9               PINMUX_FOR_PWM9_MODE_5          MDRV_PUSE_PWM9>,
+                <PAD_GPIO10              PINMUX_FOR_PWM10_MODE_4         MDRV_PUSE_PWM10>,
+                #endif
+                #if 0
+                //I2S TDM
+                <PAD_GPIO8               PINMUX_FOR_I2S_RX_MODE_7        MDRV_PUSE_I2S_RX_BCK>,
+                <PAD_GPIO10              PINMUX_FOR_I2S_RX_MODE_7        MDRV_PUSE_I2S_RX_WCK>,
+                <PAD_GPIO11              PINMUX_FOR_I2S_RX_MODE_7        MDRV_PUSE_I2S_RX_SDI>,
+                <PAD_GPIO12              PINMUX_FOR_I2S_TX_MODE_6        MDRV_PUSE_I2S_TX_SDO>,
+                <PAD_GPIO15              PINMUX_FOR_I2S_TX_MODE_6        MDRV_PUSE_I2S_TX_BCK>,
+                <PAD_GPIO16              PINMUX_FOR_I2S_TX_MODE_6        MDRV_PUSE_I2S_TX_WCK>,
+                //I2S MCK
+                <PAD_GPIO9               PINMUX_FOR_I2S_MCK_MODE_7       MDRV_PUSE_AIO_MCK>,
+                #endif
+                #if 0
+                //DMIC
+                <PAD_GPIO0               PINMUX_FOR_DMIC_4CH_MODE_5      MDRV_PUSE_DMIC_CLK>,
+                <PAD_GPIO1               PINMUX_FOR_DMIC_4CH_MODE_5      MDRV_PUSE_DMIC_D0>,
+                <PAD_GPIO2               PINMUX_FOR_DMIC_4CH_MODE_5      MDRV_PUSE_DMIC_D1>,
+                #endif
+
+                #if 1
+                //SDMMC0
+                <PAD_SD0_D1              PINMUX_FOR_SD0_MODE_1           MDRV_PUSE_SDIO0_D1>,
+                <PAD_SD0_D0              PINMUX_FOR_SD0_MODE_1           MDRV_PUSE_SDIO0_D0>,
+                <PAD_SD0_CLK             PINMUX_FOR_SD0_MODE_1           MDRV_PUSE_SDIO0_CLK>,
+                <PAD_SD0_CMD             PINMUX_FOR_SD0_MODE_1           MDRV_PUSE_SDIO0_CMD>,
+                <PAD_SD0_D3              PINMUX_FOR_SD0_MODE_1           MDRV_PUSE_SDIO0_D3>,
+                <PAD_SD0_D2              PINMUX_FOR_SD0_MODE_1           MDRV_PUSE_SDIO0_D2>,
+                <PAD_SD_GPIO0            PINMUX_FOR_GPIO_MODE            MDRV_PUSE_SDIO0_PWR>,
+                <PAD_SD0_CDZ             PINMUX_FOR_SD0_CDZ_MODE_1       MDRV_PUSE_SDIO0_CDZ>,
+                #endif
+                #if 1
+                //SDMMC1
+                <PAD_SD1_D1              PINMUX_FOR_SD1_MODE_1           MDRV_PUSE_SDIO1_D1>,
+                <PAD_SD1_D0              PINMUX_FOR_SD1_MODE_1           MDRV_PUSE_SDIO1_D0>,
+                <PAD_SD1_CLK             PINMUX_FOR_SD1_MODE_1           MDRV_PUSE_SDIO1_CLK>,
+                <PAD_SD1_CMD             PINMUX_FOR_SD1_MODE_1           MDRV_PUSE_SDIO1_CMD>,
+                <PAD_SD1_D3              PINMUX_FOR_SD1_MODE_1           MDRV_PUSE_SDIO1_D3>,
+                <PAD_SD1_D2              PINMUX_FOR_SD1_MODE_1           MDRV_PUSE_SDIO1_D2>,
+                <PAD_SD1_GPIO0           PINMUX_FOR_GPIO_MODE            MDRV_PUSE_SDIO1_PWR>,
+                <PAD_SD1_CDZ             PINMUX_FOR_SD1_CDZ_MODE_1       MDRV_PUSE_SDIO1_CDZ>,
+                #endif
+
+                #if 1
+                //for ven hw uart
+                <PAD_PM_GPIO0            PINMUX_FOR_UART1_MODE_1         MDRV_PUSE_UART1_RX>,
+                <PAD_PM_GPIO1            PINMUX_FOR_UART1_MODE_1         MDRV_PUSE_UART1_TX>,
+                #endif
+
+                #if 0
+                //eth1
+                <PAD_TTL18               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_MDC>,
+                <PAD_TTL19               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_MDIO>,
+                <PAD_TTL20               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_COL>,
+                <PAD_TTL21               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_TXD1>,
+                <PAD_TTL22               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_TXD0>,
+                <PAD_TTL23               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_TX_EN>,
+                <PAD_TTL24               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_TX_CLK>,
+                <PAD_TTL25               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_RXD1>,
+                <PAD_TTL26               PINMUX_FOR_ETH1_MODE_4          MDRV_PUSE_ETH_RXD0>,
+                #endif
+				#if 1
+                //TTL16_MODE 1
+                <PAD_TX0_IO00              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_R3 >,
+                <PAD_TX0_IO01              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_R4 >,
+                <PAD_TX0_IO02              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_R5 >,
+                <PAD_TX0_IO03              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_R6 >,
+                <PAD_TX0_IO04              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_R7 >,
+                <PAD_TX0_IO05              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_G2 >,
+                <PAD_TX0_IO06              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_G3 >,
+                <PAD_TX0_IO07              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_G4 >,
+                <PAD_TX0_IO08              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_G5 >,
+                <PAD_TX0_IO09              PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_G6 >,
+                <PAD_TTL18                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_G7 >,
+                <PAD_TTL19                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_B3 >,
+                <PAD_TTL20                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_B4 >,
+                <PAD_TTL21                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_B5 >,
+                <PAD_TTL22                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_B6 >,
+                <PAD_TTL23                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_B7 >,
+                <PAD_TTL24                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_LDE>,
+                <PAD_TTL25                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_LVSYNC>,
+                <PAD_TTL26                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_LHSYNC>,
+                <PAD_TTL27                 PINMUX_FOR_TTL16_MODE_1          MDRV_PUSE_TTL16_LCK>,
+                #endif
+                #if 1
+                //eth0 led
+                <PAD_ETH_LED0            PINMUX_FOR_LED0_MODE_2          MDRV_PUSE_EMAC0_LED_GPIO_GREEN>,
+                <PAD_ETH_LED1            PINMUX_FOR_LED1_MODE_2          MDRV_PUSE_EMAC0_LED_GPIO_ORANGE>,
+                #endif
+                #if 1
+                <PAD_VSYNC_OUT           PINMUX_FOR_VGA_VSYNC_MODE_1     MDRV_PUSE_VGA_VSYNC>,
+                <PAD_HSYNC_OUT           PINMUX_FOR_VGA_HSYNC_MODE_1     MDRV_PUSE_VGA_HSYNC>,
+                #endif
+                <GPIO_NR                 PINMUX_FOR_UNKNOWN_MODE         MDRV_PUSE_NA>;
+            status = "ok"; // ok or disable
+            //status = "disable";
+        };
+
+    };
+
+};

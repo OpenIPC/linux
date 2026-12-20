@@ -1,0 +1,9 @@
+config SYSDESC
+    tristate "Sstar SYSDESC driver"
+    default n
+    help
+
+config SYSDESC_NAME
+	string "SYSDESC source file"
+	depends on SYSDESC
+	help

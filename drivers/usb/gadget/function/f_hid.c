@@ -1,12 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0+
 /*
  * f_hid.c -- USB HID function driver
  *
  * Copyright (C) 2010 Fabien Chouteau <fabien.chouteau@barco.com>
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
  */
 
 #include <linux/kernel.h>
@@ -24,12 +20,17 @@
 #include "u_f.h"
 #include "u_hid.h"
 
+
 #define HIDG_MINORS	4
 
 static int major, minors;
 static struct class *hidg_class;
 static DEFINE_IDA(hidg_ida);
 static DEFINE_MUTEX(hidg_ida_lock); /* protects access to hidg_ida */
+
+static int out_enable = 0;
+module_param(out_enable, int, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(out_enable, "you can choose: 0(disable), 1(enable)");
 
 /*-------------------------------------------------------------------------*/
 /*                            HID gadget struct                            */
@@ -44,6 +45,7 @@ struct f_hidg {
 	/* configuration */
 	unsigned char			bInterfaceSubClass;
 	unsigned char			bInterfaceProtocol;
+	unsigned char			protocol;
 	unsigned short			report_desc_length;
 	char				*report_desc;
 	unsigned short			report_length;
@@ -76,12 +78,26 @@ static inline struct f_hidg *func_to_hidg(struct usb_function *f)
 /*-------------------------------------------------------------------------*/
 /*                           Static descriptors                            */
 
-static struct usb_interface_descriptor hidg_interface_desc = {
-	.bLength		= sizeof hidg_interface_desc,
+/* disable outep interface_descriptor*/
+static struct usb_interface_descriptor hidg_interface_desc_in = {
+	.bLength		= sizeof hidg_interface_desc_in,
 	.bDescriptorType	= USB_DT_INTERFACE,
 	/* .bInterfaceNumber	= DYNAMIC */
 	.bAlternateSetting	= 0,
-	.bNumEndpoints		= 2,
+	.bNumEndpoints		= 1,		/* 2 */
+	.bInterfaceClass	= USB_CLASS_HID,
+	/* .bInterfaceSubClass	= DYNAMIC */
+	/* .bInterfaceProtocol	= DYNAMIC */
+	/* .iInterface		= DYNAMIC */
+};
+
+/* enable outep interface_descriptor*/
+static struct usb_interface_descriptor hidg_interface_desc_inout = {
+	.bLength		= sizeof hidg_interface_desc_inout,
+	.bDescriptorType	= USB_DT_INTERFACE,
+	/* .bInterfaceNumber	= DYNAMIC */
+	.bAlternateSetting	= 0,
+	.bNumEndpoints		= 2,		/* 2 */
 	.bInterfaceClass	= USB_CLASS_HID,
 	/* .bInterfaceSubClass	= DYNAMIC */
 	/* .bInterfaceProtocol	= DYNAMIC */
@@ -96,6 +112,70 @@ static struct hid_descriptor hidg_desc = {
 	.bNumDescriptors		= 0x1,
 	/*.desc[0].bDescriptorType	= DYNAMIC */
 	/*.desc[0].wDescriptorLenght	= DYNAMIC */
+};
+
+/* Super-Speed Support */
+
+static struct usb_endpoint_descriptor hidg_ss_in_ep_desc = {
+	.bLength		= USB_DT_ENDPOINT_SIZE,
+	.bDescriptorType	= USB_DT_ENDPOINT,
+	.bEndpointAddress	= USB_DIR_IN,
+	.bmAttributes		= USB_ENDPOINT_XFER_INT,
+	/*.wMaxPacketSize	= DYNAMIC */
+	.bInterval		= 4, /* FIXME: Add this field in the
+				      * HID gadget configuration?
+				      * (struct hidg_func_descriptor)
+				      */
+};
+
+static struct usb_ss_ep_comp_descriptor hidg_ss_in_comp_desc = {
+	.bLength                = sizeof(hidg_ss_in_comp_desc),
+	.bDescriptorType        = USB_DT_SS_ENDPOINT_COMP,
+
+	/* .bMaxBurst           = 0, */
+	/* .bmAttributes        = 0, */
+	/* .wBytesPerInterval   = DYNAMIC */
+};
+
+static struct usb_endpoint_descriptor hidg_ss_out_ep_desc = {
+	.bLength		= USB_DT_ENDPOINT_SIZE,
+	.bDescriptorType	= USB_DT_ENDPOINT,
+	.bEndpointAddress	= USB_DIR_OUT,
+	.bmAttributes		= USB_ENDPOINT_XFER_INT,
+	/*.wMaxPacketSize	= DYNAMIC */
+	.bInterval		= 4, /* FIXME: Add this field in the
+				      * HID gadget configuration?
+				      * (struct hidg_func_descriptor)
+				      */
+};
+
+static struct usb_ss_ep_comp_descriptor hidg_ss_out_comp_desc = {
+	.bLength                = sizeof(hidg_ss_out_comp_desc),
+	.bDescriptorType        = USB_DT_SS_ENDPOINT_COMP,
+
+	/* .bMaxBurst           = 0, */
+	/* .bmAttributes        = 0, */
+	/* .wBytesPerInterval   = DYNAMIC */
+};
+
+static struct usb_descriptor_header *hidg_ss_descriptors_inout[] = {
+	(struct usb_descriptor_header *)&hidg_interface_desc_inout,
+	(struct usb_descriptor_header *)&hidg_desc,
+	(struct usb_descriptor_header *)&hidg_ss_in_ep_desc,
+	(struct usb_descriptor_header *)&hidg_ss_in_comp_desc,
+	(struct usb_descriptor_header *)&hidg_ss_out_ep_desc,
+	(struct usb_descriptor_header *)&hidg_ss_out_comp_desc,
+
+	NULL,
+};
+
+static struct usb_descriptor_header *hidg_ss_descriptors_in[] = {
+	(struct usb_descriptor_header *)&hidg_interface_desc_in,
+	(struct usb_descriptor_header *)&hidg_desc,
+	(struct usb_descriptor_header *)&hidg_ss_in_ep_desc,
+	(struct usb_descriptor_header *)&hidg_ss_in_comp_desc,
+
+	NULL,
 };
 
 /* High-Speed Support */
@@ -124,11 +204,20 @@ static struct usb_endpoint_descriptor hidg_hs_out_ep_desc = {
 				      */
 };
 
-static struct usb_descriptor_header *hidg_hs_descriptors[] = {
-	(struct usb_descriptor_header *)&hidg_interface_desc,
+static struct usb_descriptor_header *hidg_hs_descriptors_inout[] = {
+	(struct usb_descriptor_header *)&hidg_interface_desc_inout,
 	(struct usb_descriptor_header *)&hidg_desc,
 	(struct usb_descriptor_header *)&hidg_hs_in_ep_desc,
 	(struct usb_descriptor_header *)&hidg_hs_out_ep_desc,
+
+	NULL,
+};
+
+static struct usb_descriptor_header *hidg_hs_descriptors_in[] = {
+	(struct usb_descriptor_header *)&hidg_interface_desc_in,
+	(struct usb_descriptor_header *)&hidg_desc,
+	(struct usb_descriptor_header *)&hidg_hs_in_ep_desc,
+
 	NULL,
 };
 
@@ -158,11 +247,20 @@ static struct usb_endpoint_descriptor hidg_fs_out_ep_desc = {
 				       */
 };
 
-static struct usb_descriptor_header *hidg_fs_descriptors[] = {
-	(struct usb_descriptor_header *)&hidg_interface_desc,
+static struct usb_descriptor_header *hidg_fs_descriptors_inout[] = {
+	(struct usb_descriptor_header *)&hidg_interface_desc_inout,
 	(struct usb_descriptor_header *)&hidg_desc,
 	(struct usb_descriptor_header *)&hidg_fs_in_ep_desc,
 	(struct usb_descriptor_header *)&hidg_fs_out_ep_desc,
+
+	NULL,
+};
+
+static struct usb_descriptor_header *hidg_fs_descriptors_in[] = {
+	(struct usb_descriptor_header *)&hidg_interface_desc_in,
+	(struct usb_descriptor_header *)&hidg_desc,
+	(struct usb_descriptor_header *)&hidg_fs_in_ep_desc,
+
 	NULL,
 };
 
@@ -192,76 +290,78 @@ static struct usb_gadget_strings *ct_func_strings[] = {
 static ssize_t f_hidg_read(struct file *file, char __user *buffer,
 			size_t count, loff_t *ptr)
 {
-	struct f_hidg *hidg = file->private_data;
-	struct f_hidg_req_list *list;
-	struct usb_request *req;
-	unsigned long flags;
-	int ret;
+	if(out_enable)
+	{
+		struct f_hidg *hidg = file->private_data;
+		struct f_hidg_req_list *list;
+		struct usb_request *req;
+		unsigned long flags;
+		int ret;
 
-	if (!count)
-		return 0;
+		if (!count)
+			return 0;
 
-	if (!access_ok(VERIFY_WRITE, buffer, count))
-		return -EFAULT;
-
-	spin_lock_irqsave(&hidg->read_spinlock, flags);
+		spin_lock_irqsave(&hidg->read_spinlock, flags);
 
 #define READ_COND (!list_empty(&hidg->completed_out_req))
 
-	/* wait for at least one buffer to complete */
-	while (!READ_COND) {
-		spin_unlock_irqrestore(&hidg->read_spinlock, flags);
-		if (file->f_flags & O_NONBLOCK)
-			return -EAGAIN;
+		/* wait for at least one buffer to complete */
+		while (!READ_COND) {
+			spin_unlock_irqrestore(&hidg->read_spinlock, flags);
+			if (file->f_flags & O_NONBLOCK)
+				return -EAGAIN;
 
-		if (wait_event_interruptible(hidg->read_queue, READ_COND))
-			return -ERESTARTSYS;
+			if (wait_event_interruptible(hidg->read_queue, READ_COND))
+				return -ERESTARTSYS;
 
-		spin_lock_irqsave(&hidg->read_spinlock, flags);
-	}
-
-	/* pick the first one */
-	list = list_first_entry(&hidg->completed_out_req,
-				struct f_hidg_req_list, list);
-
-	/*
-	 * Remove this from list to protect it from beign free()
-	 * while host disables our function
-	 */
-	list_del(&list->list);
-
-	req = list->req;
-	count = min_t(unsigned int, count, req->actual - list->pos);
-	spin_unlock_irqrestore(&hidg->read_spinlock, flags);
-
-	/* copy to user outside spinlock */
-	count -= copy_to_user(buffer, req->buf + list->pos, count);
-	list->pos += count;
-
-	/*
-	 * if this request is completely handled and transfered to
-	 * userspace, remove its entry from the list and requeue it
-	 * again. Otherwise, we will revisit it again upon the next
-	 * call, taking into account its current read position.
-	 */
-	if (list->pos == req->actual) {
-		kfree(list);
-
-		req->length = hidg->report_length;
-		ret = usb_ep_queue(hidg->out_ep, req, GFP_KERNEL);
-		if (ret < 0) {
-			free_ep_req(hidg->out_ep, req);
-			return ret;
+			spin_lock_irqsave(&hidg->read_spinlock, flags);
 		}
-	} else {
-		spin_lock_irqsave(&hidg->read_spinlock, flags);
-		list_add(&list->list, &hidg->completed_out_req);
+
+		/* pick the first one */
+		list = list_first_entry(&hidg->completed_out_req,
+					struct f_hidg_req_list, list);
+
+		/*
+		 * Remove this from list to protect it from beign free()
+		 * while host disables our function
+		 */
+		list_del(&list->list);
+
+		req = list->req;
+		count = min_t(unsigned int, count, req->actual - list->pos);
 		spin_unlock_irqrestore(&hidg->read_spinlock, flags);
 
-		wake_up(&hidg->read_queue);
-	}
+		/* copy to user outside spinlock */
+		count -= copy_to_user(buffer, req->buf + list->pos, count);
+		list->pos += count;
 
-	return count;
+		/*
+		 * if this request is completely handled and transfered to
+		 * userspace, remove its entry from the list and requeue it
+		 * again. Otherwise, we will revisit it again upon the next
+		 * call, taking into account its current read position.
+		 */
+		if (list->pos == req->actual) {
+			kfree(list);
+
+			req->length = hidg->report_length;
+			ret = usb_ep_queue(hidg->out_ep, req, GFP_KERNEL);
+			if (ret < 0) {
+				free_ep_req(hidg->out_ep, req);
+				return ret;
+			}
+		} else {
+			spin_lock_irqsave(&hidg->read_spinlock, flags);
+			list_add(&list->list, &hidg->completed_out_req);
+			spin_unlock_irqrestore(&hidg->read_spinlock, flags);
+
+			wake_up(&hidg->read_queue);
+		}
+
+		return count;
+	}
+	else
+		return 0;
 }
 
 static void f_hidg_req_complete(struct usb_ep *ep, struct usb_request *req)
@@ -288,9 +388,6 @@ static ssize_t f_hidg_write(struct file *file, const char __user *buffer,
 	unsigned long flags;
 	ssize_t status = -ENOMEM;
 
-	if (!access_ok(VERIFY_READ, buffer, count))
-		return -EFAULT;
-
 	spin_lock_irqsave(&hidg->write_spinlock, flags);
 
 #define WRITE_COND (!hidg->write_pending)
@@ -313,7 +410,7 @@ try_again:
 	count  = min_t(unsigned, count, hidg->report_length);
 
 	spin_unlock_irqrestore(&hidg->write_spinlock, flags);
-	status = copy_from_user(hidg->req->buf, buffer, count);
+	status = copy_from_user(req->buf, buffer, count);
 
 	if (status != 0) {
 		ERROR(hidg->func.config->cdev,
@@ -324,9 +421,9 @@ try_again:
 
 	spin_lock_irqsave(&hidg->write_spinlock, flags);
 
-	/* we our function has been disabled by host */
+	/* when our function has been disabled by host */
 	if (!hidg->req) {
-		free_ep_req(hidg->in_ep, hidg->req);
+		free_ep_req(hidg->in_ep, req);
 		/*
 		 * TODO
 		 * Should we fail with error here?
@@ -342,7 +439,7 @@ try_again:
 
 	spin_unlock_irqrestore(&hidg->write_spinlock, flags);
 
-	status = usb_ep_queue(hidg->in_ep, hidg->req, GFP_ATOMIC);
+	status = usb_ep_queue(hidg->in_ep, req, GFP_ATOMIC);
 	if (status < 0) {
 		ERROR(hidg->func.config->cdev,
 			"usb_ep_queue error on int endpoint %zd\n", status);
@@ -367,14 +464,19 @@ static unsigned int f_hidg_poll(struct file *file, poll_table *wait)
 	struct f_hidg	*hidg  = file->private_data;
 	unsigned int	ret = 0;
 
-	poll_wait(file, &hidg->read_queue, wait);
+	if(out_enable)
+		poll_wait(file, &hidg->read_queue, wait);
+
 	poll_wait(file, &hidg->write_queue, wait);
 
 	if (WRITE_COND)
 		ret |= POLLOUT | POLLWRNORM;
 
-	if (READ_COND)
-		ret |= POLLIN | POLLRDNORM;
+	if(out_enable)
+	{
+		if (READ_COND)
+			ret |= POLLIN | POLLRDNORM;
+	}
 
 	return ret;
 }
@@ -459,6 +561,7 @@ static int hidg_setup(struct usb_function *f,
 	     __func__, ctrl->bRequestType, ctrl->bRequest, value);
 
 	switch ((ctrl->bRequestType << 8) | ctrl->bRequest) {
+
 	case ((USB_DIR_IN | USB_TYPE_CLASS | USB_RECIP_INTERFACE) << 8
 		  | HID_REQ_GET_REPORT):
 		VDBG(cdev, "get_report\n");
@@ -473,7 +576,9 @@ static int hidg_setup(struct usb_function *f,
 	case ((USB_DIR_IN | USB_TYPE_CLASS | USB_RECIP_INTERFACE) << 8
 		  | HID_REQ_GET_PROTOCOL):
 		VDBG(cdev, "get_protocol\n");
-		goto stall;
+		length = min_t(unsigned int, length, 1);
+		((u8 *) req->buf)[0] = hidg->protocol;
+		goto respond;
 		break;
 
 	case ((USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE) << 8
@@ -485,6 +590,17 @@ static int hidg_setup(struct usb_function *f,
 	case ((USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE) << 8
 		  | HID_REQ_SET_PROTOCOL):
 		VDBG(cdev, "set_protocol\n");
+		if (value > HID_REQ_SET_PROTOCOL)
+			goto stall;
+		length = 0;
+		/*
+		 * We assume that programs implementing the Boot protocol
+		 * are also compatible with the Report Protocol
+		 */
+		if (hidg->bInterfaceSubClass == USB_INTERFACE_SUBCLASS_BOOT) {
+			hidg->protocol = value;
+			goto respond;
+		}
 		goto stall;
 		break;
 
@@ -522,6 +638,17 @@ static int hidg_setup(struct usb_function *f,
 		}
 		break;
 
+	case ((USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE) << 8
+	| USB_REQ_GET_INTERFACE):
+		VDBG(cdev, "get_interface\n");
+
+		/* send an empty report */
+		length = min_t(unsigned, length, hidg->report_length);
+		memset(req->buf, 0x0, length);
+
+		goto respond;
+		break;
+
 	default:
 		VDBG(cdev, "Unknown request 0x%x\n",
 			 ctrl->bRequest);
@@ -536,8 +663,9 @@ respond:
 	req->zero = 0;
 	req->length = length;
 	status = usb_ep_queue(cdev->gadget->ep0, req, GFP_ATOMIC);
-	if (status < 0)
+	if (status < 0){
 		ERROR(cdev, "usb_ep_queue error on ep0 %d\n", value);
+	}
 	return status;
 }
 
@@ -545,19 +673,22 @@ static void hidg_disable(struct usb_function *f)
 {
 	struct f_hidg *hidg = func_to_hidg(f);
 	struct f_hidg_req_list *list, *next;
+
 	unsigned long flags;
 
-	usb_ep_disable(hidg->in_ep);
-	usb_ep_disable(hidg->out_ep);
-
-	spin_lock_irqsave(&hidg->read_spinlock, flags);
-	list_for_each_entry_safe(list, next, &hidg->completed_out_req, list) {
-		free_ep_req(hidg->out_ep, list->req);
-		list_del(&list->list);
-		kfree(list);
+	if(out_enable)
+	{
+		usb_ep_disable(hidg->out_ep);
+		spin_lock_irqsave(&hidg->read_spinlock, flags);
+		list_for_each_entry_safe(list, next, &hidg->completed_out_req, list) {
+			free_ep_req(hidg->out_ep, list->req);
+			list_del(&list->list);
+			kfree(list);
+		}
+		spin_unlock_irqrestore(&hidg->read_spinlock, flags);
 	}
-	spin_unlock_irqrestore(&hidg->read_spinlock, flags);
 
+	usb_ep_disable(hidg->in_ep);
 	spin_lock_irqsave(&hidg->write_spinlock, flags);
 	if (!hidg->write_pending) {
 		free_ep_req(hidg->in_ep, hidg->req);
@@ -602,44 +733,46 @@ static int hidg_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 		}
 	}
 
+	if(out_enable)
+	{
+		if (hidg->out_ep != NULL) {
+			/* restart endpoint */
+			usb_ep_disable(hidg->out_ep);
 
-	if (hidg->out_ep != NULL) {
-		/* restart endpoint */
-		usb_ep_disable(hidg->out_ep);
+			status = config_ep_by_speed(f->config->cdev->gadget, f,
+						    hidg->out_ep);
+			if (status) {
+				ERROR(cdev, "config_ep_by_speed FAILED!\n");
+				goto free_req_in;
+			}
+			status = usb_ep_enable(hidg->out_ep);
+			if (status < 0) {
+				ERROR(cdev, "Enable OUT endpoint FAILED!\n");
+				goto free_req_in;
+			}
+			hidg->out_ep->driver_data = hidg;
 
-		status = config_ep_by_speed(f->config->cdev->gadget, f,
-					    hidg->out_ep);
-		if (status) {
-			ERROR(cdev, "config_ep_by_speed FAILED!\n");
-			goto free_req_in;
-		}
-		status = usb_ep_enable(hidg->out_ep);
-		if (status < 0) {
-			ERROR(cdev, "Enable OUT endpoint FAILED!\n");
-			goto free_req_in;
-		}
-		hidg->out_ep->driver_data = hidg;
-
-		/*
-		 * allocate a bunch of read buffers and queue them all at once.
-		 */
-		for (i = 0; i < hidg->qlen && status == 0; i++) {
-			struct usb_request *req =
-					hidg_alloc_ep_req(hidg->out_ep,
-							  hidg->report_length);
-			if (req) {
-				req->complete = hidg_set_report_complete;
-				req->context  = hidg;
-				status = usb_ep_queue(hidg->out_ep, req,
-						      GFP_ATOMIC);
-				if (status) {
-					ERROR(cdev, "%s queue req --> %d\n",
-						hidg->out_ep->name, status);
-					free_ep_req(hidg->out_ep, req);
+			/*
+			 * allocate a bunch of read buffers and queue them all at once.
+			 */
+			for (i = 0; i < hidg->qlen && status == 0; i++) {
+				struct usb_request *req =
+						hidg_alloc_ep_req(hidg->out_ep,
+								  hidg->report_length);
+				if (req) {
+					req->complete = hidg_set_report_complete;
+					req->context  = hidg;
+					status = usb_ep_queue(hidg->out_ep, req,
+							      GFP_ATOMIC);
+					if (status) {
+						ERROR(cdev, "%s queue req --> %d\n",
+							hidg->out_ep->name, status);
+						free_ep_req(hidg->out_ep, req);
+					}
+				} else {
+					status = -ENOMEM;
+					goto disable_out_ep;
 				}
-			} else {
-				status = -ENOMEM;
-				goto disable_out_ep;
 			}
 		}
 	}
@@ -653,12 +786,12 @@ static int hidg_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 		wake_up(&hidg->write_queue);
 	}
 	return 0;
+
 disable_out_ep:
 	usb_ep_disable(hidg->out_ep);
 free_req_in:
 	if (req_in)
 		free_ep_req(hidg->in_ep, req_in);
-
 disable_ep_in:
 	if (hidg->in_ep)
 		usb_ep_disable(hidg->in_ep);
@@ -691,13 +824,21 @@ static int hidg_bind(struct usb_configuration *c, struct usb_function *f)
 				 ARRAY_SIZE(ct_func_string_defs));
 	if (IS_ERR(us))
 		return PTR_ERR(us);
-	hidg_interface_desc.iInterface = us[CT_FUNC_HID_IDX].id;
+
+	if(out_enable)
+		hidg_interface_desc_inout.iInterface = us[CT_FUNC_HID_IDX].id;
+	else
+		hidg_interface_desc_in.iInterface = us[CT_FUNC_HID_IDX].id;
 
 	/* allocate instance-specific interface IDs, and patch descriptors */
 	status = usb_interface_id(c, f);
 	if (status < 0)
 		goto fail;
-	hidg_interface_desc.bInterfaceNumber = status;
+
+	if(out_enable)
+		hidg_interface_desc_inout.bInterfaceNumber = status;
+	else
+		hidg_interface_desc_in.bInterfaceNumber = status;
 
 	/* allocate instance-specific endpoints */
 	status = -ENODEV;
@@ -706,18 +847,42 @@ static int hidg_bind(struct usb_configuration *c, struct usb_function *f)
 		goto fail;
 	hidg->in_ep = ep;
 
-	ep = usb_ep_autoconfig(c->cdev->gadget, &hidg_fs_out_ep_desc);
-	if (!ep)
-		goto fail;
-	hidg->out_ep = ep;
+	if(out_enable)
+	{
+		ep = usb_ep_autoconfig(c->cdev->gadget, &hidg_fs_out_ep_desc);
+		if (!ep)
+			goto fail;
+		hidg->out_ep = ep;
+	}
 
 	/* set descriptor dynamic values */
-	hidg_interface_desc.bInterfaceSubClass = hidg->bInterfaceSubClass;
-	hidg_interface_desc.bInterfaceProtocol = hidg->bInterfaceProtocol;
+	if(out_enable)
+	{
+		hidg_interface_desc_inout.bInterfaceSubClass = hidg->bInterfaceSubClass;
+		hidg_interface_desc_inout.bInterfaceProtocol = hidg->bInterfaceProtocol;
+	}
+	else
+	{
+		hidg_interface_desc_in.bInterfaceSubClass = hidg->bInterfaceSubClass;
+		hidg_interface_desc_in.bInterfaceProtocol = hidg->bInterfaceProtocol;
+	}
+
+	hidg->protocol = HID_REQ_SET_PROTOCOL;
+	hidg_ss_in_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
+	hidg_ss_in_comp_desc.wBytesPerInterval =
+				cpu_to_le16(hidg->report_length);
 	hidg_hs_in_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
 	hidg_fs_in_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
-	hidg_hs_out_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
-	hidg_fs_out_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
+
+	if(out_enable)
+	{
+		hidg_ss_out_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
+		hidg_ss_out_comp_desc.wBytesPerInterval =
+					cpu_to_le16(hidg->report_length);
+		hidg_hs_out_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
+		hidg_fs_out_ep_desc.wMaxPacketSize = cpu_to_le16(hidg->report_length);
+	}
+
 	/*
 	 * We can use hidg_desc struct here but we should not relay
 	 * that its content won't change after returning from this function.
@@ -728,21 +893,48 @@ static int hidg_bind(struct usb_configuration *c, struct usb_function *f)
 
 	hidg_hs_in_ep_desc.bEndpointAddress =
 		hidg_fs_in_ep_desc.bEndpointAddress;
-	hidg_hs_out_ep_desc.bEndpointAddress =
-		hidg_fs_out_ep_desc.bEndpointAddress;
 
-	status = usb_assign_descriptors(f, hidg_fs_descriptors,
-			hidg_hs_descriptors, NULL, NULL);
-	if (status)
-		goto fail;
+	if(out_enable)
+	{
+		hidg_hs_out_ep_desc.bEndpointAddress =
+			hidg_fs_out_ep_desc.bEndpointAddress;
+	}
+
+	hidg_ss_in_ep_desc.bEndpointAddress =
+		hidg_fs_in_ep_desc.bEndpointAddress;
+
+	if(out_enable)
+	{
+		hidg_ss_out_ep_desc.bEndpointAddress =
+			hidg_fs_out_ep_desc.bEndpointAddress;
+	}
+
+	if(out_enable)
+	{
+		status = usb_assign_descriptors(f, hidg_fs_descriptors_inout,
+				hidg_hs_descriptors_inout, hidg_ss_descriptors_inout, NULL);
+		if (status)
+			goto fail;
+	}
+	else
+	{
+		status = usb_assign_descriptors(f, hidg_fs_descriptors_in,
+						hidg_hs_descriptors_in, hidg_ss_descriptors_in, NULL);
+		if (status)
+			goto fail;
+	}
 
 	spin_lock_init(&hidg->write_spinlock);
 	hidg->write_pending = 1;
 	hidg->req = NULL;
-	spin_lock_init(&hidg->read_spinlock);
 	init_waitqueue_head(&hidg->write_queue);
-	init_waitqueue_head(&hidg->read_queue);
-	INIT_LIST_HEAD(&hidg->completed_out_req);
+
+	if(out_enable)
+	{
+		spin_lock_init(&hidg->read_spinlock);
+		init_waitqueue_head(&hidg->read_queue);
+		INIT_LIST_HEAD(&hidg->completed_out_req);
+	}
 
 	/* create char device */
 	cdev_init(&hidg->cdev, &f_hidg_fops);
@@ -1048,7 +1240,8 @@ static struct usb_function *hidg_alloc(struct usb_function_instance *fi)
 	hidg->func.free_func = hidg_free;
 
 	/* this could me made configurable at some point */
-	hidg->qlen	   = 4;
+	if(out_enable)
+		hidg->qlen	   = 4;
 
 	return &hidg->func;
 }
@@ -1092,3 +1285,6 @@ void ghid_cleanup(void)
 	class_destroy(hidg_class);
 	hidg_class = NULL;
 }
+
+
+

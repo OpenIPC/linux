@@ -16,6 +16,10 @@ config DEFCONFIG_LIST
 	default "$ARCH_DEFCONFIG"
 	default "arch/$ARCH/defconfig"
 
+config SSR920_SERIAL_FORBIDDEN
+	bool "Support for ssr920 serial control(enable or disable)"
+	default n
+
 config CONSTRUCTORS
 	bool
 	depends on !UML

@@ -31,6 +31,7 @@
 #include <asm/virt.h>
 
 #include <clocksource/arm_arch_timer.h>
+#include <asm/secure_cntvoff.h>
 
 #define CNTTIDR		0x08
 #define CNTTIDR_VIRT(n)	(BIT(1) << ((n) * 4))
@@ -478,6 +479,13 @@ static int arch_timer_starting_cpu(unsigned int cpu)
 	struct clock_event_device *clk = this_cpu_ptr(arch_timer_evt);
 	u32 flags;
 
+#if defined(CONFIG_ARCH_SSTAR) && !defined(CONFIG_SS_DUALOS) && !defined(CONFIG_CNTVOFF_INITED)
+	/* PATCH from Kernel 5.1:
+	 * https://patchwork.kernel.org/patch/10353743/
+	 */
+	secure_cntvoff_init();
+#endif
+
 	__arch_timer_setup(ARCH_CP15_TIMER, clk);
 
 	flags = check_ppi_trigger(arch_timer_ppi[arch_timer_uses_ppi]);
@@ -489,6 +497,7 @@ static int arch_timer_starting_cpu(unsigned int cpu)
 	}
 
 	arch_counter_set_user_access();
+
 	if (evtstrm_enable)
 		arch_timer_configure_evtstream();
 
@@ -872,7 +881,7 @@ static int __init arch_timer_init(void)
 		return ret;
 
 	arch_timer_kvm_info.virtual_irq = arch_timer_ppi[VIRT_PPI];
-	
+
 	return 0;
 }
 
