@@ -757,7 +757,7 @@ static void ingenic_spi_norflash_unlock(struct sfc_flash *flash, unsigned int id
 {
 	const u8 mfr = id >> 16, dev = id >> 8;
 	const int xmc = mfr == 0x20 &&
-			(dev == 0x40 || dev == 0x41 || dev == 0x60 || dev == 0x70);
+			(dev == 0x40 || dev == 0x41 || dev == 0x70);
 	const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
 			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
 	const u8 mask = sr2 ? 0xfc : 0xbc;
