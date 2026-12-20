@@ -5,6 +5,8 @@
 #include <linux/bug.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
+#include <linux/log2.h>
+#include <linux/mtd/openipc-spinand.h>
 #include <linux/slab.h>
 
 #include "rkflash_debug.h"
@@ -973,6 +975,139 @@ static int sfc_nand_get_bad_block_list(u16 *table, u32 die)
 	return (int)bad_cnt;
 }
 
+static struct nand_info spi_nand_generic = {
+	.page_per_blk = 0x40,
+	.meta = { 0x04, 0x08, 0xFF, 0xFF },
+	.max_ecc_bits = 0x8,
+	.ecc_status = &sfc_nand_get_ecc_status0,
+};
+
+static int sfc_nand_onfi(struct openipc_spinand *g)
+{
+	struct rk_sfc_op op;
+	u8 *buf = (u8 *)gp_page_buf;
+	u8 feature, status;
+	int i, ret;
+
+	ret = sfc_nand_read_feature(0xB0, &feature);
+	if (ret != SFC_OK)
+		return -1;
+
+	sfc_nand_write_feature(0xB0, (feature | 0x40) & ~0x10);
+	ret = sfc_nand_wait_busy(&status, 1000 * 1000);
+	if (ret != SFC_OK)
+		goto out;
+
+	op.sfcmd.d32 = 0;
+	op.sfcmd.b.cmd = 0x13;
+	op.sfcmd.b.rw = SFC_WRITE;
+	op.sfcmd.b.addrbits = SFC_ADDR_24BITS;
+	op.sfctrl.d32 = 0;
+	sfc_request(&op, 1, buf, 0);
+	ret = sfc_nand_wait_busy(&status, 1000 * 1000);
+	if (ret != SFC_OK)
+		goto out;
+
+	op.sfcmd.d32 = 0;
+	op.sfcmd.b.cmd = 0x03;
+	op.sfcmd.b.addrbits = SFC_ADDR_XBITS;
+	op.sfcmd.b.dummybits = 8;
+	op.sfctrl.d32 = 0;
+	op.sfctrl.b.datalines = DATA_LINES_X1;
+	op.sfctrl.b.addrbits = 16;
+	for (i = 0; ret == SFC_OK && i < 3; i++)
+		ret = sfc_request(&op, i * 256, buf + i * 256, 256);
+	if (ret == SFC_OK)
+		ret = openipc_spinand_onfi(buf, 3 * 256, g);
+	else
+		ret = -1;
+
+out:
+	sfc_nand_write_feature(0xB0, feature);
+	sfc_nand_wait_busy(&status, 1000 * 1000);
+	return ret ? -1 : 0;
+}
+
+static const struct openipc_spinand *sfc_nand_spinand_find(u8 *nand_id)
+{
+	const struct openipc_spinand *p, *best = NULL;
+	int unverified = 0;
+
+	for (p = openipc_spinand_ids;
+	     p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
+		if (p->nodummy || memcmp(p->id, nand_id, min_t(int, p->id_len, 3)))
+			continue;
+		if (best && (best->page != p->page || best->ppb != p->ppb ||
+			     best->blocks != p->blocks || best->oob != p->oob ||
+			     best->planes != p->planes))
+			unverified |= 2;
+		if (p->id_len > 3)
+			unverified |= 1;
+		if (!best || p->id_len > best->id_len)
+			best = p;
+	}
+	return unverified == 3 ? NULL : best;
+}
+
+static const struct openipc_spinand *sfc_nand_generic_part;
+
+static u32 sfc_nand_get_ecc_status_generic(void)
+{
+	const struct openipc_spinand *g = sfc_nand_generic_part;
+	u8 status;
+
+	if (sfc_nand_wait_busy(&status, 1000 * 1000) != SFC_OK)
+		return SFC_NAND_ECC_ERROR;
+	if (!((status >> g->ecc_shift) & ((1 << g->ecc_bits) - 1)))
+		return SFC_NAND_ECC_OK;
+	if (openipc_spinand_uncorrectable(g, status))
+		return (u32)SFC_NAND_ECC_ERROR;
+	return SFC_NAND_ECC_REFRESH;
+}
+
+static struct nand_info *sfc_nand_generic_info(u8 *nand_id)
+{
+	static struct openipc_spinand onfi;
+	const struct openipc_spinand *g = sfc_nand_spinand_find(nand_id);
+	struct nand_info *d = &spi_nand_generic;
+
+	if (!g && !sfc_nand_onfi(&onfi))
+		g = &onfi;
+	if (!g) {
+		pr_err("sfc_nand: %02x %02x %02x is not in any table and no ONFI parameter page\n",
+		       nand_id[0], nand_id[1], nand_id[2]);
+		return NULL;
+	}
+	if ((g->page != 2048 && g->page != 4096) || g->ppb != 64 ||
+	    g->oob < g->page / 32 || !is_power_of_2(g->blocks)) {
+		pr_warn("sfc_nand: %s (%02x %02x) is not in the table, its geometry is not supported\n",
+			g->name, nand_id[0], nand_id[1]);
+		return NULL;
+	}
+	if (g->planes > 1 && g->page != 2048) {
+		pr_warn("sfc_nand: %s (%02x %02x) has two planes, which this driver cannot address\n",
+			g->name, nand_id[0], nand_id[1]);
+		return NULL;
+	}
+
+	sfc_nand_generic_part = g;
+	d->ecc_status = g == &onfi ? &sfc_nand_get_ecc_status0 :
+				     &sfc_nand_get_ecc_status_generic;
+	d->id0 = nand_id[0];
+	d->id1 = nand_id[1];
+	d->id2 = nand_id[2];
+	d->sec_per_page = g->page / SFC_NAND_SECTOR_SIZE;
+	d->plane_per_die = g->planes;
+	d->blk_per_plane = g->blocks / g->planes;
+	d->density = ilog2(g->blocks * g->ppb * d->sec_per_page);
+	if (d->sec_per_page == 8)
+		d->meta = (struct nand_mega_area){ 0x04, 0x08, 0x14, 0x18 };
+	pr_info("sfc_nand: %s (%02x %02x %02x) is not in the table, from %s\n",
+		g->name, nand_id[0], nand_id[1], nand_id[2],
+		g == &onfi ? "its ONFI parameter page" : "the shared one");
+	return d;
+}
+
 void sfc_nand_ftl_ops_init(void)
 {
 	/* para init */
@@ -1029,6 +1164,8 @@ u32 sfc_nand_init(void)
 		return (u32)FTL_NO_FLASH;
 
 	p_nand_info = sfc_nand_get_info(id_byte);
+	if (!p_nand_info)
+		p_nand_info = sfc_nand_generic_info(id_byte);
 
 	if (!p_nand_info)
 		return (u32)FTL_UNSUPPORTED_FLASH;
