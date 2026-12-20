@@ -2666,7 +2666,7 @@
         norflash-jedec-id = <0x204017>;
         norflash-ext-id = <0>;
         norflash-sector-size = <0x10000>;
-        norflash-n-sectors = <256>;
+        norflash-n-sectors = <128>;
 
         norflash-flags = <0x18F8>;
         rd_status_cmd = <0x05>, <0x35>, <0x15>;
