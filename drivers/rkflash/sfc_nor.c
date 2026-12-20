@@ -327,6 +327,78 @@ static int snor_write_status(u32 reg_index, u8 status)
 	return ret;
 }
 
+static int snor_unlock_cmd(u8 cmd, u8 *data, u32 len)
+{
+	int ret;
+	struct rk_sfc_op op;
+
+	if (cmd != CMD_WRITE_DIS)
+		snor_write_en();
+	op.sfcmd.d32 = 0;
+	op.sfcmd.b.cmd = cmd;
+	if (len)
+		op.sfcmd.b.rw = SFC_WRITE;
+
+	op.sfctrl.d32 = 0;
+
+	ret = sfc_request(&op, 0, data, len);
+	if (ret != SFC_OK)
+		return ret;
+
+	return snor_wait_busy(10000);
+}
+
+static void snor_unlock(struct SFNOR_DEV *p_dev, u8 *id)
+{
+	u8 mid = id[0], sr[2], sr1, sr2 = 0, sr3 = 0, mask;
+	int xmc, sr2f, wps, err;
+
+	xmc = mid == MID_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
+				 id[1] == 0x50 || id[1] == 0x60 ||
+				 id[1] == 0x70);
+	if (p_dev->QE_bits)
+		sr2f = p_dev->QE_bits == 9;
+	else
+		sr2f = mid == MID_WINBOND || mid == MID_GIGADEV || xmc ||
+		       mid == MID_ZBIT || mid == 0x68 || mid == MID_PUYA ||
+		       mid == MID_XTX || mid == 0xa1;
+	wps = sr2f && (mid == MID_WINBOND || xmc);
+	mask = sr2f ? 0xfc : 0xbc;
+
+	err = snor_wait_busy(10000);
+	err |= snor_unlock_cmd(0x98, NULL, 0);
+	err |= snor_read_status(0, &sr1);
+	if (sr2f)
+		err |= snor_read_status(1, &sr2);
+	if (wps)
+		err |= snor_read_status(2, &sr3);
+	if (err != SFC_OK || sr1 == 0xff) {
+		snor_unlock_cmd(CMD_WRITE_DIS, NULL, 0);
+		return;
+	}
+
+	if ((sr1 & mask) || (sr2 & 0x41)) {
+		sr[0] = sr1 & ~mask & ~0x03;
+		sr[1] = sr2 & ~0x41;
+		snor_unlock_cmd(CMD_WRITE_STATUS, sr, sr2f ? 2 : 1);
+		if (sr2f && snor_read_status(1, &sr[0]) == SFC_OK &&
+		    (sr[0] & 0x41))
+			snor_write_status(1, sr[1]);
+	}
+	if (sr3 & 0x04)
+		snor_write_status(2, sr3 & ~0x04);
+	snor_unlock_cmd(CMD_WRITE_DIS, NULL, 0);
+
+	snor_read_status(0, &sr1);
+	if (sr2f)
+		snor_read_status(1, &sr2);
+	if (wps)
+		snor_read_status(2, &sr3);
+	if ((sr1 & mask & 0x7c) || (sr2 & 0x40) || (sr3 & 0x04))
+		pr_warn("sfc_nor: flash still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			sr1, sr2, sr3);
+}
+
 int snor_erase(struct SFNOR_DEV *p_dev,
 	       u32 addr,
 	       enum NOR_ERASE_TYPE erase_type)
@@ -802,6 +874,8 @@ int snor_init(struct SFNOR_DEV *p_dev)
 	rkflash_print_info("blk_erase_cmd: %x\n", p_dev->blk_erase_cmd);
 	rkflash_print_info("sec_erase_cmd: %x\n", p_dev->sec_erase_cmd);
 	rkflash_print_info("capacity: %x\n", p_dev->capacity);
+
+	snor_unlock(p_dev, id_byte);
 
 	return SFC_OK;
 }
