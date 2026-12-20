@@ -233,6 +233,7 @@ struct flash_info {
     u16         badflag_len;
     u32         badflag_option;
 
+    const struct openipc_spinand *generic;
     struct device_node *child;
 };
 
@@ -568,6 +569,9 @@ static int check_ecc_status(struct ak_spinand *flash)
             printk(KERN_ERR "read_sr fail\n" );
             break;
         }
+
+        if (flash->info.generic)
+            return openipc_spinand_uncorrectable(flash->info.generic, sr);
 
         /*
          * XT26G01C和XT26G02C型号nand的ecc状态位需要特殊处理
@@ -2470,6 +2474,7 @@ static int ak_spinand_generic_info(struct spi_device *spi, const u8 *id,
     info->oob_vail_data_offset = 4;
     info->flags = SFLAG_QUAD_NO_QE;
     info->badflag_len = 1;
+    info->generic = g;
     pr_info("akspi nand: %s (%02x %02x %02x %02x) is not in the table, from %s\n",
             g->name, id[0], id[1], id[2], id[3],
             g == &onfi ? "its ONFI parameter page" : "the shared one");
