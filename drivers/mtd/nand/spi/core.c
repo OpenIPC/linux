@@ -1058,6 +1058,30 @@ int spinand_match_and_init(struct spinand_device *spinand,
 	return -ENOTSUPP;
 }
 
+static int spinand_noecc_ooblayout_ecc(struct mtd_info *mtd, int section,
+				       struct mtd_oob_region *region)
+{
+	return -ERANGE;
+}
+
+static int spinand_noecc_ooblayout_free(struct mtd_info *mtd, int section,
+					struct mtd_oob_region *region)
+{
+	if (section)
+		return -ERANGE;
+
+	/* Reserve 2 bytes for the BBM. */
+	region->offset = 2;
+	region->length = 62;
+
+	return 0;
+}
+
+static const struct mtd_ooblayout_ops spinand_noecc_ooblayout = {
+	.ecc = spinand_noecc_ooblayout_ecc,
+	.free = spinand_noecc_ooblayout_free,
+};
+
 static SPINAND_OP_VARIANTS(spinand_generic_read_cache,
 		SPINAND_PAGE_READ_FROM_CACHE_OP(true, 0, 1, NULL, 0),
 		SPINAND_PAGE_READ_FROM_CACHE_OP(false, 0, 1, NULL, 0));
@@ -1165,7 +1189,8 @@ static int spinand_generic_init(struct spinand_device *spinand,
 				      g->planes, 1, 1),
 		.eccreq = NAND_ECCREQ(8, 512),
 		.eccinfo = { .get_status = spinand_generic_part ?
-					   spinand_generic_ecc_get_status : NULL },
+					   spinand_generic_ecc_get_status : NULL,
+			     .ooblayout = &spinand_noecc_ooblayout },
 		.op_variants = SPINAND_INFO_OP_VARIANTS(g->addr3 ?
 					&spinand_generic_read_cache_3a :
 					&spinand_generic_read_cache,
@@ -1264,30 +1289,6 @@ static int spinand_detect(struct spinand_device *spinand)
 
 	return 0;
 }
-
-static int spinand_noecc_ooblayout_ecc(struct mtd_info *mtd, int section,
-				       struct mtd_oob_region *region)
-{
-	return -ERANGE;
-}
-
-static int spinand_noecc_ooblayout_free(struct mtd_info *mtd, int section,
-					struct mtd_oob_region *region)
-{
-	if (section)
-		return -ERANGE;
-
-	/* Reserve 2 bytes for the BBM. */
-	region->offset = 2;
-	region->length = 62;
-
-	return 0;
-}
-
-static const struct mtd_ooblayout_ops spinand_noecc_ooblayout = {
-	.ecc = spinand_noecc_ooblayout_ecc,
-	.free = spinand_noecc_ooblayout_free,
-};
 
 static int spinand_init(struct spinand_device *spinand)
 {
