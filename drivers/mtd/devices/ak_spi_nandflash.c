@@ -24,6 +24,7 @@
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
 #include <linux/delay.h>
+#include <linux/mtd/openipc-spinand.h>
 #include <linux/mm.h>
 
 #include <mach/map.h>
@@ -232,6 +233,7 @@ struct flash_info {
     u16         badflag_len;
     u32         badflag_option;
 
+    const struct openipc_spinand *generic;
     struct device_node *child;
 };
 
@@ -567,6 +569,9 @@ static int check_ecc_status(struct ak_spinand *flash)
             printk(KERN_ERR "read_sr fail\n" );
             break;
         }
+
+        if (flash->info.generic)
+            return openipc_spinand_uncorrectable(flash->info.generic, sr);
 
         /*
          * XT26G01C和XT26G02C型号nand的ecc状态位需要特殊处理
@@ -2365,6 +2370,117 @@ static int YHY_Set_Meta_All_Protect(struct ak_spinand *flash)
     return 0;
 }
 
+static const struct openipc_spinand *ak_spinand_find(const u8 *id)
+{
+    const struct openipc_spinand *p, *best = NULL;
+    int unverified = 0;
+
+    for (p = openipc_spinand_ids;
+         p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
+        if (p->nodummy || memcmp(p->id, id, min_t(int, p->id_len, 4)))
+            continue;
+        if (best && (best->page != p->page || best->ppb != p->ppb ||
+                     best->blocks != p->blocks || best->oob != p->oob))
+            unverified |= 2;
+        if (p->id_len > 4)
+            unverified |= 1;
+        if (!best || p->id_len > best->id_len)
+            best = p;
+    }
+    return unverified == 3 ? NULL : best;
+}
+
+static int ak_spinand_ready(struct spi_device *spi)
+{
+    u8 cmd[2] = { OPCODE_RDSR1, 0xc0 };
+    u8 sr;
+    int i;
+
+    for (i = 0; i < 2000; i++) {
+        if (!spi_write_then_read(spi, cmd, 2, &sr, 1) && !(sr & 1))
+            return 0;
+        udelay(10);
+    }
+    return -1;
+}
+
+static int ak_spinand_set_feature(struct spi_device *spi, u8 val)
+{
+    u8 cmd[3] = { OPCODE_WRSR1, 0xb0, val };
+
+    if (spi_write(spi, cmd, 3))
+        return -1;
+    return ak_spinand_ready(spi);
+}
+
+static int ak_spinand_onfi(struct spi_device *spi, struct openipc_spinand *g)
+{
+    u8 cmd[4] = { OPCODE_RDSR1, 0xb0 };
+    u8 feature, *buf;
+    int ret = -1;
+
+    buf = kmalloc(3 * 256, GFP_KERNEL);
+    if (!buf || spi_write_then_read(spi, cmd, 2, &feature, 1))
+        goto out;
+    if (ak_spinand_set_feature(spi, (feature | 0x40) & ~0x10))
+        goto restore;
+    cmd[0] = OPCODE_READ_TO_CACHE;
+    cmd[1] = 0;
+    cmd[2] = 0;
+    cmd[3] = 1;
+    if (spi_write(spi, cmd, 4) || ak_spinand_ready(spi))
+        goto restore;
+    cmd[0] = OPCODE_NORM_READ;
+    cmd[3] = 0;
+    if (!spi_write_then_read(spi, cmd, 4, buf, 3 * 256))
+        ret = openipc_spinand_onfi(buf, 3 * 256, g);
+restore:
+    ak_spinand_set_feature(spi, feature);
+out:
+    kfree(buf);
+    return ret;
+}
+
+static int ak_spinand_generic_info(struct spi_device *spi, const u8 *id,
+        u32 jedec, struct flash_info *info)
+{
+    static struct openipc_spinand onfi;
+    const struct openipc_spinand *g = ak_spinand_find(id);
+
+    if (!g && !ak_spinand_onfi(spi, &onfi))
+        g = &onfi;
+    if (!g) {
+        pr_err("akspi nand: %02x %02x %02x %02x is not in any table and no ONFI parameter page\n",
+                id[0], id[1], id[2], id[3]);
+        return -ENODEV;
+    }
+    if (g->page != 2048 || g->ppb != 64 || g->oob < g->page / 32 ||
+        !is_power_of_2(g->blocks) || g->planes > 2) {
+        pr_err("akspi nand: %s (%02x %02x %02x %02x) is not in the table and has a geometry this driver cannot drive\n",
+                g->name, id[0], id[1], id[2], id[3]);
+        return -ENODEV;
+    }
+    info->name = g->name;
+    info->jedec_id = jedec;
+    info->planecnt = g->planes;
+    info->page_size = g->page;
+    info->page_per_block = g->ppb;
+    info->block_size = g->page * g->ppb;
+    info->n_blocks = g->blocks;
+    info->oob_size = g->oob;
+    info->oob_seglen = 12;
+    info->oob_down_skiplen = 4;
+    info->oob_seg_perpage = 4;
+    info->oob_vail_data_offset = 4;
+    info->flags = SFLAG_QUAD_NO_QE;
+    info->badflag_len = 1;
+    info->generic = g;
+    pr_info("akspi nand: %s (%02x %02x %02x %02x) is not in the table, from %s\n",
+            g->name, id[0], id[1], id[2], id[3],
+            g == &onfi ? "its ONFI parameter page" : "the shared one");
+    return 0;
+}
+
 /**
 * @brief     get_flash_info
 * 
@@ -2457,6 +2573,10 @@ static struct flash_info *get_flash_info(struct spi_device *spi)
     * judge search spi norflash device whether success or not
     */
     if (!ofinfo->child){
+        if (!ak_spinand_generic_info(spi, id, jedec, ofinfo)) {
+            kfree(namestr);
+            return ofinfo;
+        }
         printk(KERN_ERR"%s,line:%d, no find match device!\n",
                     __func__, __LINE__);
         goto err_exit;
@@ -2527,7 +2647,7 @@ err_exit:
 static int ak_spinand_init_stat_reg(struct ak_spinand *flash)
 {
     struct flash_info *info = &flash->info;
-    u32 dataout;
+    u32 dataout = 0;
 
     of_property_read_u32(info->child, "nandflash-b_wip", &dataout);
     flash->stat_reg.b_wip = dataout;
