@@ -1154,7 +1154,8 @@ static int spinand_generic_init(struct spinand_device *spinand,
 				      g->blocks / 50, g->planes, 1, 1),
 		.eccreq = NAND_ECCREQ(8, 512),
 		.eccinfo = { .get_status = spinand_generic_part ?
-					   spinand_generic_ecc_get_status : NULL },
+					   spinand_generic_ecc_get_status : NULL,
+			     .ooblayout = &spinand_noecc_ooblayout },
 		.op_variants = SPINAND_INFO_OP_VARIANTS(g->addr3 ?
 					&spinand_generic_read_cache_3a :
 					&spinand_generic_read_cache,
