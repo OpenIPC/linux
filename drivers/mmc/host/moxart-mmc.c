@@ -29,6 +29,7 @@
 #include <linux/io.h>
 #include <linux/clk.h>
 #include <linux/bitops.h>
+#include <linux/of.h>
 #include <linux/of_dma.h>
 #include <linux/spinlock.h>
 
@@ -51,6 +52,8 @@
 #define REG_DATA_WINDOW		64
 #define REG_FEATURE		68
 #define REG_REVISION		72
+/* the FTSDC010 of the Grain Media GM812x; +0x44 is its interrupt response time */
+#define REG_FEATURE_FTSDC010	0x9c
 
 /* REG_COMMAND */
 #define CMD_SDC_RESET		BIT(10)
@@ -623,7 +626,11 @@ static int moxart_probe(struct platform_device *pdev)
 	host->sysclk = clk_get_rate(clk);
 	host->cd_high = mmc->caps2 & MMC_CAP2_CD_ACTIVE_HIGH;
 	/* above the depth are other features */
-	host->fifo_width = (readl(host->base + REG_FEATURE) & 0xff) << 2;
+	if (of_device_is_compatible(dev->of_node, "faraday,ftsdc010"))
+		host->fifo_width = readl(host->base + REG_FEATURE_FTSDC010);
+	else
+		host->fifo_width = readl(host->base + REG_FEATURE);
+	host->fifo_width = (host->fifo_width & 0xff) << 2;
 	host->dma_chan_tx = dma_request_chan(dev, "tx");
 	host->dma_chan_rx = dma_request_chan(dev, "rx");
 
@@ -700,7 +707,7 @@ static int moxart_probe(struct platform_device *pdev)
 	if (ret)
 		goto out;
 
-	dev_dbg(dev, "IRQ=%d, FIFO is %d bytes\n", irq, host->fifo_width);
+	dev_info(dev, "IRQ=%d, FIFO is %d bytes\n", irq, host->fifo_width);
 
 	return 0;
 
