@@ -1186,6 +1186,38 @@ static void spi_nor_scan_delay(struct spi_nor *nor, const struct flash_info *inf
 	} while (count--);
 }
 
+static struct flash_info spi_nor_generic_info;
+static char spi_nor_generic_name[16];
+
+static const struct flash_info *spi_nor_generic_id(struct spi_nor *nor,
+						   const u8 *id)
+{
+	struct flash_info *info = &spi_nor_generic_info;
+	u8 cap = id[2];
+	u64 size = 0;
+
+	if (!memchr_inv(id, 0x00, 3) || !memchr_inv(id, 0xff, 3))
+		return NULL;
+	if (cap >= 0x14 && cap <= 0x1c)
+		size = 1ULL << cap;
+	else if (cap >= 0x20 && cap <= 0x22)
+		size = 1ULL << (cap - 6);
+	if (!size)
+		return NULL;
+	snprintf(spi_nor_generic_name, sizeof(spi_nor_generic_name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	memset(info, 0, sizeof(*info));
+	info->name = spi_nor_generic_name;
+	memcpy(info->id, id, 3);
+	info->id_len = 3;
+	info->sector_size = SZ_64K;
+	info->n_sectors = size >> 16;
+	info->page_size = 256;
+	dev_info(nor->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from its id\n",
+		 id[0], id[1], id[2], (unsigned long long)(size >> 10));
+	return info;
+}
+
 static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 {
 	int			tmp;
@@ -1205,6 +1237,9 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 				return &spi_nor_ids[tmp];
 		}
 	}
+	info = spi_nor_generic_id(nor, id);
+	if (info)
+		return info;
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %02x, %02x, %02x\n",
 		id[0], id[1], id[2]);
 	return ERR_PTR(-ENODEV);
@@ -1615,6 +1650,70 @@ static int spi_nor_check(struct spi_nor *nor)
 	return 0;
 }
 
+static u8 spi_nor_wp_read(struct spi_nor *nor, u8 opcode)
+{
+	u8 val;
+
+	if (nor->read_reg(nor, opcode, &val, 1) < 0)
+		return 0xff;
+	return val;
+}
+
+static void spi_nor_wp_write(struct spi_nor *nor, u8 opcode, u8 *buf, int len)
+{
+	write_enable(nor);
+	if (nor->write_reg(nor, opcode, buf, len) >= 0)
+		spi_nor_wait_till_ready(nor);
+}
+
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	const u8 *id = nor->info->id;
+	const u8 mfr = id[0], dev = id[1];
+	const bool xmc = mfr == 0x20 &&
+			 (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+	const bool sr2 = xmc || mfr == 0xef || mfr == 0xc8 || mfr == 0x5e ||
+			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+			 mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+	const bool wps = mfr == 0xef || xmc;
+	const u8 mask = sr2 && !(mfr == 0xc8 && dev == 0x40 && id[2] == 0x19) ?
+			0xfc : 0xbc;
+	u8 *sr = nor->cmd_buf;
+	u8 r;
+
+	if (spi_nor_wp_read(nor, SPINOR_OP_RDSR) == 0xff)
+		return;
+	spi_nor_wp_write(nor, 0x98, NULL, 0);
+	if (wps) {
+		r = spi_nor_wp_read(nor, 0x15);
+		if (r != 0xff && (r & BIT(2))) {
+			sr[0] = r & ~BIT(2);
+			spi_nor_wp_write(nor, 0x11, sr, 1);
+		}
+	}
+	sr[0] = spi_nor_wp_read(nor, SPINOR_OP_RDSR);
+	sr[1] = sr2 ? spi_nor_wp_read(nor, SPINOR_OP_RDCR) : 0;
+	if ((sr[0] & mask) || (sr[1] & 0x41)) {
+		dev_info(nor->dev, "write protection (SR %02x %02x), clearing\n",
+			 sr[0], sr[1]);
+		sr[0] &= ~mask;
+		sr[1] &= ~0x41;
+		r = sr[1];
+		spi_nor_wp_write(nor, SPINOR_OP_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (spi_nor_wp_read(nor, SPINOR_OP_RDCR) & 0x41)) {
+			sr[0] = r;
+			spi_nor_wp_write(nor, 0x31, sr, 1);
+		}
+	}
+	sr[0] = spi_nor_wp_read(nor, SPINOR_OP_RDSR);
+	sr[1] = sr2 ? spi_nor_wp_read(nor, SPINOR_OP_RDCR) : 0;
+	r = wps ? spi_nor_wp_read(nor, 0x15) : 0;
+	if ((sr[0] & mask & 0x7c) || (sr[1] & 0x41) || (r & BIT(2)))
+		dev_warn(nor->dev, "still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			 sr[0], sr[1], r);
+}
+
 int spi_nor_scan(struct spi_nor *nor, const char *name, enum read_mode mode)
 {
 	const struct flash_info *info = NULL;
@@ -1666,19 +1765,7 @@ int spi_nor_scan(struct spi_nor *nor, const char *name, enum read_mode mode)
 
 	mutex_init(&nor->lock);
 
-	/*
-	 * Atmel, SST, Intel/Numonyx, and others serial NOR tend to power up
-	 * with the software protection bits set
-	 */
-
-	if (JEDEC_MFR(info) == SNOR_MFR_ATMEL ||
-	    JEDEC_MFR(info) == SNOR_MFR_INTEL ||
-	    JEDEC_MFR(info) == SNOR_MFR_SST ||
-	    info->flags & SPI_NOR_HAS_LOCK) {
-		write_enable(nor);
-		write_sr(nor, 0);
-		spi_nor_wait_till_ready(nor);
-	}
+	spi_nor_clear_wp(nor);
 
 	if (!mtd->name)
 		mtd->name = dev_name(dev);

@@ -28,12 +28,28 @@
 #include <linux/spi/flash.h>
 #include <linux/mtd/spi-nor.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 #define	MAX_CMD_SIZE		6
 struct m25p {
 	struct spi_device	*spi;
 	struct spi_nor		spi_nor;
 	u8			command[MAX_CMD_SIZE];
+	u32			max_speed_hz;
 };
+
+static void m25p80_set_speed(struct m25p *flash, u32 hz)
+{
+	flash->spi->max_speed_hz = min(flash->max_speed_hz, hz);
+}
 
 static void m25p80_scan_delay(struct spi_nor *nor)
 {
@@ -49,6 +65,7 @@ static int m25p80_read_reg(struct spi_nor *nor, u8 code, u8 *val, int len)
 	struct spi_device *spi = flash->spi;
 	int ret;
 
+	m25p80_set_speed(flash, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	ret = spi_write_then_read(spi, &code, 1, val, len);
 	if (ret < 0)
 		dev_err(&spi->dev, "error %d reading %x\n", ret, code);
@@ -75,6 +92,7 @@ static int m25p80_write_reg(struct spi_nor *nor, u8 opcode, u8 *buf, int len)
 	struct m25p *flash = nor->priv;
 	struct spi_device *spi = flash->spi;
 
+	m25p80_set_speed(flash, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	flash->command[0] = opcode;
 	if (buf)
 		memcpy(&flash->command[1], buf, len);
@@ -92,6 +110,7 @@ static ssize_t m25p80_write(struct spi_nor *nor, loff_t to, size_t len,
 	int cmd_sz = m25p_cmdsz(nor);
 	ssize_t ret;
 
+	m25p80_set_speed(flash, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	spi_message_init(&m);
 
 	if (nor->program_opcode == SPINOR_OP_AAI_WP && nor->sst_write_second)
@@ -146,6 +165,11 @@ static ssize_t m25p80_read(struct spi_nor *nor, loff_t from, size_t len,
 
 	/* convert the dummy cycles to the number of bytes */
 	dummy /= 8;
+
+	m25p80_set_speed(flash, nor->read_opcode == SPINOR_OP_READ ||
+				nor->read_opcode == SPINOR_OP_READ4 ?
+				min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000) :
+				CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	if (spi_flash_read_supported(spi)) {
 		struct spi_flash_read_message msg;
@@ -230,6 +254,11 @@ static int m25p_probe(struct spi_device *spi)
 
 	spi_set_drvdata(spi, flash);
 	flash->spi = spi;
+	flash->max_speed_hz = spi->max_speed_hz;
+
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		spi->mode &= ~(SPI_RX_QUAD | SPI_TX_QUAD | SPI_TX_DUAL |
+			       (CONFIG_OPENIPC_FLASH_WIDTH < 2 ? SPI_RX_DUAL : 0));
 
 	if (spi->mode & SPI_RX_QUAD)
 		mode = SPI_NOR_QUAD;
@@ -261,7 +290,7 @@ static int m25p_probe(struct spi_device *spi)
 		return ret;
 
 	if (nor->info->max_speed_hz)
-		spi->max_speed_hz = nor->info->max_speed_hz;
+		flash->max_speed_hz = nor->info->max_speed_hz;
 
 	/*
 	 * firmware.bin: its own partitions, not the command line's nor the
