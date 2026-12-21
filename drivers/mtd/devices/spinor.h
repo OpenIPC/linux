@@ -221,6 +221,9 @@ struct amb_norflash {
     u8                           dummy;
     u32                          addr;
 	u32							 clk;
+	u32							 read_clk;
+	u32							 write_clk;
+	bool                         no_chip_erase;
     bool                         fast_read;
 	u32							 jedec_id;
 };
@@ -233,3 +236,5 @@ extern int ambspi_send_cmd(struct amb_norflash *flash,u32 cmd,u32 dummy_len,u32 
 extern int ambspi_prog_data(struct amb_norflash *flash,u32 srcoffset,u32 dst,u32 len);
 extern int ambspi_read_reg(struct amb_norflash *flash,u32 datalen,u32 reg,u8 *value);
 extern int ambspi_dma_config(struct amb_norflash *flash);
+extern void ambspi_set_clk(struct amb_norflash *flash, u32 hz);
+extern int ambspi_read_sfdp(struct amb_norflash *flash, u32 addr, u8 *buf, u32 len);

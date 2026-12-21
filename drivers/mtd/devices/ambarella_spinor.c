@@ -23,6 +23,8 @@
  */
 
 #include <linux/mtd/split_layout.h>
+#include <linux/log2.h>
+#include <linux/sizes.h>
 #include "spinor.h"
 #include "../mtdcore.h"	/* parse_mtd_partitions() */
 
@@ -65,6 +67,13 @@
 #define    MAX_CMD_SIZE        5
 
 #define JEDEC_MFR(_jedec_id)    ((_jedec_id) >> 16)
+
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
 
 #define PART_DEV_SPINOR		(0x08)
 static u16 spi_addr_mode = 3;
@@ -248,9 +257,10 @@ static int amba_erase(struct mtd_info *mtd, struct erase_info *instr)
     len = instr->len;
 
     mutex_lock(&flash->lock);
+	ambspi_set_clk(flash, flash->write_clk);
 	check_set_spinor_addr_mode(flash, 1);
     /* whole-chip erase? */
-    if (len == flash->mtd.size) {
+    if (len == flash->mtd.size && !flash->no_chip_erase) {
         if (erase_chip(flash)) {
             instr->state = MTD_ERASE_FAILED;
 			check_set_spinor_addr_mode(flash, 0);
@@ -307,6 +317,7 @@ static int amba_erase(struct mtd_info *mtd, struct erase_info *instr)
         mutex_unlock(&flash->lock);
         return 1;
     }
+	ambspi_set_clk(flash, flash->read_clk);
 	check_set_spinor_addr_mode(flash, 1);
     /* Set up the write data buffer. */
     opcode = flash->fast_read ? OPCODE_FAST_READ : OPCODE_NORM_READ;
@@ -362,6 +373,7 @@ static int amba_write(struct mtd_info *mtd, loff_t to, size_t len,
         mutex_unlock(&flash->lock);
         return 1;
     }
+	ambspi_set_clk(flash, flash->write_clk);
 	check_set_spinor_addr_mode(flash, 1);
     write_enable(flash);
 
@@ -467,6 +479,77 @@ static const struct ambid_t amb_ids[] = {
     { },
 };
 
+static struct ambid_t amb_generic_id;
+
+static u64 amb_spinor_sfdp_size(struct amb_norflash *flash)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp;
+	int i, n;
+
+	if (ambspi_read_sfdp(flash, 0, hdr, sizeof(hdr)) ||
+	    memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		if (ambspi_read_sfdp(flash, 8 + i * 8, ph, sizeof(ph)))
+			return 0;
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		if (ambspi_read_sfdp(flash, ptp, bfpt, sizeof(bfpt)))
+			return 0;
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ?
+				(1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static const struct ambid_t *amb_spinor_generic(struct amb_norflash *flash,
+						 const u8 *id)
+{
+	struct flash_info *info = &amb_generic_id.driver_data;
+	const char *how = "its SFDP";
+	u8 cap = id[2];
+	u64 size;
+
+	if ((!id[0] && !id[1] && !id[2]) ||
+	    (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff))
+		return ERR_PTR(-ENODEV);
+	size = amb_spinor_sfdp_size(flash);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		dev_err(flash->dev, "JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+			id[0], id[1], id[2]);
+		return ERR_PTR(-ENODEV);
+	}
+	dev_info(flash->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		 id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
+	if (size > SZ_16M) {
+		dev_info(flash->dev, "using its first 16384 KiB (3-byte addresses)\n");
+		size = SZ_16M;
+		flash->no_chip_erase = true;
+	}
+	snprintf(amb_generic_id.name, sizeof(amb_generic_id.name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
+	info->sector_size = SZ_64K;
+	info->n_sectors = size / SZ_64K;
+	info->page_size = 256;
+	info->max_clk_hz = 50000000;
+	return &amb_generic_id;
+}
+
 static const struct ambid_t *jedec_probe(struct amb_norflash *flash)
 {
     int	retval;
@@ -503,8 +586,67 @@ static const struct ambid_t *jedec_probe(struct amb_norflash *flash)
             return &amb_ids[tmp];
         }
     }
-    dev_err((const struct device *)&flash->dev, "unrecognized JEDEC id %06x\n", jedec);
-    return ERR_PTR(-ENODEV);
+    return amb_spinor_generic(flash, id);
+}
+
+static u8 amb_spinor_rdreg(struct amb_norflash *flash, u8 cmd)
+{
+	u8 val = 0xff;
+
+	ambspi_read_reg(flash, 1, cmd, &val);
+	return val;
+}
+
+static void amb_spinor_wrreg(struct amb_norflash *flash, u8 cmd, u32 val, int len)
+{
+	write_enable(flash);
+	ambspi_send_cmd(flash, cmd, 0, val, len);
+	wait_till_ready(flash);
+}
+
+static void amb_spinor_unlock(struct amb_norflash *flash, u32 jedec)
+{
+	const u8 mfr = jedec >> 16, dev = jedec >> 8;
+	const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
+			dev == 0x50 || dev == 0x70);
+	const int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+			 mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+	const int wps = mfr == 0xef || xmc;
+	const u8 mask = sr2f && jedec != 0xc84019 ? 0xfc : 0xbc;
+	u8 sr1, sr2 = 0, sr3 = 0;
+
+	wait_till_ready(flash);
+	sr1 = amb_spinor_rdreg(flash, OPCODE_RDSR);
+	if (sr1 == 0xff)
+		return;
+	if (sr2f)
+		sr2 = amb_spinor_rdreg(flash, 0x35);
+	if (wps)
+		sr3 = amb_spinor_rdreg(flash, 0x15);
+	if (sr3 & 0x04) {
+		amb_spinor_wrreg(flash, 0x98, 0, 0);
+		amb_spinor_wrreg(flash, 0x11, sr3 & ~0x04, 1);
+	}
+	if ((sr1 & mask) || (sr2 & 0x41)) {
+		dev_info(flash->dev, "write protection (SR %02x %02x), clearing\n",
+			 sr1, sr2);
+		if (sr2f)
+			amb_spinor_wrreg(flash, OPCODE_WRSR,
+					 (sr1 & ~mask & ~0x03) << 8 | (sr2 & ~0x41), 2);
+		else
+			amb_spinor_wrreg(flash, OPCODE_WRSR, sr1 & ~mask & ~0x03, 1);
+		if (sr2f && (amb_spinor_rdreg(flash, 0x35) & 0x41))
+			amb_spinor_wrreg(flash, 0x31, sr2 & ~0x41, 1);
+	}
+
+	sr1 = amb_spinor_rdreg(flash, OPCODE_RDSR);
+	sr2 = sr2f ? amb_spinor_rdreg(flash, 0x35) : 0;
+	sr3 = wps ? amb_spinor_rdreg(flash, 0x15) : 0;
+	if ((sr1 & mask & 0x7c) || (sr2 & 0x41) || (sr3 & 0x04))
+		dev_warn(flash->dev, "still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			 sr1, sr2, sr3);
 }
 
 static int amb_get_resource(struct amb_norflash    *flash, struct platform_device *pdev)
@@ -658,8 +800,7 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
     platform_set_drvdata(pdev, flash);
     flash->dev = &pdev->dev;
 
-	/* set 50Mhz as default spi clock */
-	flash->clk = 50000000;
+	flash->clk = CONFIG_OPENIPC_FLASH_WRITE_HZ;
     amb_get_resource(flash, pdev);
     ambspi_init(flash);
 
@@ -711,8 +852,13 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
         errCode = -EINVAL;
         goto amb_spi_nor_probe_free_command;
     }
-	flash->clk = info->max_clk_hz;
+	flash->read_clk = min3(info->max_clk_hz,
+			       (u32)CONFIG_OPENIPC_FLASH_READ_HZ, 33000000U);
+	flash->write_clk = min(info->max_clk_hz,
+			       (u32)CONFIG_OPENIPC_FLASH_WRITE_HZ);
+	flash->clk = flash->write_clk;
     ambspi_init(flash);
+	amb_spinor_unlock(flash, info->jedec_id);
 
     if (info->addr_width)
         flash->addr_width = info->addr_width;
