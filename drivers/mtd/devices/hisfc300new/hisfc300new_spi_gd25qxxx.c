@@ -17,7 +17,6 @@
 
 #define GD_SPI_CMD_SR_QE   (0x2)
 #define GD_SPI_CMD_SR_DISQE   (0x0)
-#define SPI_CMD_WRSR2      (0x31)
 #define SPI_CMD_WRSR1      (0x1)
 
 /*
