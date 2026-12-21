@@ -152,10 +152,14 @@ struct moxart_host {
 	bool				app_cmd;
 	/* a set CARD_DETECT says there is a card */
 	bool				cd_high;
+	/* CARD_DETECT says nothing: broken-cd, the core polls the card */
+	bool				cd_none;
 };
 
 static bool moxart_no_card(struct moxart_host *host, u32 status)
 {
+	if (host->cd_none)
+		return false;
 	return !(status & CARD_DETECT) == host->cd_high;
 }
 
@@ -239,8 +243,8 @@ static void moxart_send_command(struct moxart_host *host,
 
 	writel(cmdctrl | CMD_EN, host->base + REG_COMMAND);
 
-	/* a card that is there must not end the wait */
-	if (moxart_wait_for_status(host, host->cd_high ?
+	/* a card that is there, or a pin that means nothing, must not end the wait */
+	if (moxart_wait_for_status(host, host->cd_high || host->cd_none ?
 				   MASK_RSP & ~CARD_DETECT : MASK_RSP,
 				   &status) == -ETIMEDOUT)
 		cmd->error = -ETIMEDOUT;
@@ -625,6 +629,12 @@ static int moxart_probe(struct platform_device *pdev)
 	host->timeout = msecs_to_jiffies(1000);
 	host->sysclk = clk_get_rate(clk);
 	host->cd_high = mmc->caps2 & MMC_CAP2_CD_ACTIVE_HIGH;
+	/*
+	 * The pin's sense is the board's: the GM8126 vendor driver takes it
+	 * as a load parameter (is_micro), and cameras of the same chip load it
+	 * both ways. Without a known sense the core finds the card by polling.
+	 */
+	host->cd_none = mmc->caps & MMC_CAP_NEEDS_POLL;
 	/* above the depth are other features */
 	if (of_device_is_compatible(dev->of_node, "faraday,ftsdc010"))
 		host->fifo_width = readl(host->base + REG_FEATURE_FTSDC010);
