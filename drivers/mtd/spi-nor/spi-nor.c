@@ -2856,7 +2856,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 {
 	u8 mfr = JEDEC_MFR(nor->info);
 	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == SNOR_MFR_XMC ||
-		  mfr == SNOR_MFR_EON || mfr == 0x9d;
+		  mfr == SNOR_MFR_EON || mfr == 0x9d || mfr == 0x25 || mfr == 0x8c;
 	bool sp = mfr == SNOR_MFR_SPANSION || mfr == 0x34;
 	bool sr2 = !mx && !sp && mfr != SNOR_MFR_MICRON;
 	bool sr3 = sr2 && mfr != SNOR_MFR_FM && mfr != SNOR_MFR_XTX;
