@@ -29,10 +29,26 @@
 #include <linux/spi/flash.h>
 #include <linux/mtd/spi-nor.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 struct m25p {
 	struct spi_mem		*spimem;
 	struct spi_nor		spi_nor;
+	u32			max_speed_hz;
 };
+
+static void m25p80_set_speed(struct m25p *flash, u32 hz)
+{
+	flash->spimem->spi->max_speed_hz = min(flash->max_speed_hz, hz);
+}
 
 static int m25p80_read_reg(struct spi_nor *nor, u8 code, u8 *val, int len)
 {
@@ -44,6 +60,7 @@ static int m25p80_read_reg(struct spi_nor *nor, u8 code, u8 *val, int len)
 	void *scratchbuf;
 	int ret;
 
+	m25p80_set_speed(flash, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	scratchbuf = kmalloc(len, GFP_KERNEL);
 	if (!scratchbuf)
 		return -ENOMEM;
@@ -71,6 +88,7 @@ static int m25p80_write_reg(struct spi_nor *nor, u8 opcode, u8 *buf, int len)
 	void *scratchbuf;
 	int ret;
 
+	m25p80_set_speed(flash, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	scratchbuf = kmemdup(buf, len, GFP_KERNEL);
 	if (!scratchbuf)
 		return -ENOMEM;
@@ -98,6 +116,7 @@ static ssize_t m25p80_write(struct spi_nor *nor, loff_t to, size_t len,
 	op.addr.buswidth = spi_nor_get_protocol_addr_nbits(nor->write_proto);
 	op.data.buswidth = spi_nor_get_protocol_data_nbits(nor->write_proto);
 
+	m25p80_set_speed(flash, CONFIG_OPENIPC_FLASH_WRITE_HZ);
 	if (nor->program_opcode == SPINOR_OP_AAI_WP && nor->sst_write_second)
 		op.addr.nbytes = 0;
 
@@ -137,6 +156,11 @@ static ssize_t m25p80_read(struct spi_nor *nor, loff_t from, size_t len,
 
 	/* convert the dummy cycles to the number of bytes */
 	op.dummy.nbytes = (nor->read_dummy * op.dummy.buswidth) / 8;
+
+	m25p80_set_speed(flash, nor->read_opcode == SPINOR_OP_READ ||
+				nor->read_opcode == SPINOR_OP_READ_4B ?
+				min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000) :
+				CONFIG_OPENIPC_FLASH_READ_HZ);
 
 	while (remaining) {
 		op.data.nbytes = remaining < UINT_MAX ? remaining : UINT_MAX;
@@ -195,6 +219,11 @@ static int m25p_probe(struct spi_mem *spimem)
 
 	spi_mem_set_drvdata(spimem, flash);
 	flash->spimem = spimem;
+	flash->max_speed_hz = spi->max_speed_hz;
+
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		spi->mode &= ~(SPI_RX_QUAD | SPI_TX_QUAD | SPI_TX_DUAL |
+			       (CONFIG_OPENIPC_FLASH_WIDTH < 2 ? SPI_RX_DUAL : 0));
 
 	if (spi->mode & SPI_RX_QUAD) {
 		hwcaps.mask |= SNOR_HWCAPS_READ_1_1_4;
