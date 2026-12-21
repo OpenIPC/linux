@@ -354,16 +354,18 @@ static void snor_unlock(struct SFNOR_DEV *p_dev, u8 *id)
 	int xmc, sr2f, wps, err;
 
 	xmc = mid == MID_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
-				 id[1] == 0x50 || id[1] == 0x60 ||
-				 id[1] == 0x70);
+				 id[1] == 0x50 || id[1] == 0x70);
 	if (p_dev->QE_bits)
 		sr2f = p_dev->QE_bits == 9;
 	else
 		sr2f = mid == MID_WINBOND || mid == MID_GIGADEV || xmc ||
 		       mid == MID_ZBIT || mid == 0x68 || mid == MID_PUYA ||
-		       mid == MID_XTX || mid == 0xa1;
+		       mid == MID_XTX || mid == 0xa1 ||
+		       mid == 0xe0 || mid == 0xba || mid == 0x54 ||
+		       mid == 0xd8 || mid == 0xf8 || mid == 0xe5;
 	wps = sr2f && (mid == MID_WINBOND || xmc);
-	mask = sr2f ? 0xfc : 0xbc;
+	mask = sr2f && !(mid == 0xc8 && id[1] == 0x40 && id[2] == 0x19) ?
+	       0xfc : 0xbc;
 
 	err = snor_wait_busy(10000);
 	err |= snor_unlock_cmd(0x98, NULL, 0);
