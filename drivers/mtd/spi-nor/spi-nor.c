@@ -1532,7 +1532,8 @@ static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, int *sr)
 static void spi_nor_clear_wp(struct spi_nor *nor)
 {
 	u8 mfr = JEDEC_MFR(nor->info);
-	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == 0x9d;
+	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == 0x9d || mfr == 0x25 ||
+		  mfr == 0x8c;
 	bool sp = mfr == SNOR_MFR_SPANSION || mfr == 0x34;
 	bool sr2 = !mx && !sp && mfr != SNOR_MFR_MICRON;
 	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
