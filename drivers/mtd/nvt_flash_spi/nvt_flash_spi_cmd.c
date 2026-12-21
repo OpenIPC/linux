@@ -1989,6 +1989,14 @@ static int spinor_unlock_write(struct drv_nand_dev_info *info, u8 cmd,
 #define UNLOCK_MID_ZBIT		0x5e
 #define UNLOCK_MID_BOYA		0x68
 #define UNLOCK_MID_PUYA		0x85
+#define UNLOCK_MID_XTX		0x0b
+#define UNLOCK_MID_FM		0xa1
+#define UNLOCK_MID_PARAGON	0xe0
+#define UNLOCK_MID_ZETTA	0xba
+#define UNLOCK_MID_DQ		0x54
+#define UNLOCK_MID_XD		0xd8
+#define UNLOCK_MID_FIDELIX	0xf8
+#define UNLOCK_MID_DOSILICON	0xe5
 #define UNLOCK_MID_MXIC		0xc2
 
 #define UNLOCK_CMD_GBULK	0x98
@@ -2008,11 +2016,15 @@ void spinor_global_unlock(struct drv_nand_dev_info *info)
 	mx = mid == UNLOCK_MID_MXIC;
 	/* XMC's memory types; ST's M25P (0x20) and Micron's (0xba, 0xbb) differ */
 	xmc = mid == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x50 ||
-					id[1] == 0x60 || id[1] == 0x70);
+					id[1] == 0x70);
 	/* SR2 (35h/31h): QE, CMP, SRP1; SR1 bit 6 is BP4 or SEC */
 	sr2f = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_GD || xmc ||
 	       mid == UNLOCK_MID_ZBIT || mid == UNLOCK_MID_BOYA ||
-	       mid == UNLOCK_MID_PUYA;
+	       mid == UNLOCK_MID_PUYA ||
+	       mid == UNLOCK_MID_XTX || mid == UNLOCK_MID_FM ||
+	       mid == UNLOCK_MID_PARAGON || mid == UNLOCK_MID_ZETTA ||
+	       mid == UNLOCK_MID_DQ || mid == UNLOCK_MID_XD ||
+	       mid == UNLOCK_MID_FIDELIX || mid == UNLOCK_MID_DOSILICON;
 	/* SR3 (15h/11h) with WPS */
 	wps = mid == UNLOCK_MID_WINBOND || xmc;
 	clear = sr2f ? 0xfc : 0xbc;
