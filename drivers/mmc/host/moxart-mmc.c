@@ -466,7 +466,8 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	if (mrq->cmd->data) {
 		if (moxart_use_dma(host)) {
 
-			writel(CARD_CHANGE, host->base + REG_INTERRUPT_MASK);
+			writel(host->cd_none ? 0 : CARD_CHANGE,
+			       host->base + REG_INTERRUPT_MASK);
 
 			spin_unlock_irqrestore(&host->lock, flags);
 
@@ -475,7 +476,8 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 			spin_lock_irqsave(&host->lock, flags);
 		} else {
 
-			writel(MASK_INTR_PIO, host->base + REG_INTERRUPT_MASK);
+			writel(host->cd_none ? MASK_INTR_PIO & ~CARD_CHANGE :
+			       MASK_INTR_PIO, host->base + REG_INTERRUPT_MASK);
 
 			spin_unlock_irqrestore(&host->lock, flags);
 
@@ -518,6 +520,11 @@ static irqreturn_t moxart_irq(int irq, void *devid)
 	spin_lock(&host->lock);
 
 	status = readl(host->base + REG_STATUS);
+	/* a pin that means nothing cannot end a request: the core polls */
+	if (host->cd_none && (status & CARD_CHANGE)) {
+		writel(CARD_CHANGE, host->base + REG_CLEAR);
+		status &= ~CARD_CHANGE;
+	}
 	if (status & CARD_CHANGE) {
 		host->is_removed = moxart_no_card(host, status);
 		if (host->is_removed && host->have_dma) {
