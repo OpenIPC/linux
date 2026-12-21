@@ -23,6 +23,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/dmaengine.h>
 #include <linux/mmc/host.h>
+#include <linux/mmc/mmc.h>
 #include <linux/mmc/sd.h>
 #include <linux/sched.h>
 #include <linux/io.h>
@@ -144,6 +145,8 @@ struct moxart_host {
 
 	bool				have_dma;
 	bool				is_removed;
+	/* the previous command was CMD55: this one is an ACMD */
+	bool				app_cmd;
 	/* a set CARD_DETECT says there is a card */
 	bool				cd_high;
 };
@@ -216,10 +219,14 @@ static void moxart_send_command(struct moxart_host *host,
 	writel(cmd->arg, host->base + REG_ARGUMENT);
 
 	cmdctrl = cmd->opcode & CMD_IDX_MASK;
-	if (cmdctrl == SD_APP_SET_BUS_WIDTH    || cmdctrl == SD_APP_OP_COND   ||
-	    cmdctrl == SD_APP_SEND_SCR         || cmdctrl == SD_APP_SD_STATUS ||
-	    cmdctrl == SD_APP_SEND_NUM_WR_BLKS)
+	/*
+	 * An ACMD is the command after a CMD55, not an opcode: CMD6 (SWITCH)
+	 * and CMD13 (SEND_STATUS) share their numbers with ACMD6 and ACMD13,
+	 * and sent as ACMDs, CMD6 never gets its 64-byte status block.
+	 */
+	if (host->app_cmd)
 		cmdctrl |= CMD_APP_CMD;
+	host->app_cmd = cmd->opcode == MMC_APP_CMD;
 
 	if (cmd->flags & MMC_RSP_PRESENT)
 		cmdctrl |= CMD_NEED_RSP;
@@ -425,6 +432,9 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	moxart_prepare_data(host);
 	moxart_send_command(host, host->mrq->cmd);
+	/* a CMD55 the card did not take makes no ACMD of the next command */
+	if (mrq->cmd->error)
+		host->app_cmd = false;
 
 	if (mrq->cmd->data) {
 		if (moxart_use_dma(host)) {
