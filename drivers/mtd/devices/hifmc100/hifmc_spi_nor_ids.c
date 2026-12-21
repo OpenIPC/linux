@@ -29,6 +29,7 @@
 #include <linux/platform_device.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/openipc-spinand.h>
 #include <mach/platform.h>
 
 #include "../../hifmc_common.h"
@@ -2491,25 +2492,35 @@ static u64 hifmc_spi_nor_sfdp_size(struct hifmc_host *host, u_char cs)
 	return 0;
 }
 
+static bool hifmc_spi_nor_id_is_spinand(const u_char *ids)
+{
+	int skip, nodummy;
+
+	for (skip = 0; skip < 2; skip++)
+		for (nodummy = 0; nodummy < 2; nodummy++)
+			if (openipc_spinand_find(ids + skip,
+						 MAX_SPI_NOR_ID_LEN - skip, nodummy))
+				return true;
+	return false;
+}
+
 static struct spi_nor_info *hifmc_spi_nor_generic_info(struct hifmc_host *host,
 						       u_char cs, u_char *ids)
 {
 	struct spi_nor_info *info = &hifmc_spi_nor_generic;
 	const char *how = "its SFDP";
-	u8 cap = ids[2];
 	u64 size;
 
+	if (ids[0] == 0x00 || ids[0] == 0xff)
+		return NULL;
+	if (hifmc_spi_nor_id_is_spinand(ids)) {
+		pr_info("SPI Nor(cs %d) ID %02x%02x%02x is a SPI NAND, not a NOR\n",
+			cs, ids[0], ids[1], ids[2]);
+		return NULL;
+	}
 	size = hifmc_spi_nor_sfdp_size(host, cs);
 	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
-		how = "its JEDEC id";
-		size = 0;
-		if (cap >= 0x14 && cap <= 0x1c)
-			size = 1ULL << cap;
-		else if (cap >= 0x20 && cap <= 0x22)
-			size = 1ULL << (cap - 6);
-	}
-	if (!size) {
-		pr_err("SPI Nor(cs %d) ID %02x%02x%02x: no SFDP and no size in the id\n",
+		pr_err("SPI Nor(cs %d) ID %02x%02x%02x: not in the table and no SFDP\n",
 		       cs, ids[0], ids[1], ids[2]);
 		return NULL;
 	}
