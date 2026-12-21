@@ -235,7 +235,7 @@ static void moxart_send_command(struct moxart_host *host,
 	 */
 	if (host->app_cmd)
 		cmdctrl |= CMD_APP_CMD;
-	host->app_cmd = cmd->opcode == MMC_APP_CMD;
+	host->app_cmd = false;
 
 	if (cmd->flags & MMC_RSP_PRESENT)
 		cmdctrl |= CMD_NEED_RSP;
@@ -269,6 +269,13 @@ static void moxart_send_command(struct moxart_host *host,
 			cmd->resp[0] = readl(host->base + REG_RESPONSE0);
 		}
 	}
+
+	/*
+	 * The next command is an ACMD only if the card took this CMD55 as one:
+	 * the core rejects, and may resend, a CMD55 answered without APP_CMD.
+	 */
+	host->app_cmd = cmd->opcode == MMC_APP_CMD && !cmd->error &&
+			(cmd->resp[0] & R1_APP_CMD);
 }
 
 static void moxart_dma_complete(void *param)
@@ -443,19 +450,18 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	    (mrq->cmd->opcode == SD_READ_EXTR_SINGLE ||
 	     mrq->cmd->opcode == SD_WRITE_EXTR_SINGLE)) {
 		mrq->cmd->error = -EOPNOTSUPP;
+		host->app_cmd = false;
 		goto request_done;
 	}
 
 	if (moxart_no_card(host, readl(host->base + REG_STATUS))) {
 		mrq->cmd->error = -ETIMEDOUT;
+		host->app_cmd = false;
 		goto request_done;
 	}
 
 	moxart_prepare_data(host);
 	moxart_send_command(host, host->mrq->cmd);
-	/* a CMD55 the card did not take makes no ACMD of the next command */
-	if (mrq->cmd->error)
-		host->app_cmd = false;
 
 	if (mrq->cmd->data) {
 		if (moxart_use_dma(host)) {
