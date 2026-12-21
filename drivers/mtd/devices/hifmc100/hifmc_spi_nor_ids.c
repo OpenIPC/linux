@@ -2521,6 +2521,8 @@ static struct spi_nor_info *hifmc_spi_nor_generic_info(struct hifmc_host *host,
 	info->chipsize = size;
 	info->erasesize = _64K;
 	info->addrcycle = size > SZ_16M ? 4 : 3;
+	info->driver = hifmc100_spinor_sr2(ids) ?
+		&spi_driver_general : &spi_driver_no_qe;
 	pr_info("SPI Nor(cs %d) ID %02x%02x%02x is not in the table: %llu KiB from %s\n",
 		cs, ids[0], ids[1], ids[2], (unsigned long long)(size >> 10), how);
 	return info;
@@ -2703,6 +2705,7 @@ int hifmc_spi_nor_probe(struct mtd_info *mtd, struct hifmc_spi *spi)
 			FMC_PR(BT_DBG, "\t|||-Save spi->erase op cmd:%#x\n",
 					spi->erase->cmd);
 			spi->driver->qe_enable(spi);
+			hifmc100_unlock_chip(spi, ids);
 
 			/* auto check fmc_addr_mode 3 bytes or 4 bytes */
 			start_up_addr_mode = GET_FMC_BOOT_MODE;

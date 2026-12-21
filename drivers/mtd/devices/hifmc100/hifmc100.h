@@ -133,6 +133,9 @@ extern u_char spi_general_get_flash_register(struct hifmc_spi *spi, u_char cmd);
 
 /*****************************************************************************/
 void hifmc100_read_ids(struct hifmc_spi *, u_char, u_char *);
+int hifmc100_spinor_wps(const u_char *ids);
+int hifmc100_spinor_sr2(const u_char *ids);
+void hifmc100_unlock_chip(struct hifmc_spi *spi, const u_char *ids);
 
 extern int hifmc_spi_nor_probe(struct mtd_info *mtd, struct hifmc_spi *spi);
 
