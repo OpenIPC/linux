@@ -1707,8 +1707,8 @@ static int ak_spiflash_generic_info(struct spi_device *spi,
     info->name = ak_spiflash_generic_name;
     info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
     info->sector_size = SZ_64K;
-    info->n_sectors = size / SZ_64K;
-    info->flags = size > SZ_16M ? SFLAG_ADDR_4B : 0;
+    info->n_sectors = min_t(u64, size, SZ_16M) / SZ_64K;
+    info->flags = 0;
     dev_info(&spi->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
         id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
     return 0;
