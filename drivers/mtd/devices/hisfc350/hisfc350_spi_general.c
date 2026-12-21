@@ -14,6 +14,22 @@
 #define QE_CORRECT_VALUE  (0x02)
 
 /*****************************************************************************/
+u_char spi_general_get_flash_register(struct hisfc_spi *spi, u_char cmd)
+{
+	struct hisfc_host *host = (struct hisfc_host *)spi->host;
+
+	hisfc_write(host, HISFC350_CMD_INS, cmd);
+	hisfc_write(host, HISFC350_CMD_CONFIG,
+		HISFC350_CMD_CONFIG_DATA_CNT(1)
+		| HISFC350_CMD_CONFIG_RW_READ
+		| HISFC350_CMD_CONFIG_DATA_EN
+		| HISFC350_CMD_CONFIG_SEL_CS(spi->chipselect)
+		| HISFC350_CMD_CONFIG_START);
+	HISFC350_CMD_WAIT_CPU_FINISH(host);
+
+	return hisfc_read(host, HISFC350_CMD_DATABUF0);
+}
+/*****************************************************************************/
 static int spi_general_wait_ready(struct hisfc_spi *spi)
 {
 	unsigned long regval;
