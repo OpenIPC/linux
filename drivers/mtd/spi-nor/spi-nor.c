@@ -1520,27 +1520,34 @@ static int read_sr3(struct spi_nor *nor)
 	return val;
 }
 
-static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, int *sr)
+static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, bool wps, int *sr)
 {
 	sr[0] = read_sr(nor);
 	sr[1] = sr2 ? read_cr(nor) : 0;
-	sr[2] = sr2 ? read_sr3(nor) : 0;
+	sr[2] = wps ? read_sr3(nor) : 0;
 
 	return sr[0] < 0 || sr[1] < 0 || sr[2] < 0;
 }
 
 static void spi_nor_clear_wp(struct spi_nor *nor)
 {
-	u8 mfr = JEDEC_MFR(nor->info);
-	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == 0x9d || mfr == 0x25 ||
-		  mfr == 0x8c;
-	bool sp = mfr == SNOR_MFR_SPANSION || mfr == 0x34;
-	bool sr2 = !mx && !sp && mfr != SNOR_MFR_MICRON;
+	const u8 *id = nor->info->id;
+	bool xmc = id[0] == 0x20 && (id[1] == 0x40 || id[1] == 0x41 ||
+				     id[1] == 0x50 || id[1] == 0x70);
+	bool sr2 = xmc || id[0] == 0xef || id[0] == 0xc8 || id[0] == 0x5e ||
+		   id[0] == 0x68 || id[0] == 0x85 || id[0] == 0x0b ||
+		   id[0] == 0xa1 || id[0] == 0xe0 || id[0] == 0xba ||
+		   id[0] == 0x54 || id[0] == 0xd8 || id[0] == 0xf8 ||
+		   id[0] == 0xe5;
+	bool wps = xmc || id[0] == 0xef;
+	bool sp = id[0] == SNOR_MFR_SPANSION || id[0] == 0x34;
+	bool bit6 = (sr2 && !(id[0] == 0xc8 && id[1] == 0x40 && id[2] == 0x19)) ||
+		    (id[0] == SNOR_MFR_MICRON && (id[1] == 0xba || id[1] == 0xbb));
 	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
-		  SR_BP0 | SR_BP1 | SR_BP2 | SR_TB | SR_SRWD | (mx ? 0 : BIT(6));
+		  SR_BP0 | SR_BP1 | SR_BP2 | SR_TB | SR_SRWD | (bit6 ? BIT(6) : 0);
 	int sr[3], err;
 
-	if (spi_nor_read_wp(nor, sr2, sr))
+	if (spi_nor_read_wp(nor, sr2, wps, sr) || sr[0] == 0xff || sr[1] == 0xff)
 		return;
 
 	write_enable(nor);
@@ -1556,6 +1563,15 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		else
 			err |= write_sr(nor, sr1);
 		err |= spi_nor_wait_till_ready(nor);
+		if (sr2) {
+			sr[1] = read_cr(nor);
+			if (sr[1] > 0 && (sr[1] & (BIT(6) | BIT(0)))) {
+				write_enable(nor);
+				nor->cmd_buf[0] = sr[1] & ~(BIT(6) | BIT(0));
+				err |= nor->write_reg(nor, 0x31, nor->cmd_buf, 1);
+				err |= spi_nor_wait_till_ready(nor);
+			}
+		}
 	}
 
 	if (sr[2] & BIT(2)) {
@@ -1565,8 +1581,8 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		err |= spi_nor_wait_till_ready(nor);
 	}
 
-	err |= spi_nor_read_wp(nor, sr2, sr);
-	if (err || (sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0))) ||
+	err |= spi_nor_read_wp(nor, sr2, wps, sr);
+	if (err || (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
 	    (sr[2] & BIT(2)))
 		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
 			 sr[0], sr[1], sr[2]);
