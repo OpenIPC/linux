@@ -1172,7 +1172,9 @@ static void jz_spi_norflash_unlock(struct jz_sfc *flash, unsigned int id)
 	const int xmc = mfr == 0x20 &&
 			(dev == 0x40 || dev == 0x41 || dev == 0x70);
 	const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
-			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+			mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+			mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
 	const u8 mask = sr2 ? 0xfc : 0xbc;
 	u8 sr[2], r = 0;
 
