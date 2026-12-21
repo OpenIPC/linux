@@ -364,7 +364,8 @@ static void snor_unlock(struct SFNOR_DEV *p_dev, u8 *id)
 		       mid == 0xe0 || mid == 0xba || mid == 0x54 ||
 		       mid == 0xd8 || mid == 0xf8 || mid == 0xe5;
 	wps = sr2f && (mid == MID_WINBOND || xmc);
-	mask = sr2f ? 0xfc : 0xbc;
+	mask = sr2f && !(mid == 0xc8 && id[1] == 0x40 && id[2] == 0x19) ?
+	       0xfc : 0xbc;
 
 	err = snor_wait_busy(10000);
 	err |= snor_unlock_cmd(0x98, NULL, 0);
