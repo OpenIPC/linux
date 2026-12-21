@@ -230,6 +230,20 @@ BOOL MDrv_SPINAND_Init(SPINAND_FLASH_INFO_t *tSpinandInfo)
         spi_nand_msg("Detected ID: MID =%x, DID =%x",_gtSpinandInfo.au8_ID[0] ,_gtSpinandInfo.au8_ID[1]);
         memcpy(tSpinandInfo, &_gtSpinandInfo, sizeof(SPINAND_FLASH_INFO_t));
     }
+    {
+        U8 u8Prot = 0, u8Feat = 0;
+
+        HAL_SPINAND_WriteProtect(FALSE);
+        HAL_SPINAND_ReadStatusRegister(&u8Prot, SPI_NAND_REG_PROT);
+        if (u8Prot & 0x78)
+            printk(KERN_WARNING "[SPINAND] still write-protected (A0 %02x): WP# held low?\n", u8Prot);
+        HAL_SPINAND_ReadStatusRegister(&u8Feat, SPI_NAND_REG_FEAT);
+        if (u8Feat & QUAD_ENABLE)
+        {
+            u8Feat &= ~QUAD_ENABLE;
+            HAL_SPINAND_WriteStatusRegister(&u8Feat, SPI_NAND_REG_FEAT);
+        }
+    }
 #if defined(SUPPORT_SPINAND_QUAD) && SUPPORT_SPINAND_QUAD
     printk("\r\nQuad mode enabled\r\n");
     {

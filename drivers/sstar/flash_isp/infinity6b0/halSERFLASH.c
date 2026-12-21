@@ -197,7 +197,14 @@ MS_U32 BASE_FLASH_OFFSET = 0;
 #define BDMA_SIZE_WARNING (128*1024+BDMA_ALIGN) //print message for unresonable size
 
 //E_QUAD_MODE;//E_FAST_MODE;
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 2 && CONFIG_OPENIPC_FLASH_WIDTH < 4
+static SPI_READ_MODE gReadMode = E_DUAL_D_MODE;
+#else
 static SPI_READ_MODE gReadMode = E_FAST_MODE;
+#endif
 static MS_U32 u32BdmaSize = 64 * 1024 + BDMA_ALIGN;//default size
 static MSYS_DMEM_INFO mem_info;
 
@@ -1338,6 +1345,9 @@ MS_BOOL HAL_SERFLASH_DetectType(void)
 //    gReadMode = E_FAST_MODE;
 
     HAL_SERFLASH_SetCKG(_hal_SERFLASH.u16SPIMaxClk[0]);
+
+    if (gReadMode == E_DUAL_D_MODE && _hal_SERFLASH.u16SPIMaxClk[1] < E_DUAL_D_MODE)
+        gReadMode = E_FAST_MODE;
 
     switch ( gReadMode )
     {
@@ -4429,11 +4439,68 @@ MS_BOOL HAL_FSP_WriteProtect_Area(MS_BOOL bEnableAllArea, MS_U8 u8BlockProtectBi
     return bRet;
 }
 
+static MS_BOOL _HAL_FSP_Unlock(void)
+{
+    MS_U8 id[3], sr[2], r = 0, w = 0, mfr, dev, mask;
+    MS_BOOL xmc, sr2;
+
+    _HAL_SERFLASH_ActiveFlash_Set_HW_WP(0);
+    udelay(20);
+    if (!HAL_FSP_ReadStatus(SPI_CMD_RDID, 3, id))
+        return FALSE;
+    mfr = id[0];
+    dev = id[1];
+    xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50 ||
+                          dev == 0x70);
+    sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+          mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+          mfr == 0xe0 || mfr == 0xba || mfr == 0x54 || mfr == 0xd8 ||
+          mfr == 0xf8 || mfr == 0xe5;
+    mask = sr2 && !(mfr == 0xc8 && dev == 0x40 && id[2] == 0x19) ? 0xfc : 0xbc;
+
+    HAL_FSP_WriteStatus(0x98, 0, NULL);
+    if ((mfr == 0xef || xmc) && HAL_FSP_ReadStatus(0x15, 1, &r) && r != 0xff && (r & 0x04))
+    {
+        r &= ~0x04;
+        HAL_FSP_WriteStatus(0x11, 1, &r);
+        if (HAL_FSP_ReadStatus(0x15, 1, &r))
+            w = r & 0x04;
+    }
+    sr[1] = 0;
+    HAL_FSP_ReadStatus(SPI_CMD_RDSR, 1, &sr[0]);
+    if (sr2)
+        HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+    if (sr[0] == 0xff)
+        return TRUE;
+    if ((sr[0] & mask) || (sr[1] & 0x41))
+    {
+        printk("[FSP] write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
+        sr[0] &= ~mask;
+        sr[1] &= ~0x41;
+        HAL_FSP_WriteStatus(SPI_CMD_WRSR, sr2 ? 2 : 1, sr);
+        r = sr[1];
+        HAL_FSP_ReadStatus(SPI_CMD_RDSR, 1, &sr[0]);
+        if (sr2)
+            HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+        if (sr[1] & 0x41)
+        {
+            HAL_FSP_WriteStatus(0x31, 1, &r);
+            HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+        }
+    }
+    if ((sr[0] & mask & 0x7c) || (sr[1] & 0x41) || w)
+        printk(KERN_WARNING "[FSP] still write-protected (SR %02x %02x WPS %d): WP# held low?\n", sr[0], sr[1], !!w);
+    return TRUE;
+}
+
 MS_BOOL HAL_FSP_WriteProtect(MS_BOOL bEnable)
 {
     MS_BOOL bRet = TRUE;
     MS_U8 u8Status,u8Status2;
     DEBUG_SER_FLASH(E_SERFLASH_DBGLV_DEBUG, printk("%s(%d)\n", __FUNCTION__, bEnable));
+
+    if (!bEnable)
+        return _HAL_FSP_Unlock();
 
     bRet = HAL_FSP_ReadStatusReg(&u8Status);
     if(bRet == FALSE)
