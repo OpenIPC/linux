@@ -4347,11 +4347,60 @@ MS_BOOL HAL_FSP_WriteProtect_Area(MS_BOOL bEnableAllArea, MS_U8 u8BlockProtectBi
     return bRet;
 }
 
+static MS_BOOL _HAL_FSP_Unlock(void)
+{
+    MS_U8 id[3], sr[2], r = 0, mfr, dev, mask;
+    MS_BOOL xmc, sr2;
+
+    _HAL_SERFLASH_ActiveFlash_Set_HW_WP(0);
+    udelay(20);
+    if (!HAL_FSP_ReadStatus(SPI_CMD_RDID, 3, id))
+        return FALSE;
+    mfr = id[0];
+    dev = id[1];
+    xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x70);
+    sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+          mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+    mask = sr2 ? 0xfc : 0xbc;
+
+    HAL_FSP_WriteStatus(0x98, 0, NULL);
+    if ((mfr == 0xef || xmc) && HAL_FSP_ReadStatus(0x15, 1, &r) && r != 0xff && (r & 0x04))
+    {
+        r &= ~0x04;
+        HAL_FSP_WriteStatus(0x11, 1, &r);
+    }
+    sr[1] = 0;
+    HAL_FSP_ReadStatus(SPI_CMD_RDSR, 1, &sr[0]);
+    if (sr2)
+        HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+    if (sr[0] == 0xff || (!(sr[0] & mask) && !(sr[1] & 0x41)))
+        return TRUE;
+    printk("[FSP] write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
+    sr[0] &= ~mask;
+    sr[1] &= ~0x41;
+    HAL_FSP_WriteStatus(SPI_CMD_WRSR, sr2 ? 2 : 1, sr);
+    r = sr[1];
+    HAL_FSP_ReadStatus(SPI_CMD_RDSR, 1, &sr[0]);
+    if (sr2)
+        HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+    if (sr[1] & 0x41)
+    {
+        HAL_FSP_WriteStatus(0x31, 1, &r);
+        HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+    }
+    if ((sr[0] & mask) || (sr[1] & 0x41))
+        printk(KERN_WARNING "[FSP] still write-protected (SR %02x %02x): WP# held low?\n", sr[0], sr[1]);
+    return TRUE;
+}
+
 MS_BOOL HAL_FSP_WriteProtect(MS_BOOL bEnable)
 {
     MS_BOOL bRet = TRUE;
     MS_U8 u8Status;
     DEBUG_SER_FLASH(E_SERFLASH_DBGLV_DEBUG, printk("%s(%d)\n", __FUNCTION__, bEnable));
+
+    if (!bEnable)
+        return _HAL_FSP_Unlock();
 
     bRet = HAL_FSP_ReadStatusReg(&u8Status);
     if(bRet == FALSE)
