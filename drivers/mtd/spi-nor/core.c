@@ -3356,7 +3356,8 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 {
 	const u8 *id = nor->info->id;
 	bool sr1_qe = nor->params->quad_enable == spi_nor_sr1_bit6_quad_enable ||
-		      id[0] == CFI_MFR_MACRONIX || id[0] == 0x9d;
+		      id[0] == CFI_MFR_MACRONIX || id[0] == 0x9d ||
+		      id[0] == 0x25 || id[0] == 0x8c;
 	bool sp = id[0] == CFI_MFR_AMD || id[0] == 0x34;
 	bool sr2 = !sr1_qe && !sp && (nor->manufacturer ||
 			       (id[0] != CFI_MFR_ST && id[0] != CFI_MFR_MICRON)) &&
