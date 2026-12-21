@@ -21,6 +21,7 @@
 #include <linux/sched/task_stack.h>
 #include <linux/spi/flash.h>
 #include <linux/mtd/spi-nor.h>
+#include <linux/mtd/openipc-spinand.h>
 #include "linux/securec.h"
 
 #include "core.h"
@@ -2066,12 +2067,34 @@ spi_nor_search_part_by_id(const struct flash_info *parts, unsigned int nparts,
 static struct flash_info spi_nor_generic;
 static char spi_nor_generic_name[16];
 
+static bool spi_nor_id_is_spinand(const u8 *id)
+{
+	int skip, nodummy;
+
+	for (skip = 0; skip < 2; skip++)
+		for (nodummy = 0; nodummy < 2; nodummy++)
+			if (openipc_spinand_find(id + skip,
+						 SPI_NOR_MAX_ID_LEN - skip, nodummy))
+				return true;
+	return false;
+}
+
 static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const u8 *id)
 {
 	struct flash_info *info = &spi_nor_generic;
 	u8 cap = id[2];
 	u64 size = 0;
 
+	if (spi_nor_id_is_spinand(id)) {
+		dev_info(nor->dev, "JEDEC id %02x%02x%02x is a SPI NAND, not a NOR\n",
+			 id[0], id[1], id[2]);
+		return ERR_PTR(-ENODEV);
+	}
+	if (!spi_nor_has_sfdp(nor)) {
+		dev_err(nor->dev, "JEDEC id %02x%02x%02x: not in the table and no SFDP\n",
+			id[0], id[1], id[2]);
+		return ERR_PTR(-ENODEV);
+	}
 	if (cap >= 0x14 && cap <= 0x1c)
 		size = 1ULL << cap;
 	else if (cap >= 0x20 && cap <= 0x22)
