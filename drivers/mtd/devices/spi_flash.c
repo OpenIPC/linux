@@ -901,6 +901,9 @@ static struct flash_info __devinitdata common_spi_flash_data[] = {
 	{"N25q256", 0x20BA19, 0, 65536, 512, SECT_64K, 4, 4},
     /* XMC */
     {"xm25qh64a", 0x207017, 0, 65536, 128, SECT_64K, 3, 3},
+    /* Zbit */
+    {"zb25vq64", 0x5e4017, 0, 65536, 128, SECT_64K, 3, 1},
+    {"zb25vq128", 0x5e4018, 0, 65536, 256, SECT_64K, 3, 1},
 #else
     /* winbond */
     {"w25q32bv", 0xef4016, 0, 4096, 1024, SECT_4K, 3, 1},
@@ -915,6 +918,9 @@ static struct flash_info __devinitdata common_spi_flash_data[] = {
     {"en25qh256", 0x1c7019, 0, 4096, 8192, SECT_4K, 4, 3},
     /* XMC */
     {"xm25qh64a", 0x207017, 0, 4096, 2048, SECT_4K, 3, 3},
+    /* Zbit */
+    {"zb25vq64", 0x5e4017, 0, 4096, 2048, SECT_4K, 3, 1},
+    {"zb25vq128", 0x5e4018, 0, 4096, 4096, SECT_4K, 3, 1},
 #endif
 #if 0                           //ratbert
     /* Atmel -- some are (confusingly) marketed as "DataFlash" */
