@@ -2237,8 +2237,8 @@ static struct ak_flash_info *sfc_nor_generic_info(struct spi_nor *nor, u8 *id)
     info->name = sfc_nor_generic_name;
     info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
     info->sector_size = SZ_64K;
-    info->n_sectors = size / SZ_64K;
-    info->flags = size > SZ_16M ? SFLAG_ADDR_4B : 0;
+    info->n_sectors = min_t(u64, size, SZ_16M) / SZ_64K;
+    info->flags = 0;
     info->rd_status_cmd[0] = 0x05;
     info->wr_status_cmd[0] = 0x01;
     info->wr_status_flag = 1;
