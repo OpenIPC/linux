@@ -777,7 +777,10 @@ struct fh_spi_controller *fh_spi, u32 speed)
 	}
 
 	clk = clk_get(&fh_spi->p_dev->dev, fh_spi->dwc.board_info->clk_name);
-	clk_set_rate(clk, selected_rate);
+	if (!IS_ERR(clk)) {
+		clk_set_rate(clk, selected_rate);
+		clk_put(clk);
+	}
 	*div = selected_div;
 	fh_spi->dwc.board_info->clock_in_use = speed;
 
