@@ -2886,7 +2886,8 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 
 	if (nor->read_reg(nor, SPINOR_OP_RDID, id, SPI_NOR_MAX_ID_LEN) < 0)
 		return;
-	mx = id[0] == SNOR_MFR_MACRONIX || id[0] == 0x9d ||
+	mx = id[0] == SNOR_MFR_MACRONIX || id[0] == 0x9d || id[0] == 0x25 ||
+	     id[0] == 0x8c ||
 	     nor->info->quad_enable == macronix_quad_enable;
 	sp = id[0] == SNOR_MFR_SPANSION || id[0] == 0x34;
 	sr2 = !mx && !sp && id[0] != SNOR_MFR_MICRON;
