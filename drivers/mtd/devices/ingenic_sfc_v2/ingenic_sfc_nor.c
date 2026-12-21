@@ -778,7 +778,8 @@ static void ingenic_spi_norflash_unlock(struct sfc_flash *flash, unsigned int id
 	}
 	sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
 	sr[1] = sr2 ? ingenic_spi_norflash_read_reg(flash, 0x35) : 0;
-	if (sr[0] == 0xff || (!(sr[0] & mask) && !(sr[1] & 0x41)))
+	if (sr[0] == 0xff || sr[1] == 0xff ||
+	    (!(sr[0] & mask) && !(sr[1] & 0x41)))
 		return;
 	pr_info("ingenic_sfc: write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
 	sr[0] &= ~mask;
