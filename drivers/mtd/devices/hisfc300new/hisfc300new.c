@@ -32,6 +32,16 @@ static struct partition_info ptn300_info;
  *  Defines for new spi interfaces
  *
  *****************************************************************************/
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+
 /* Don't change the follow config */
 #define HISFC300_SUPPORT_READ (SPI_IF_READ_STD \
 		| SPI_IF_READ_FAST \
@@ -41,6 +51,14 @@ static struct partition_info ptn300_info;
 #define HISFC300_SUPPORT_WRITE (SPI_IF_WRITE_STD \
 		| SPI_IF_WRITE_DUAL \
 		| SPI_IF_WRITE_DUAL_ADDR)
+
+#if CONFIG_OPENIPC_FLASH_WIDTH < 4
+#undef HISFC300_SUPPORT_READ
+#define HISFC300_SUPPORT_READ (SPI_IF_READ_STD | SPI_IF_READ_FAST \
+	| (CONFIG_OPENIPC_FLASH_WIDTH >= 2 ? SPI_IF_READ_DUAL : 0))
+#undef HISFC300_SUPPORT_WRITE
+#define HISFC300_SUPPORT_WRITE SPI_IF_WRITE_STD
+#endif
 
 #define HISFC300_SUPPORT_MAX_DUMMY        (7)
 
@@ -152,6 +170,15 @@ static void hisfc300_map_iftype_and_clock(struct hisfc_spi *spi)
 		SPI_IF_WRITE_QUAD_ADDR, HISFC300_IFCYCLE_QUAD_ADDR,
 		0, 0,
 	};
+
+	spi->read->clock = min_t(unsigned int, spi->read->clock,
+		(spi->read->cmd == SPI_CMD_READ ?
+		 min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000) :
+		 CONFIG_OPENIPC_FLASH_READ_HZ) / 1000000);
+	spi->write->clock = min_t(unsigned int, spi->write->clock,
+		CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000);
+	spi->erase->clock = min_t(unsigned int, spi->erase->clock,
+		CONFIG_OPENIPC_FLASH_WRITE_HZ / 1000000);
 
 	for (ix = 0; iftype_write[ix]; ix += 2) {
 		if (spi->write->iftype == iftype_write[ix]) {
@@ -578,6 +605,89 @@ static int hisfc300_map_chipsize(unsigned long long chipsize)
 	return shift;
 }
 /*****************************************************************************/
+static void hisfc300_unlock_cmd(struct hisfc_spi *spi, u_char cmd,
+	u_char *buf, int len)
+{
+	struct hisfc300_host *host = (struct hisfc300_host *)spi->host;
+	unsigned int val = 0;
+
+	if (cmd != SPI_CMD_WRDI)
+		spi->driver->write_enable(spi);
+	if (len) {
+		memcpy(&val, buf, len);
+		hisfc300_write(host, HISFC300_CMD_DATABUF0, val);
+	}
+	hisfc300_write(host, HISFC300_CMD_INS, cmd);
+	hisfc300_write(host, HISFC300_CMD_CONFIG,
+		HISFC300_CMD_CONFIG_SEL_CS(spi->chipselect)
+		| (len ? HISFC300_CMD_CONFIG_DATA_EN
+			| HISFC300_CMD_CONFIG_DATA_CNT(len) : 0)
+		| HISFC300_CMD_CONFIG_START);
+	HISFC300_CMD_WAIT_CPU_FINISH(host);
+	spi->driver->wait_ready(spi);
+}
+
+int hisfc300_spinor_wps(const unsigned char *ids)
+{
+	return ids[0] == 0xef || (ids[0] == 0x20 && (ids[1] == 0x40 ||
+		ids[1] == 0x41 || ids[1] == 0x50 || ids[1] == 0x70));
+}
+
+int hisfc300_spinor_sr2(const unsigned char *ids)
+{
+	const u_char mfr = ids[0];
+
+	return hisfc300_spinor_wps(ids) || mfr == 0xc8 || mfr == 0x5e ||
+		mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+		mfr == 0xe0 || mfr == 0xba || mfr == 0x54 || mfr == 0xd8 ||
+		mfr == 0xf8 || mfr == 0xe5;
+}
+
+static void hisfc300_unlock(struct hisfc_spi *spi, unsigned char *ids)
+{
+	struct hisfc300_host *host = (struct hisfc300_host *)spi->host;
+	const int wps = hisfc300_spinor_wps(ids);
+	const int sr2 = hisfc300_spinor_sr2(ids);
+	const u_char mask = sr2 && !(ids[0] == 0xc8 && ids[1] == 0x40 &&
+		ids[2] == 0x19) ? 0xfc : 0xbc;
+	u_char sr[2], sr3 = 0;
+
+	hisfc300_write(host, HISFC300_GLOBAL_CONFIG,
+		hisfc300_read(host, HISFC300_GLOBAL_CONFIG)
+		& ~HISFC300_GLOBAL_CONFIG_WRITE_PROTECT);
+	spi->driver->wait_ready(spi);
+	hisfc300_unlock_cmd(spi, 0x98, NULL, 0);
+
+	sr[0] = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	sr[1] = sr2 ? spi_general_get_flash_register(spi, SPI_CMD_RDSR2) : 0;
+	if (sr[0] != 0xff && ((sr[0] & mask) || (sr[1] & 0x41))) {
+		printk(KERN_INFO "Spi(cs%d): write protection (SR %02x %02x), clearing\n",
+			spi->chipselect, sr[0], sr[1]);
+		sr[0] &= ~mask & ~(SPI_CMD_SR_WIP | SPI_CMD_SR_WEL);
+		sr[1] &= ~0x41;
+		hisfc300_unlock_cmd(spi, SPI_CMD_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (spi_general_get_flash_register(spi,
+				SPI_CMD_RDSR2) & 0x41))
+			hisfc300_unlock_cmd(spi, SPI_CMD_WRSR2, &sr[1], 1);
+	}
+	if (wps) {
+		sr3 = spi_general_get_flash_register(spi, SPI_CMD_RDSR3);
+		if (sr3 != 0xff && (sr3 & 0x04)) {
+			sr3 &= ~0x04;
+			hisfc300_unlock_cmd(spi, SPI_CMD_WRSR3, &sr3, 1);
+		}
+	}
+	hisfc300_unlock_cmd(spi, SPI_CMD_WRDI, NULL, 0);
+
+	sr[0] = spi_general_get_flash_register(spi, SPI_CMD_RDSR);
+	sr[1] = sr2 ? spi_general_get_flash_register(spi, SPI_CMD_RDSR2) : 0;
+	sr3 = wps ? spi_general_get_flash_register(spi, SPI_CMD_RDSR3) : 0;
+	if (sr[0] != 0xff && ((sr[0] & mask & 0x7c) || (sr[1] & 0x40) ||
+			(sr3 & 0x04)))
+		printk(KERN_WARNING "Spi(cs%d): still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			spi->chipselect, sr[0], sr[1], sr3);
+}
+
 static int hisfc_spi_probe(struct hisfc300_host *host)
 {
 
@@ -606,6 +716,9 @@ static int hisfc_spi_probe(struct hisfc300_host *host)
 				ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]);
 
 		spiinfo = spi_serach_ids(ids);
+		if (!spiinfo)
+			spiinfo = hisfc300_generic_info(host,
+				chipselect, ids);
 
 		if (spiinfo) {
 			spi->name = spiinfo->name;
@@ -623,6 +736,7 @@ static int hisfc_spi_probe(struct hisfc300_host *host)
 			hisfc300_map_iftype_and_clock(spi);
 
 			spi->driver->qe_enable(spi);
+			hisfc300_unlock(spi, ids);
 
 			/*reserve search_read to keep same as the old codes*/
 			spi_search_rw(spiinfo, spi->read,

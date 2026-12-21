@@ -172,6 +172,12 @@ struct hisfc300_host {
 	int (*resume)(struct platform_device *pltdev);
 };
 
+u_char spi_general_get_flash_register(struct hisfc_spi *spi, u_char cmd);
+int hisfc300_spinor_wps(const unsigned char *ids);
+int hisfc300_spinor_sr2(const unsigned char *ids);
+struct spi_info *hisfc300_generic_info(struct hisfc300_host *host, int cs,
+	unsigned char *ids);
+
 #define MTD300_TO_HOST(_mtd)               ((struct hisfc300_host *)(_mtd))
 /*****************************************************************************/
 #define hisfc300_read(_host, _reg) \
