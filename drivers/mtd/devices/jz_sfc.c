@@ -39,18 +39,6 @@
 
 #include "jz_sfc.h"
 
-#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
-#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
-#endif
-#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
-#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
-#endif
-
-#ifdef CONFIG_SPI_QUAD
-#define JZ_SFC_MAX_RATE	CONFIG_OPENIPC_FLASH_READ_HZ
-#else
-#define JZ_SFC_MAX_RATE	min(CONFIG_OPENIPC_FLASH_READ_HZ, 33000000)
-#endif
 
 #define SWAP_BUF_SIZE (4 * 1024)
 //#define SFC_DEBUG
@@ -1338,7 +1326,7 @@ static int __init jz_sfc_probe(struct platform_device *pdev)
 		goto err_no_iores;
 	}
 
-	flash->src_clk = min_t(unsigned long, res->start * 1000000, JZ_SFC_MAX_RATE);
+	flash->src_clk = res->start * 1000000;
 
 	if (clk_get_rate(flash->clk) >= flash->src_clk) {
 		clk_set_rate(flash->clk, flash->src_clk);
