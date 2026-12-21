@@ -1211,7 +1211,7 @@ static const struct flash_info *spi_nor_generic_id(struct spi_nor *nor,
 	memcpy(info->id, id, 3);
 	info->id_len = 3;
 	info->sector_size = SZ_64K;
-	info->n_sectors = size >> 16;
+	info->n_sectors = min_t(u64, size, SZ_16M) >> 16;
 	info->page_size = 256;
 	dev_info(nor->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from its id\n",
 		 id[0], id[1], id[2], (unsigned long long)(size >> 10));
