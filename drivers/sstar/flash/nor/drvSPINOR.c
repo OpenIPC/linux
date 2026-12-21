@@ -19,6 +19,10 @@
 #include <drvFSP_QSPI.h>
 #include <mdrvSNI.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+
 typedef struct
 {
     u8  u8_readData;
@@ -1139,8 +1143,17 @@ static void drv_spinor_show_protect_status(SPINOR_INFO_t *spinor_info)
 
 static void drv_spinor_setup_by_sni(SPINOR_INFO_t *pst_spinor_info)
 {
-    drv_spinor_setup_access(pst_spinor_info->st_readData.u8_command, pst_spinor_info->st_readData.u8_dummy,
-                            pst_spinor_info->st_program.u8_command);
+    u8 u8_read  = SPI_NOR_CMD_FASTREAD;
+    u8 u8_dummy = SPI_NOR_READ_DUMMY;
+
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 4
+    u8_read  = pst_spinor_info->st_readData.u8_command;
+    u8_dummy = pst_spinor_info->st_readData.u8_dummy;
+#elif CONFIG_OPENIPC_FLASH_WIDTH >= 2
+    if (FSP_SINGLE_MODE != drv_spinor_get_cmd_mode(pst_spinor_info->st_readData.u8_command))
+        u8_read = 0x3B;
+#endif
+    drv_spinor_setup_access(u8_read, u8_dummy, pst_spinor_info->st_program.u8_command);
     drv_spinor_setup_time_wait(pst_spinor_info->u32_MaxWaitTime);
 
     if (0 == (pst_spinor_info->au8_reserved[0] & 0x01))
@@ -1512,6 +1525,166 @@ void mdrv_spinor_info(FLASH_NOR_INFO_t *pst_flash_nor_info)
     }
 }
 
+static u8 drv_spinor_read_sfdp(u32 u32_address, u8 *pu8_data, u32 u32_size)
+{
+    u8 au8_cmd[5];
+    u8 u8_rsize;
+
+    while (u32_size)
+    {
+        au8_cmd[0] = 0x5A;
+        au8_cmd[1] = (u32_address >> 16) & 0xff;
+        au8_cmd[2] = (u32_address >> 8) & 0xff;
+        au8_cmd[3] = u32_address & 0xff;
+        au8_cmd[4] = 0;
+
+        DRV_QSPI_pull_cs(0);
+        u8_rsize = drv_spinor_read_after_write(au8_cmd, 5, pu8_data, u32_size);
+        DRV_QSPI_pull_cs(1);
+
+        if (!u8_rsize)
+            return ERR_SPINOR_TIMEOUT;
+
+        u32_address += u8_rsize;
+        pu8_data += u8_rsize;
+        u32_size -= u8_rsize;
+    }
+
+    return ERR_SPINOR_SUCCESS;
+}
+
+static u64 drv_spinor_sfdp_size(void)
+{
+    u8  au8_hdr[8], au8_ph[8], au8_bfpt[8];
+    u32 u32_dw2, u32_ptp;
+    u64 u64_size = 0;
+    int i, n;
+
+    if (ERR_SPINOR_SUCCESS != drv_spinor_read_sfdp(0, au8_hdr, sizeof(au8_hdr)))
+        return 0;
+
+    n = memcmp(au8_hdr, "SFDP", 4) ? 0 : au8_hdr[6] + 1;
+    for (i = 0; i < n && i < 8; i++)
+    {
+        if (ERR_SPINOR_SUCCESS != drv_spinor_read_sfdp(8 + i * 8, au8_ph, sizeof(au8_ph)))
+            break;
+        if (au8_ph[0] != 0x00 || au8_ph[7] != 0xff || au8_ph[3] < 2)
+            continue;
+        u32_ptp = au8_ph[4] | au8_ph[5] << 8 | au8_ph[6] << 16;
+        if (ERR_SPINOR_SUCCESS != drv_spinor_read_sfdp(u32_ptp, au8_bfpt, sizeof(au8_bfpt)))
+            break;
+        u32_dw2 = au8_bfpt[4] | au8_bfpt[5] << 8 | au8_bfpt[6] << 16 | (u32)au8_bfpt[7] << 24;
+        if (!(u32_dw2 & 0x80000000))
+            u64_size = ((u64)u32_dw2 + 1) >> 3;
+        else if ((u32_dw2 & 0x7fffffff) < 64)
+            u64_size = (1ULL << (u32_dw2 & 0x7fffffff)) >> 3;
+        break;
+    }
+
+    return u64_size;
+}
+
+static u8 drv_spinor_generic_sni(u8 *sni_buf)
+{
+    SPINOR_INFO_t *pst_info = &((SPINOR_SNI_t *)sni_buf)->spinor_info;
+    const char *   how      = "its SFDP";
+    u8             au8_id[3];
+    u64            u64_size;
+
+    if (ERR_SPINOR_SUCCESS != drv_spinor_read_id(au8_id, 3) || au8_id[0] == 0x00 || au8_id[0] == 0xff)
+        return 0;
+
+    u64_size = drv_spinor_sfdp_size();
+    if (u64_size < 0x100000 || u64_size > 0x10000000 || (u64_size & (u64_size - 1)))
+    {
+        how      = "its JEDEC id";
+        u64_size = 0;
+        if (au8_id[2] >= 0x14 && au8_id[2] <= 0x1c)
+            u64_size = 1ULL << au8_id[2];
+        else if (au8_id[2] >= 0x20 && au8_id[2] <= 0x22)
+            u64_size = 1ULL << (au8_id[2] - 6);
+    }
+    if (!u64_size)
+    {
+        printk(KERN_ERR "[FLASH] JEDEC id %02x%02x%02x: no SNI, no SFDP and no size in the id\n", au8_id[0],
+               au8_id[1], au8_id[2]);
+        return 0;
+    }
+
+    printk(KERN_INFO "[FLASH] JEDEC id %02x%02x%02x has no SNI: %llu KiB from %s\n", au8_id[0], au8_id[1],
+           au8_id[2], u64_size >> 10, how);
+    if (u64_size > SPI_NOR_16MB)
+    {
+        printk(KERN_WARNING "[FLASH] using the first 16 MiB only\n");
+        u64_size = SPI_NOR_16MB;
+    }
+
+    memset(sni_buf, 0, FLASH_SNI_SIZE);
+    pst_info->u8_IDByteCnt          = 3;
+    memcpy(pst_info->au8_ID, au8_id, 3);
+    pst_info->u16_PageByteCnt       = 256;
+    pst_info->u16_SectorByteCnt     = 0x1000;
+    pst_info->u32_BlkBytesCnt       = 0x10000;
+    pst_info->u32_Capacity          = (u32)u64_size;
+    pst_info->u32_MaxWaitTime       = 4000000;
+    pst_info->st_readData.u8_command = SPI_NOR_CMD_FASTREAD;
+    pst_info->st_readData.u8_dummy   = SPI_NOR_READ_DUMMY;
+    pst_info->st_program.u8_command  = SPI_NOR_CMD_PP;
+
+    return 1;
+}
+
+static void drv_spinor_unlock(void)
+{
+    u8 au8_id[3], au8_sr[2], u8_r = 0, u8_w = 0, u8_mfr, u8_dev, u8_mask;
+    u8 u8_xmc, u8_sr2;
+
+    if (ERR_SPINOR_SUCCESS != drv_spinor_read_id(au8_id, 3))
+        return;
+    u8_mfr = au8_id[0];
+    u8_dev = au8_id[1];
+    u8_xmc = u8_mfr == 0x20 && (u8_dev == 0x40 || u8_dev == 0x41 || u8_dev == 0x50 || u8_dev == 0x70);
+    u8_sr2 = u8_mfr == 0xef || u8_mfr == 0xc8 || u8_xmc || u8_mfr == 0x5e || u8_mfr == 0x68 || u8_mfr == 0x85
+             || u8_mfr == 0x0b || u8_mfr == 0xa1 || u8_mfr == 0xe0 || u8_mfr == 0xba || u8_mfr == 0x54
+             || u8_mfr == 0xd8 || u8_mfr == 0xf8 || u8_mfr == 0xe5;
+    u8_mask = u8_sr2 && !(u8_mfr == 0xc8 && u8_dev == 0x40 && au8_id[2] == 0x19) ? 0xfc : 0xbc;
+
+    drv_spinor_write_status(0x98, NULL, 0);
+    if ((u8_mfr == 0xef || u8_xmc) && ERR_SPINOR_SUCCESS == drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR3, &u8_r, 1)
+        && u8_r != 0xff && (u8_r & 0x04))
+    {
+        u8_r &= ~0x04;
+        drv_spinor_write_status(SPI_NOR_CMD_WRSR3, &u8_r, 1);
+        if (ERR_SPINOR_SUCCESS == drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR3, &u8_r, 1))
+            u8_w = u8_r & 0x04;
+    }
+    au8_sr[1] = 0;
+    drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR, &au8_sr[0], 1);
+    if (u8_sr2)
+        drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1);
+    if (au8_sr[0] == 0xff)
+        return;
+    if ((au8_sr[0] & u8_mask) || (au8_sr[1] & 0x41))
+    {
+        printk("[FLASH] write protection (SR %02x %02x), clearing\n", au8_sr[0], au8_sr[1]);
+        au8_sr[0] &= ~u8_mask;
+        au8_sr[1] &= ~0x41;
+        drv_spinor_write_status(SPI_NOR_CMD_WRSR, au8_sr, u8_sr2 ? 2 : 1);
+        u8_r = au8_sr[1];
+        drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR, &au8_sr[0], 1);
+        if (u8_sr2)
+            drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1);
+        if (au8_sr[1] & 0x41)
+        {
+            drv_spinor_write_status(SPI_NOR_CMD_WRSR2, &u8_r, 1);
+            drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1);
+        }
+    }
+    if ((au8_sr[0] & u8_mask & 0x7c) || (au8_sr[1] & 0x41) || u8_w)
+        printk(KERN_WARNING "[FLASH] still write-protected (SR %02x %02x WPS %d): WP# held low?\n", au8_sr[0],
+               au8_sr[1], !!u8_w);
+}
+
 u8 mdrv_spinor_hardware_init(u8 *sni_buf)
 {
     SPINOR_QUAD_CFG_t *pst_quad_enabled;
@@ -1529,7 +1702,7 @@ u8 mdrv_spinor_hardware_init(u8 *sni_buf)
         return ERR_SPINOR_DEVICE_FAILURE;
     }
 
-    if (!drv_spinor_load_sni(sni_buf) && !drv_spinor_find_sni(sni_buf))
+    if (!drv_spinor_load_sni(sni_buf) && !drv_spinor_find_sni(sni_buf) && !drv_spinor_generic_sni(sni_buf))
     {
         g_pst_spinor_sni         = NULL;
         g_pst_spinor_info        = NULL;
@@ -1537,7 +1710,7 @@ u8 mdrv_spinor_hardware_init(u8 *sni_buf)
         return ERR_SPINOR_DEVICE_FAILURE;
     }
 
-    if (pst_quad_enabled->u8_needQE)
+    if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && pst_quad_enabled->u8_needQE)
     {
         drv_spinor_switch_config(&pst_quad_enabled->st_wQuadEnabled, 1);
     }
@@ -1545,6 +1718,7 @@ u8 mdrv_spinor_hardware_init(u8 *sni_buf)
     PalSpiflash_SetClk(g_pst_spinor_info->u8_MaxClk);
 
     drv_spinor_setup_by_sni(g_pst_spinor_info);
+    drv_spinor_unlock();
     drv_spinor_show_protect_status(g_pst_spinor_info);
     FLASH_IMPL_PRINTF("[FLASH] End flash init.\r\n");
     return ERR_SPINOR_SUCCESS;

@@ -12,6 +12,16 @@ menuconfig MTD
 
 if MTD
 
+config OPENIPC_FLASH_WIDTH
+	int "SPI flash data lines: 1, 2 (dual output) or 4 (the driver's own)"
+	range 1 4
+	default 1
+	help
+	  OpenIPC's flash width, OPENIPC_FLASH_WIDTH in its U-Boot. 1 reads
+	  the SPI NOR on one line (0x0B); 2 lets reads use dual output
+	  (0x3B), never dual I/O; 4 leaves the driver the SNI's choice, quad
+	  included. Programs stay single-line.
+
 config MTD_TESTS
 	tristate "MTD tests support (DANGEROUS)"
 	depends on m
