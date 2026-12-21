@@ -453,14 +453,8 @@ static u64 lotus_fmc100_spinor_sfdp_size(struct lotus_fmc_spinor *spinor)
 
 static bool lotus_fmc100_spinor_id_is_spinand(const u8 *id)
 {
-	int skip, nodummy;
-
-	for (skip = 0; skip < 2; skip++)
-		for (nodummy = 0; nodummy < 2; nodummy++)
-			if (openipc_spinand_find(id + skip, FLASH_ID_LEN - skip,
-						 nodummy))
-				return true;
-	return false;
+	return openipc_spinand_find(id, FLASH_ID_LEN, 1) ||
+	       openipc_spinand_find(id + 1, FLASH_ID_LEN - 1, 0);
 }
 
 static struct spinor_flash_dev *lotus_fmc100_spinor_generic_dev(struct lotus_fmc_spinor *spinor,
