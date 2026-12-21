@@ -22,6 +22,7 @@
 #include <linux/of_platform.h>
 #include <linux/spi/flash.h>
 #include <linux/mtd/spi-nor.h>
+#include <linux/mtd/openipc-spinand.h>
 #include <asm/unaligned.h>
 
 #if defined(CONFIG_ARCH_HI3562V100) || defined(CONFIG_ARCH_HI3566V100)
@@ -1652,26 +1653,33 @@ static u64 spi_nor_generic_sfdp_size(struct spi_nor *nor, bool *sect_4k)
 	return 0;
 }
 
+static bool spi_nor_id_is_spinand(const u8 *id)
+{
+	int skip, nodummy;
+
+	for (skip = 0; skip < 2; skip++)
+		for (nodummy = 0; nodummy < 2; nodummy++)
+			if (openipc_spinand_find(id + skip,
+						 SPI_NOR_MAX_ID_LEN - skip, nodummy))
+				return true;
+	return false;
+}
+
 static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const u8 *id)
 {
 	struct flash_info *info = &spi_nor_generic;
 	bool sect_4k = false;
 	u64 size;
-	u8 cap = id[2];
 	const char *how = "its SFDP";
 
+	if (spi_nor_id_is_spinand(id)) {
+		dev_info(nor->dev, "JEDEC id %02x%02x%02x is a SPI NAND, not a NOR\n",
+			 id[0], id[1], id[2]);
+		return ERR_PTR(-ENODEV);
+	}
 	size = spi_nor_generic_sfdp_size(nor, &sect_4k);
 	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
-		sect_4k = false;
-		how = "its JEDEC id";
-		size = 0;
-		if (cap >= 0x14 && cap <= 0x1c)
-			size = 1ULL << cap;
-		else if (cap >= 0x20 && cap <= 0x22)
-			size = 1ULL << (cap - 6);
-	}
-	if (!size) {
-		dev_err(nor->dev, "JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+		dev_err(nor->dev, "JEDEC id %02x%02x%02x: not in the table and no SFDP\n",
 			id[0], id[1], id[2]);
 		return ERR_PTR(-ENODEV);
 	}
