@@ -2617,6 +2617,12 @@ static int spi_nor_config(struct spi_nor *nor, const struct flash_info *info,
 #define UNLOCK_MID_ZBIT		0x5e
 #define UNLOCK_MID_BOYA		0x68
 #define UNLOCK_MID_PUYA		0x85
+#define UNLOCK_MID_PARAGON	0xe0
+#define UNLOCK_MID_ZETTA	0xba
+#define UNLOCK_MID_DQ		0x54
+#define UNLOCK_MID_XD		0xd8
+#define UNLOCK_MID_FIDELIX	0xf8
+#define UNLOCK_MID_DOSILICON	0xe5
 
 #define UNLOCK_CMD_GBULK	0x98
 #define UNLOCK_CMD_RDSR2	0x35
@@ -2657,7 +2663,10 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 	sr2f = id[0] == UNLOCK_MID_WINBOND || id[0] == UNLOCK_MID_GD || xmc ||
 	       id[0] == UNLOCK_MID_XTX || id[0] == UNLOCK_MID_FM ||
 	       id[0] == UNLOCK_MID_ZBIT || id[0] == UNLOCK_MID_BOYA ||
-	       id[0] == UNLOCK_MID_PUYA;
+	       id[0] == UNLOCK_MID_PUYA ||
+	       id[0] == UNLOCK_MID_PARAGON || id[0] == UNLOCK_MID_ZETTA ||
+	       id[0] == UNLOCK_MID_DQ || id[0] == UNLOCK_MID_XD ||
+	       id[0] == UNLOCK_MID_FIDELIX || id[0] == UNLOCK_MID_DOSILICON;
 	wps = id[0] == UNLOCK_MID_WINBOND || xmc;
 	clear = (sr2f || (id[0] == UNLOCK_MID_XMC && id[1] != 0x60)) ?
 		0xfc : 0xbc;
