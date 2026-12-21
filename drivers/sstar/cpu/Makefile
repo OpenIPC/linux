@@ -8,4 +8,4 @@ EXTRA_CFLAGS      +=  -Idrivers/sstar/cpu
 EXTRA_CFLAGS += -Idrivers/sstar/include/$(CONFIG_SSTAR_CHIP_NAME)
 # files
 obj-y     += mem-ory.o
-mem-ory-objs                       += memory.o
+mem-ory-objs                       += memory.o divmod.o
