@@ -273,8 +273,8 @@ struct hisfc_host {
 
 #ifdef CONFIG_CMD_SPI_BLOCK_PROTECTION
 void hisfc350_spi_lock_init(struct hisfc_host *host);
-extern u_char spi_general_get_flash_register(struct hisfc_spi *spi, u_char cmd);
 #endif
+extern u_char spi_general_get_flash_register(struct hisfc_spi *spi, u_char cmd);
 
 struct spi_info *hisfc350_generic_info(struct hisfc_host *host, int cs,
 	unsigned char *ids);
