@@ -2081,6 +2081,11 @@ static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const 
 	u8 cap = id[2];
 	u64 size = 0;
 
+	if (!spi_nor_has_sfdp(nor)) {
+		dev_err(nor->dev, "JEDEC id %02x%02x%02x: not in the table and no SFDP\n",
+			id[0], id[1], id[2]);
+		return ERR_PTR(-ENODEV);
+	}
 	if (cap >= 0x14 && cap <= 0x1c)
 		size = 1ULL << cap;
 	else if (cap >= 0x20 && cap <= 0x22)

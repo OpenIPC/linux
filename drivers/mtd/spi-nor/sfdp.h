@@ -99,6 +99,7 @@ struct sfdp_parameter_header {
 	u8		id_msb;
 };
 
+bool spi_nor_has_sfdp(struct spi_nor *nor);
 int spi_nor_parse_sfdp(struct spi_nor *nor,
 		       struct spi_nor_flash_parameter *params);
 
