@@ -191,6 +191,21 @@ static int spi_nor_read_sfdp(struct spi_nor *nor, u32 addr,
 	return ret;
 }
 
+bool spi_nor_has_sfdp(struct spi_nor *nor)
+{
+	struct sfdp_header header;
+	u8 *buf;
+	int err;
+
+	buf = kmalloc(sizeof(header), GFP_KERNEL);
+	if (!buf)
+		return false;
+	err = spi_nor_read_sfdp(nor, 0, sizeof(header), buf);
+	memcpy(&header, buf, sizeof(header));
+	kfree(buf);
+	return !err && le32_to_cpu(header.signature) == SFDP_SIGNATURE;
+}
+
 /**
  * spi_nor_read_sfdp_dma_unsafe() - read Serial Flash Discoverable Parameters.
  * @nor:	pointer to a 'struct spi_nor'
