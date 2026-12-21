@@ -2854,20 +2854,28 @@ static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, bool sr3, int *sr)
 
 static void spi_nor_clear_wp(struct spi_nor *nor)
 {
-	u8 mfr = JEDEC_MFR(nor->info);
-	bool mx = mfr == SNOR_MFR_MACRONIX || mfr == SNOR_MFR_XMC ||
-		  mfr == SNOR_MFR_EON || mfr == 0x9d || mfr == 0x25 || mfr == 0x8c;
+	const u8 *id = nor->info->id;
+	u8 mfr = id[0];
+	bool xmc = mfr == SNOR_MFR_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
+					   id[1] == 0x50 || id[1] == 0x70);
+	bool sr2 = xmc || mfr == SNOR_MFR_WINBOND ||
+		   mfr == SNOR_MFR_GIGADEVICE || mfr == 0x5e ||
+		   mfr == SNOR_MFR_BOYA || mfr == SNOR_MFR_PUYA ||
+		   mfr == SNOR_MFR_XTX || mfr == SNOR_MFR_FM || mfr == 0xe0 ||
+		   mfr == SNOR_MFR_ZETTA || mfr == 0x54 || mfr == 0xd8 ||
+		   mfr == 0xf8 || mfr == 0xe5;
+	bool sr3 = xmc || mfr == SNOR_MFR_WINBOND;
 	bool sp = mfr == SNOR_MFR_SPANSION || mfr == 0x34;
-	bool sr2 = !mx && !sp && mfr != SNOR_MFR_MICRON;
-	bool sr3 = sr2 && mfr != SNOR_MFR_FM && mfr != SNOR_MFR_XTX;
+	bool bit6 = (sr2 && !(mfr == SNOR_MFR_GIGADEVICE && id[1] == 0x40 &&
+			      id[2] == 0x19)) || mfr == SNOR_MFR_MICRON;
 	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
-		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD | (mx ? 0 : SR_BP4);
+		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD | (bit6 ? SR_BP4 : 0);
 	u8 mask2 = BIT(6) | BIT(0) |
 		   (mfr == SNOR_MFR_FM ? SR_WPS_EN_FM : 0) |
 		   (mfr == SNOR_MFR_XTX ? SR_WPS_EN_XTX : 0);
 	int sr[3], err;
 
-	if (spi_nor_read_wp(nor, sr2, sr3, sr))
+	if (spi_nor_read_wp(nor, sr2, sr3, sr) || sr[0] == 0xff || sr[1] == 0xff)
 		return;
 
 	write_enable(nor);
@@ -2878,9 +2886,11 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		u8 sr_cr[2] = { sr[0] & ~mask & ~(SR_WEL | SR_WIP),
 				sr[1] & ~mask2 };
 
-		if (sr2 && mfr != SNOR_MFR_GIGADEVICE &&
-		    mfr != SNOR_MFR_ADESTO) {
+		if (sr2 && mfr != SNOR_MFR_GIGADEVICE) {
 			err |= write_sr_cr(nor, sr_cr);
+			sr[1] = read_sr2(nor);
+			if (sr[1] > 0 && (sr[1] & mask2))
+				err |= write_sr2(nor, sr[1] & ~mask2);
 		} else {
 			write_enable(nor);
 			err |= write_sr(nor, sr_cr[0]);
@@ -2894,7 +2904,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		err |= write_sr3(nor, sr[2] & ~SR_WPS_EN_WINBOND);
 
 	err |= spi_nor_read_wp(nor, sr2, sr3, sr);
-	if (err || (sr[0] & mask) || (sr[1] & mask2) ||
+	if (err || (sr[0] & mask & 0x7c) || (sr[1] & mask2) ||
 	    (sr[2] & SR_WPS_EN_WINBOND))
 		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
 			 sr[0], sr[1], sr[2]);
