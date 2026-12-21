@@ -922,15 +922,16 @@ static int fh_spi_setup_transfer(struct spi_device *spi, struct spi_transfer *t)
 	if (t && t->speed_hz)
 		hz = min(hz, t->speed_hz);
 
-	div = fh_spi->dwc.apb_clock_in / hz;
-	fh_spi->dwc.div = div;
-
 	if (hz == 0)
 	{
 		dev_err(&spi->dev, "Cannot continue with zero clock\n");
 		WARN_ON(1);
 		return -EINVAL;
 	}
+
+	div = DIV_ROUND_UP(fh_spi->dwc.apb_clock_in, hz);
+	div = max_t(u32, 2, (div + 1) & ~1U);
+	fh_spi->dwc.div = div;
 
 	if (bits_per_word != 8)
 	{

@@ -35,6 +35,8 @@
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
 
+#include <asm/sizes.h>
+
 /* Flash opcodes. */
 #define	OPCODE_WREN		0x06	/* Write enable */
 #define	OPCODE_RDSR		0x05	/* Read status register */
@@ -88,6 +90,16 @@
 
 #define JEDEC_MFR(_jedec_id)	((_jedec_id) >> 16)
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
+#ifndef CONFIG_OPENIPC_FLASH_WRITE_HZ
+#define CONFIG_OPENIPC_FLASH_WRITE_HZ 25000000
+#endif
+
 /****************************************************************************/
 
 struct m25p {
@@ -99,6 +111,8 @@ struct m25p {
 	u16			addr_width;
 	u8			erase_opcode;
 	u8			*command;
+	u32			read_hz;
+	u32			write_hz;
 };
 
 static inline struct m25p *mtd_to_m25p(struct mtd_info *mtd)
@@ -132,18 +146,6 @@ static int read_sr(struct m25p *flash)
 	}
 
 	return val;
-}
-
-/*
- * Write status register 1 byte
- * Returns negative if error occurred.
- */
-static int write_sr(struct m25p *flash, u8 val)
-{
-	flash->command[0] = OPCODE_WRSR;
-	flash->command[1] = val;
-
-	return spi_write(flash->spi, flash->command, 2);
 }
 
 /*
@@ -564,7 +566,10 @@ static int m25p80_read(struct mtd_info *mtd, loff_t from, size_t len,
 	fix_read_cmd(flash, t);
 	m25p_addr2cmd(flash, from, flash->command);
 
+	spi->max_speed_hz = flash->command[0] == OPCODE_NORM_READ ?
+			    min_t(u32, flash->read_hz, 33000000) : flash->read_hz;
 	spi_sync(flash->spi, &m);
+	spi->max_speed_hz = flash->write_hz;
 
 	*retlen = m.actual_length - m25p_cmdsz(flash) - FAST_READ_DUMMY_BYTE;
 	/*back to one wire..*/
@@ -981,6 +986,105 @@ static const struct spi_device_id m25p_ids[] = {
 };
 MODULE_DEVICE_TABLE(spi, m25p_ids);
 
+static struct flash_info m25p80_generic_info;
+static struct spi_device_id m25p80_generic_id;
+
+static int m25p80_generic(struct spi_device *spi, const u8 *id)
+{
+	struct flash_info *info = &m25p80_generic_info;
+	u8 cap = id[2];
+	u64 size = 0;
+
+	if ((!id[0] && !id[1] && !id[2]) ||
+	    (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff))
+		return -ENODEV;
+	if (cap >= 0x14 && cap <= 0x1c)
+		size = 1ULL << cap;
+	else if (cap >= 0x20 && cap <= 0x22)
+		size = 1ULL << (cap - 6);
+	if (!size)
+		return -ENODEV;
+	snprintf(m25p80_generic_id.name, sizeof(m25p80_generic_id.name),
+		 "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+	memset(info, 0, sizeof(*info));
+	info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
+	info->sector_size = SZ_64K;
+	info->n_sectors = min_t(u64, size, SZ_16M) >> 16;
+	info->page_size = 256;
+	info->addr_width = 3;
+	m25p80_generic_id.driver_data = (kernel_ulong_t)info;
+	dev_info(&spi->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from its id\n",
+		 id[0], id[1], id[2], (unsigned long long)(size >> 10));
+	return 0;
+}
+
+static u8 m25p80_read_reg(struct m25p *flash, u8 code)
+{
+	u8 val;
+
+	if (spi_write_then_read(flash->spi, &code, 1, &val, 1) < 0)
+		return 0xff;
+	return val;
+}
+
+static void m25p80_write_reg(struct m25p *flash, u8 code, const u8 *buf, int len)
+{
+	unsigned long deadline = jiffies + HZ;
+
+	flash->command[0] = code;
+	if (len)
+		memcpy(&flash->command[1], buf, len);
+	write_enable(flash);
+	spi_write(flash->spi, flash->command, len + 1);
+	while ((m25p80_read_reg(flash, OPCODE_RDSR) & SR_WIP) &&
+	       time_before(jiffies, deadline))
+		cond_resched();
+	write_disable(flash);
+}
+
+static void m25p80_unlock(struct m25p *flash, u32 jedec_id)
+{
+	const u8 mfr = jedec_id >> 16, dev = jedec_id >> 8, cap = jedec_id;
+	const bool xmc = mfr == 0x20 &&
+			 (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+	const bool sr2 = xmc || mfr == 0xef || mfr == 0xc8 || mfr == 0x5e ||
+			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+			 mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+	const bool wps = mfr == 0xef || xmc;
+	const u8 mask = sr2 && !(mfr == 0xc8 && dev == 0x40 && cap == 0x19) ?
+			0xfc : 0xbc;
+	u8 sr[2], r;
+
+	if (m25p80_read_reg(flash, OPCODE_RDSR) == 0xff)
+		return;
+	m25p80_write_reg(flash, 0x98, NULL, 0);
+	if (wps) {
+		r = m25p80_read_reg(flash, 0x15);
+		if (r != 0xff && (r & BIT(2))) {
+			r &= ~BIT(2);
+			m25p80_write_reg(flash, 0x11, &r, 1);
+		}
+	}
+	sr[0] = m25p80_read_reg(flash, OPCODE_RDSR);
+	sr[1] = sr2 ? m25p80_read_reg(flash, 0x35) : 0;
+	if ((sr[0] & mask) || (sr[1] & 0x41)) {
+		dev_info(&flash->spi->dev, "write protection (SR %02x %02x), clearing\n",
+			 sr[0], sr[1]);
+		sr[0] &= ~mask;
+		sr[1] &= ~0x41;
+		m25p80_write_reg(flash, OPCODE_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (m25p80_read_reg(flash, 0x35) & 0x41))
+			m25p80_write_reg(flash, 0x31, &sr[1], 1);
+	}
+	sr[0] = m25p80_read_reg(flash, OPCODE_RDSR);
+	sr[1] = sr2 ? m25p80_read_reg(flash, 0x35) : 0;
+	r = wps ? m25p80_read_reg(flash, 0x15) : 0;
+	if ((sr[0] & mask & 0x7c) || (sr[1] & 0x41) || (r & BIT(2)))
+		dev_warn(&flash->spi->dev, "still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			 sr[0], sr[1], r);
+}
+
 static const struct spi_device_id *__devinit jedec_probe(struct spi_device *spi)
 {
 	int			tmp;
@@ -1016,6 +1120,8 @@ static const struct spi_device_id *__devinit jedec_probe(struct spi_device *spi)
 			return &m25p_ids[tmp];
 		}
 	}
+	if (!m25p80_generic(spi, id))
+		return &m25p80_generic_id;
 	dev_err(&spi->dev, "unrecognized JEDEC id %06x\n", jedec);
 	return ERR_PTR(-ENODEV);
 }
@@ -1102,17 +1208,11 @@ static int __devinit m25p_probe(struct spi_device *spi)
 	mutex_init(&flash->lock);
 	dev_set_drvdata(&spi->dev, flash);
 
-	/*
-	 * Atmel, SST and Intel/Numonyx serial flash tend to power
-	 * up with the software protection bits set
-	 */
+	flash->read_hz = min_t(u32, spi->max_speed_hz, CONFIG_OPENIPC_FLASH_READ_HZ);
+	flash->write_hz = min_t(u32, spi->max_speed_hz, CONFIG_OPENIPC_FLASH_WRITE_HZ);
+	spi->max_speed_hz = flash->write_hz;
 
-	if (JEDEC_MFR(info->jedec_id) == CFI_MFR_ATMEL ||
-	    JEDEC_MFR(info->jedec_id) == CFI_MFR_INTEL ||
-	    JEDEC_MFR(info->jedec_id) == CFI_MFR_SST) {
-		write_enable(flash);
-		write_sr(flash, 0);
-	}
+	m25p80_unlock(flash, info->jedec_id);
 
 	if (data && data->name)
 		flash->mtd.name = data->name;
@@ -1158,12 +1258,15 @@ static int __devinit m25p_probe(struct spi_device *spi)
 		} else
 			flash->addr_width = 3;
 	}
-	/* add set qe bit here.. */
-	ret = set_qe(flash, info->jedec_id, 1);
-	if (ret != 0)
-		info->multi_wire_open = 0;
 	spi->dev_open_multi_wire_flag = info->multi_wire_open;
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 4)
+		spi->dev_open_multi_wire_flag &= ~QUAD_WIRE_SUPPORT;
+	if (CONFIG_OPENIPC_FLASH_WIDTH < 2)
+		spi->dev_open_multi_wire_flag = 0;
 	spi_dev_set_multi_data(p_master, spi);
+	if ((spi->dev_open_multi_wire_flag & QUAD_WIRE_SUPPORT) &&
+	    set_qe(flash, info->jedec_id, 1))
+		spi->dev_open_multi_wire_flag &= ~QUAD_WIRE_SUPPORT;
 
 	dev_info(&spi->dev, "%s (%lld Kbytes)\n", id->name,
 			(long long)flash->mtd.size >> 10);
