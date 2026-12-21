@@ -2034,6 +2034,44 @@ static const struct flash_info spi_nor_generic_flash = {
 	.name = "spi-nor-generic",
 };
 
+static const struct flash_info *spi_nor_capacity_info(struct spi_nor *nor,
+						      const u8 *id)
+{
+	struct flash_info *info;
+	struct spi_nor_id *jid;
+	u8 cap = id[2];
+	size_t size = 0;
+
+	if (!memchr_inv(id, 0x00, 3) || !memchr_inv(id, 0xff, 3))
+		return NULL;
+	if (cap >= 0x14 && cap <= 0x1c)
+		size = (size_t)1 << cap;
+	else if (cap >= 0x20 && cap <= 0x22)
+		size = (size_t)1 << (cap - 6);
+	if (!size)
+		return NULL;
+
+	info = devm_kzalloc(nor->dev, sizeof(*info), GFP_KERNEL);
+	jid = devm_kzalloc(nor->dev, sizeof(*jid), GFP_KERNEL);
+	if (!info || !jid)
+		return ERR_PTR(-ENOMEM);
+	info->name = devm_kasprintf(nor->dev, GFP_KERNEL, "jedec-%02x%02x%02x",
+				    id[0], id[1], id[2]);
+	if (!info->name)
+		return ERR_PTR(-ENOMEM);
+	jid->bytes = nor->id;
+	jid->len = 3;
+	info->id = jid;
+	info->size = size;
+	info->sector_size = SZ_64K;
+	info->page_size = 256;
+	info->no_sfdp_flags = SPI_NOR_SKIP_SFDP;
+	info->fixup_flags = size > SZ_16M ? SPI_NOR_4B_OPCODES : 0;
+	dev_info(nor->dev, "JEDEC id %02x%02x%02x is not in the table and has no SFDP: %zu KiB from its id\n",
+		 id[0], id[1], id[2], size >> 10);
+	return info;
+}
+
 static const struct flash_info *spi_nor_match_id(struct spi_nor *nor,
 						 const u8 *id)
 {
@@ -2079,6 +2117,11 @@ static const struct flash_info *spi_nor_detect(struct spi_nor *nor)
 		if (!ret)
 			info = &spi_nor_generic_flash;
 	}
+
+	if (!info)
+		info = spi_nor_capacity_info(nor, id);
+	if (IS_ERR(info))
+		return info;
 
 	if (!info) {
 		dev_err(nor->dev, "unrecognized JEDEC id bytes: %*ph\n",
@@ -3312,6 +3355,128 @@ int spi_nor_set_4byte_addr_mode(struct spi_nor *nor, bool enable)
 	return 0;
 }
 
+static int spi_nor_wp_reg(struct spi_nor *nor, u8 opcode, u8 *buf,
+			  size_t len, bool read)
+{
+	int ret;
+
+	if (!read) {
+		ret = spi_nor_write_enable(nor);
+		if (ret)
+			return ret;
+	}
+
+	if (nor->spimem) {
+		struct spi_mem_op op =
+			SPI_MEM_OP(SPI_MEM_OP_CMD(opcode, 0),
+				   SPI_MEM_OP_NO_ADDR,
+				   SPI_MEM_OP_NO_DUMMY,
+				   SPI_MEM_OP_DATA_IN(len, buf, 0));
+
+		if (!read)
+			op.data.dir = SPI_MEM_DATA_OUT;
+		spi_nor_spimem_setup_op(nor, &op, nor->reg_proto);
+		ret = spi_mem_exec_op(nor->spimem, &op);
+	} else if (read) {
+		ret = spi_nor_controller_ops_read_reg(nor, opcode, buf, len);
+	} else {
+		ret = spi_nor_controller_ops_write_reg(nor, opcode, buf, len);
+	}
+
+	if (ret || read)
+		return ret;
+
+	return spi_nor_wait_till_ready(nor);
+}
+
+static bool spi_nor_wp_xmc_sr2(u8 mfr, u8 dev)
+{
+	return mfr == 0x20 &&
+	       (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+}
+
+static bool spi_nor_wp_sr2(u8 mfr, u8 dev)
+{
+	switch (mfr) {
+	case 0x20:
+		return spi_nor_wp_xmc_sr2(mfr, dev);
+	case 0xef:
+	case 0xc8:
+	case 0x5e:
+	case 0x68:
+	case 0x85:
+	case 0x0b:
+	case 0xa1:
+	case 0xe0:
+	case 0xba:
+	case 0x54:
+	case 0xd8:
+	case 0xf8:
+	case 0xe5:
+		return true;
+	}
+	return false;
+}
+
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	u8 *buf = nor->bouncebuf;
+	u8 mfr, dev, mask, sr1, sr2 = 0, sr3;
+	bool has_sr2, wps;
+
+	if (!nor->id)
+		return;
+	mfr = nor->id[0];
+	dev = nor->id[1];
+	has_sr2 = spi_nor_wp_sr2(mfr, dev);
+	wps = mfr == 0xef || spi_nor_wp_xmc_sr2(mfr, dev);
+	mask = has_sr2 && !(mfr == 0xc8 && dev == 0x40 && nor->id[2] == 0x19) ?
+	       0xfc : 0xbc;
+
+	if (spi_nor_read_sr(nor, buf) || buf[0] == 0xff)
+		return;
+	sr1 = buf[0];
+
+	spi_nor_global_block_unlock(nor);
+
+	if (wps && !spi_nor_wp_reg(nor, 0x15, buf, 1, true) &&
+	    buf[0] != 0xff && buf[0] & BIT(2)) {
+		buf[0] &= ~BIT(2);
+		spi_nor_wp_reg(nor, 0x11, buf, 1, false);
+	}
+
+	if (has_sr2) {
+		if (spi_nor_read_cr(nor, buf))
+			return;
+		sr2 = buf[0];
+	}
+
+	if ((sr1 & mask) || (sr2 & 0x41)) {
+		dev_info(nor->dev, "write protection (SR %02x %02x), clearing\n",
+			 sr1, sr2);
+		buf[0] = sr1 & ~mask & ~(SR_WEL | SR_WIP);
+		buf[1] = sr2 & ~0x41;
+		spi_nor_write_sr(nor, buf, has_sr2 ? 2 : 1);
+		if (has_sr2 && !spi_nor_read_cr(nor, buf) && buf[0] & 0x41) {
+			buf[0] = sr2 & ~0x41;
+			spi_nor_wp_reg(nor, 0x31, buf, 1, false);
+		}
+	}
+
+	sr2 = 0;
+	sr3 = 0;
+	if (spi_nor_read_sr(nor, buf))
+		return;
+	sr1 = buf[0];
+	if (has_sr2 && !spi_nor_read_cr(nor, buf))
+		sr2 = buf[0];
+	if (wps && !spi_nor_wp_reg(nor, 0x15, buf, 1, true))
+		sr3 = buf[0];
+	if ((sr1 & mask & 0x7c) || (sr2 & 0x41) || (sr3 & BIT(2)))
+		dev_warn(nor->dev, "still write-protected (SR %02x %02x %02x): WP# held low?\n",
+			 sr1, sr2, sr3);
+}
+
 static int spi_nor_init(struct spi_nor *nor)
 {
 	int err;
@@ -3338,6 +3503,7 @@ static int spi_nor_init(struct spi_nor *nor)
 	 * protection bits are volatile. The latter is indicated by
 	 * SNOR_F_SWP_IS_VOLATILE.
 	 */
+	spi_nor_clear_wp(nor);
 	spi_nor_cache_sr_lock_bits(nor, NULL);
 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
 	    (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE) &&
