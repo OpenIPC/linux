@@ -3,6 +3,7 @@
 *    All rights reserved.
 ******************************************************************************/
 
+#include <linux/log2.h>
 #include "../spi_ids.h"
 
 /*****************************************************************************/
@@ -1921,3 +1922,100 @@ struct spi_info spi_info_table[] = {
 
 	{0, {0}, 0, 0, 0, 0, {0}, {0}, {0}, NULL},
 };
+
+SET_WRITE_STD(0, 256, 25);
+SET_ERASE_SECTOR_64K(0, _64K, 25);
+
+static char spi_generic_name[16];
+static struct spi_info spi_info_generic = {
+	spi_generic_name, {0}, 3, 0, _64K, 3,
+	{ &READ_STD(0, INFINITE, 33), &READ_FAST(1, INFINITE, 50), 0 },
+	{ &WRITE_STD(0, 256, 25), 0 },
+	{ &ERASE_SECTOR_64K(0, _64K, 25), 0 },
+	&spi_driver_general,
+};
+
+static void hisfc350_sfdp(struct hisfc_host *host, int cs, u32 addr, u8 *buf,
+	int len)
+{
+	u32 val[2];
+
+	hisfc_write(host, HISFC350_CMD_INS, 0x5a);
+	hisfc_write(host, HISFC350_CMD_ADDR, addr);
+	hisfc_write(host, HISFC350_CMD_CONFIG,
+		HISFC350_CMD_CONFIG_MEM_IF_TYPE(HISFC350_IFCYCLE_STD)
+		| HISFC350_CMD_CONFIG_DATA_CNT(len)
+		| HISFC350_CMD_CONFIG_RW_READ
+		| HISFC350_CMD_CONFIG_DATA_EN
+		| HISFC350_CMD_CONFIG_DUMMY_CNT(1)
+		| HISFC350_CMD_CONFIG_ADDR_EN
+		| HISFC350_CMD_CONFIG_SEL_CS(cs)
+		| HISFC350_CMD_CONFIG_START);
+	HISFC350_CMD_WAIT_CPU_FINISH(host);
+	val[0] = hisfc_read(host, HISFC350_CMD_DATABUF0);
+	val[1] = hisfc_read(host, HISFC350_CMD_DATABUF0 + 4);
+	memcpy(buf, val, len);
+}
+
+static u64 hisfc350_sfdp_size(struct hisfc_host *host, int cs)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp, cfg;
+	u64 size = 0;
+	int i, n;
+
+	cfg = hisfc_read(host, HISFC350_GLOBAL_CONFIG);
+	hisfc_write(host, HISFC350_GLOBAL_CONFIG,
+		cfg & ~HISFC350_GLOBAL_CONFIG_ADDR_MODE_4B);
+	host->set_system_clock(host, NULL, TRUE);
+	hisfc350_sfdp(host, cs, 0, hdr, sizeof(hdr));
+	n = memcmp(hdr, "SFDP", 4) ? 0 : hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		hisfc350_sfdp(host, cs, 8 + i * 8, ph, sizeof(ph));
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		hisfc350_sfdp(host, cs, ptp, bfpt, sizeof(bfpt));
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (!(dw2 & BIT(31)))
+			size = ((u64)dw2 + 1) >> 3;
+		else if ((dw2 & 0x7fffffff) < 64)
+			size = (1ULL << (dw2 & 0x7fffffff)) >> 3;
+		break;
+	}
+	hisfc_write(host, HISFC350_GLOBAL_CONFIG, cfg);
+	return size;
+}
+
+struct spi_info *hisfc350_generic_info(struct hisfc_host *host, int cs,
+	unsigned char *ids)
+{
+	const char *how = "its SFDP";
+	unsigned char cap = ids[2];
+	u64 size;
+
+	size = hisfc350_sfdp_size(host, cs);
+	if (size < _1M || size > _256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		printk(KERN_ERR "Spi(cs%d): JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+			cs, ids[0], ids[1], ids[2]);
+		return NULL;
+	}
+	snprintf(spi_generic_name, sizeof(spi_generic_name),
+		"jedec-%02x%02x%02x", ids[0], ids[1], ids[2]);
+	memcpy(spi_info_generic.id, ids, 3);
+	spi_info_generic.chipsize = size;
+	spi_info_generic.addrcycle = size > _16M ? 4 : 3;
+	spi_info_generic.driver = hisfc350_spinor_sr2(ids) ?
+		&spi_driver_general : &spi_driver_en25q64;
+	printk(KERN_INFO "Spi(cs%d): JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+		cs, ids[0], ids[1], ids[2], (unsigned long long)(size >> 10), how);
+	return &spi_info_generic;
+}
