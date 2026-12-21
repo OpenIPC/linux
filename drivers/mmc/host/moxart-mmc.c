@@ -154,6 +154,8 @@ struct moxart_host {
 	bool				cd_high;
 	/* CARD_DETECT says nothing: broken-cd, the core polls the card */
 	bool				cd_none;
+	/* CMD48/CMD49 never get their data phase (the GM812x FTSDC010) */
+	bool				no_ext_regs;
 };
 
 static bool moxart_no_card(struct moxart_host *host, u32 status)
@@ -432,6 +434,18 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	host->mrq = mrq;
 
+	/*
+	 * The card answers CMD48 ready for data, and this controller then
+	 * moves nothing and flags nothing, not even a data timeout: decline
+	 * the extension registers before the card is left mid-transfer.
+	 */
+	if (host->no_ext_regs &&
+	    (mrq->cmd->opcode == SD_READ_EXTR_SINGLE ||
+	     mrq->cmd->opcode == SD_WRITE_EXTR_SINGLE)) {
+		mrq->cmd->error = -EOPNOTSUPP;
+		goto request_done;
+	}
+
 	if (moxart_no_card(host, readl(host->base + REG_STATUS))) {
 		mrq->cmd->error = -ETIMEDOUT;
 		goto request_done;
@@ -636,9 +650,10 @@ static int moxart_probe(struct platform_device *pdev)
 	 */
 	host->cd_none = mmc->caps & MMC_CAP_NEEDS_POLL;
 	/* above the depth are other features */
-	if (of_device_is_compatible(dev->of_node, "faraday,ftsdc010"))
+	if (of_device_is_compatible(dev->of_node, "faraday,ftsdc010")) {
 		host->fifo_width = readl(host->base + REG_FEATURE_FTSDC010);
-	else
+		host->no_ext_regs = true;
+	} else
 		host->fifo_width = readl(host->base + REG_FEATURE);
 	host->fifo_width = (host->fifo_width & 0xff) << 2;
 	host->dma_chan_tx = dma_request_chan(dev, "tx");
