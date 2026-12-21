@@ -27,6 +27,8 @@
 #include <linux/spi/spi.h>
 #include "ftspi020_nand.h"
 #include <linux/delay.h>
+#include <linux/log2.h>
+#include <linux/mtd/openipc-spinand.h>
 
 //#define MTD_backup  1
 
@@ -1389,6 +1391,60 @@ static int flash_wait_busy_ready(struct ftnandc023_nand_data *data)
     return status;
 }
 
+static u8 ftspi020_get_feature(struct ftnandc023_nand_data *data, u8 addr)
+{
+    u8 cmd[2] = { COMMAND_GET_FEATURES, addr };
+
+    if (spi020_flash_cmd(data, cmd, NULL, 0))
+        return 0xFF;
+    return ftspi020_read_status(data->io_base);
+}
+
+static void ftspi020_set_feature(struct ftnandc023_nand_data *data, u8 addr, u8 val)
+{
+    ftspi020_cmd_t spi_cmd;
+    unsigned long timeo = jiffies + HZ;
+
+    memset(&spi_cmd, 0, sizeof(spi_cmd));
+    spi_cmd.ins_code = COMMAND_SET_FEATURES;
+    spi_cmd.intr_en = FTSPI020_CMD3_CMD_COMPL_INTR;
+    spi_cmd.ins_len = FTSPI020_CMD1_OP_CODE_1_BYTE;
+    spi_cmd.write_en = FTSPI020_CMD3_WRITE;
+    spi_cmd.dtr_mode = FTSPI020_CMD3_DTR_MODE_DIS;
+    spi_cmd.spi_mode = FTSPI020_CMD3_SERIAL_MODE;
+    spi_cmd.spi_addr = addr;
+    spi_cmd.addr_len = FTSPI020_CMD1_ADDR_1BYTE;
+    spi_cmd.data_cnt = 1;
+    ftspi020_issue_cmd(data, &spi_cmd);
+
+    while (!(inl(data->io_base + FTSPI020_REG_STS) & FTSPI020_STS_TFR) &&
+           time_before(jiffies, timeo))
+        ;
+    outb(val, data->io_base + FTSPI020_REG_DATA_PORT);
+    ftspi020_wait_cmd_complete(data);
+    flash_wait_busy_ready(data);
+}
+
+static int ftspi020_pio_read(struct ftnandc023_nand_data *data, u32 *buf, int len)
+{
+    unsigned long timeo;
+    int i, n;
+
+    while (len > 0) {
+        n = min_t(int, len / 4, data->rxfifo_depth);
+        if (n <= 0)
+            return -EIO;
+        timeo = jiffies + HZ;
+        while (!(inl(data->io_base + FTSPI020_REG_STS) & FTSPI020_STS_RFR))
+            if (time_after(jiffies, timeo))
+                return -ETIMEDOUT;
+        for (i = 0; i < n; i++)
+            *buf++ = inl(data->io_base + FTSPI020_REG_DATA_PORT);
+        len -= n * 4;
+    }
+    return 0;
+}
+
 static int ftnandc023_nand_wait(struct mtd_info *mtd, struct nand_chip *chip)
 {
     ftspi_nand_dbg("%s\n", __FUNCTION__);
@@ -2103,6 +2159,104 @@ static void ftnandc023_nand_select_chip(struct mtd_info *mtd, int chip)
     //DBGLEVEL2(ftnandc023_dbg("==>chan = %d, ce = %d\n", data->cur_chan, data->sel_chip));
 }
 
+static int ftspi020_nand_onfi(struct ftnandc023_nand_data *data, struct openipc_spinand *g)
+{
+    static u32 buf[3 * 256 / 4];
+    u8 cmd[4] = { COMMAND_PAGE_READ, 1, 0, 0 };
+    u8 feature;
+    int ret = -1;
+
+    feature = ftspi020_get_feature(data, 0xB0);
+    ftspi020_set_feature(data, 0xB0, (feature | 0x40) & ~0x10);
+    if (spi020_flash_cmd(data, cmd, NULL, 0) || flash_wait_busy_ready(data) == 0xFF)
+        goto out;
+    cmd[0] = COMMAND_READ_DATA;
+    cmd[1] = 0;
+    if (spi_xfer(data, sizeof(buf), cmd, NULL, SPI_XFER_CMD_STATE) ||
+        ftspi020_pio_read(data, buf, sizeof(buf)) ||
+        ftspi020_wait_cmd_complete(data))
+        goto out;
+    ret = openipc_spinand_onfi((u8 *)buf, sizeof(buf), g);
+out:
+    ftspi020_set_feature(data, 0xB0, feature);
+    return ret;
+}
+
+static const struct openipc_spinand *ftspi020_spinand_find(const u8 *id)
+{
+    const struct openipc_spinand *p, *best = NULL;
+    int unverified = 0;
+
+    for (p = openipc_spinand_ids;
+         p < openipc_spinand_ids + ARRAY_SIZE(openipc_spinand_ids); p++) {
+        if (p->nodummy || memcmp(p->id, id, min_t(int, p->id_len, IDCODE_LEN)))
+            continue;
+        if (best && (best->page != p->page || best->ppb != p->ppb ||
+                     best->blocks != p->blocks || best->oob != p->oob))
+            unverified |= 2;
+        if (p->id_len > IDCODE_LEN)
+            unverified |= 1;
+        if (!best || p->id_len > best->id_len)
+            best = p;
+    }
+    return unverified == 3 ? NULL : best;
+}
+
+static struct nand_flash_dev ftspi020_nand_generic[2];
+
+static struct nand_flash_dev *ftspi020_nand_generic_table(struct ftnandc023_nand_data *data)
+{
+    static struct openipc_spinand onfi;
+    const struct openipc_spinand *g;
+    struct nand_flash_dev *type;
+    u8 id[IDCODE_LEN];
+    int i;
+
+    ftnandc023_nand_cmdfunc(&data->mtd, NAND_CMD_READID, 0, -1);
+    for (i = 0; i < IDCODE_LEN; i++)
+        id[i] = ftnandc023_read_byte(&data->mtd);
+    if ((!id[0] && !id[1]) || (id[0] == 0xFF && id[1] == 0xFF))
+        return NULL;
+    for (type = nand_flash_ids; type->name; type++)
+        if (type->id == id[1])
+            break;
+    if (type->name && type->pagesize)
+        return NULL;
+
+    g = !ftspi020_nand_onfi(data, &onfi) ? &onfi : ftspi020_spinand_find(id);
+    if (!g) {
+        printk(KERN_ERR "NAND: %02x %02x is not in any table and has no ONFI parameter page\n",
+               id[0], id[1]);
+        return NULL;
+    }
+    if ((g->page != 2048 && g->page != 4096) || g->ppb != 64 ||
+        g->oob < g->page / 32 || !is_power_of_2(g->blocks) || g->planes > 1) {
+        printk(KERN_ERR "NAND: %s (%02x %02x): %u x %u-byte pages per block, %u planes, which this driver cannot drive\n",
+               g->name, id[0], id[1], g->ppb, g->page, g->planes);
+        return NULL;
+    }
+    ftspi020_nand_generic[0].name = (char *)g->name;
+    ftspi020_nand_generic[0].id = id[1];
+    ftspi020_nand_generic[0].pagesize = g->page;
+    ftspi020_nand_generic[0].erasesize = g->page * g->ppb;
+    ftspi020_nand_generic[0].chipsize = ((u64)g->page * g->ppb * g->blocks) >> 20;
+    printk(KERN_INFO "NAND: %s (%02x %02x) is not in the table, from %s\n", g->name,
+           id[0], id[1], g == &onfi ? "its ONFI parameter page" : "the shared one");
+    return ftspi020_nand_generic;
+}
+
+static void ftspi020_nand_unlock(struct ftnandc023_nand_data *data)
+{
+    u8 v = ftspi020_get_feature(data, 0xA0);
+
+    if (!v || v == 0xFF)
+        return;
+    ftspi020_set_feature(data, 0xA0, 0x00);
+    v = ftspi020_get_feature(data, 0xA0);
+    if (v & 0x78)
+        printk(KERN_WARNING "NAND: still write-protected (A0 %02x): WP# held low?\n", v);
+}
+
 /*
  * Probe for the NAND device.
  */
@@ -2110,6 +2264,7 @@ static int __devinit ftspi020_nand_probe(struct platform_device *pdev)
 {
     struct ftnandc023_nand_data *data;
     struct mtd_partition *partitions;
+    struct nand_flash_dev *table;
     int res, chipnum, size;
     static struct resource *irq;
     int i;
@@ -2180,12 +2335,13 @@ static int __devinit ftspi020_nand_probe(struct platform_device *pdev)
     
     /* read ID disable DMA */
     ftspi020_dma_disable(data->io_base);
+    table = ftspi020_nand_generic_table(data);
     
     /* Scan to find existance of the device */
     for (i = startchn; i < MAX_CHANNEL; i++) {
         printk(KERN_INFO "NAND: Scan Channel %d...\n", i);
         data->cur_chan = i;
-        if (!nand_scan_ident(&data->mtd, MAX_CE, NULL)) {
+        if (!nand_scan_ident(&data->mtd, MAX_CE, table)) {
             if ((0xFFFFFFFF - size) > (data->mtd.size)
                 && ((chipnum + data->chip.numchips) <= NAND_MAX_CHIPS)) {
                 data->valid_chip[i] = data->chip.numchips;
@@ -2202,6 +2358,7 @@ static int __devinit ftspi020_nand_probe(struct platform_device *pdev)
         res = -ENXIO;
         goto out_unset_drv;
     }
+    ftspi020_nand_unlock(data);
     
 #ifdef CONFIG_SPI_NAND_USE_AHBDMA
     ftspi020_dma_enable(data->io_base);

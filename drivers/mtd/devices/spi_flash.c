@@ -24,11 +24,13 @@
 #include <linux/interrupt.h>
 #include <linux/mutex.h>
 #include <linux/delay.h>
+#include <linux/log2.h>
 
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
 #include <linux/mtd/split_layout.h>
 #include <mach/platform/pmu.h>
+#include <asm/sizes.h>
 
 #include <linux/spi/spi.h>
 #include <linux/spi/flash.h>
@@ -159,6 +161,7 @@ struct common_spi_flash {
     u8 erase_opcode;
     u8 mode_3_4;
     u8 flash_type;
+    u8 no_chip_erase;
 };
 
 static inline struct common_spi_flash *mtd_to_common_spi_flash(struct mtd_info *mtd)
@@ -220,11 +223,7 @@ static int read_sr(struct common_spi_flash *flash, u8 ins_cmd)
     return val;
 }
 
-/*
- * Write status register 1 byte
- * Returns negative if error occurred.
- */
-static int write_sr(struct common_spi_flash *flash, u8 * val, u8 len)
+static int write_reg(struct common_spi_flash *flash, u8 op, u8 * val, u8 len)
 {
     struct spi_transfer t;
     struct spi_message m;
@@ -241,11 +240,12 @@ static int write_sr(struct common_spi_flash *flash, u8 * val, u8 len)
     memset(&cmd, 0, sizeof(struct ftspi020_cmd));
     cmd.ins_len = FTSPI020_CMD1_OP_CODE_1_BYTE;
     cmd.write_en = FTSPI020_CMD3_WRITE;
-    cmd.ins_code = FTSPI020_CMD3_INSTR_CODE(OPCODE_WRSR);
+    cmd.ins_code = FTSPI020_CMD3_INSTR_CODE(op);
     cmd.tx_buf = val;
     cmd.data_cnt = len;
-    cmd.flags =
-        (FTSPI020_XFER_CMD_STATE | FTSPI020_XFER_DATA_STATE | FTSPI020_XFER_CHECK_CMD_COMPLETE);
+    cmd.flags = FTSPI020_XFER_CMD_STATE | FTSPI020_XFER_CHECK_CMD_COMPLETE;
+    if (len)
+        cmd.flags |= FTSPI020_XFER_DATA_STATE;
 
     spi_sync(flash->spi, &m);
 
@@ -255,6 +255,15 @@ static int write_sr(struct common_spi_flash *flash, u8 * val, u8 len)
     }
 
     return 0;
+}
+
+/*
+ * Write status register 1 byte
+ * Returns negative if error occurred.
+ */
+static int write_sr(struct common_spi_flash *flash, u8 * val, u8 len)
+{
+    return write_reg(flash, OPCODE_WRSR, val, len);
 }
 
 static inline int change_4b(struct common_spi_flash *flash, u8 val)
@@ -379,6 +388,63 @@ static inline int flash_set_quad_enable(struct common_spi_flash *flash)
         write_sr(flash, &sr[0], 1);
 
     return 0;
+}
+
+static void spi_flash_unlock(struct common_spi_flash *flash, u32 jedec)
+{
+    const u8 mfr = jedec >> 16, dev = jedec >> 8;
+    const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
+                    dev == 0x50 || dev == 0x70);
+    const int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+                     mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+                     mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+                     mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+    const int wps = mfr == 0xef || xmc;
+    const u8 mask = sr2f && jedec != 0xc84019 ? 0xfc : 0xbc;
+    u8 sr[2], sr3 = 0;
+    int r;
+
+    if (wait_till_ready(flash, 3))
+        return;
+    r = read_sr(flash, OPCODE_RDSR);
+    if (r < 0 || r == 0xff)
+        return;
+    sr[0] = r;
+    sr[1] = sr2f ? read_sr(flash, OPCODE_RDSR2) : 0;
+    if (wps)
+        sr3 = read_sr(flash, 0x15);
+
+    write_enable(flash);
+    write_reg(flash, 0x98, NULL, 0);
+    wait_till_ready(flash, 3);
+
+    if ((sr[0] & mask) || (sr[1] & 0x41)) {
+        dev_info(&flash->spi->dev, "write protection (SR %02x %02x), clearing\n",
+                 sr[0], sr[1]);
+        sr[0] &= ~mask & ~(SR_WEL | SR_WIP);
+        sr[1] &= ~0x41;
+        write_enable(flash);
+        write_reg(flash, OPCODE_WRSR, sr, sr2f ? 2 : 1);
+        wait_till_ready(flash, 3);
+        if (sr2f && (read_sr(flash, OPCODE_RDSR2) & 0x41)) {
+            write_enable(flash);
+            write_reg(flash, 0x31, &sr[1], 1);
+            wait_till_ready(flash, 3);
+        }
+    }
+    if (sr3 & 0x04) {
+        sr3 &= ~0x04;
+        write_enable(flash);
+        write_reg(flash, 0x11, &sr3, 1);
+        wait_till_ready(flash, 3);
+    }
+
+    sr[0] = read_sr(flash, OPCODE_RDSR);
+    sr[1] = sr2f ? read_sr(flash, OPCODE_RDSR2) : 0;
+    sr3 = wps ? read_sr(flash, 0x15) : 0;
+    if ((sr[0] & mask & 0x7c) || (sr[1] & 0x41) || (sr3 & 0x04))
+        dev_warn(&flash->spi->dev, "still write-protected (SR %02x %02x %02x): WP# held low?\n",
+                 sr[0], sr[1], sr3);
 }
 
 /*
@@ -514,7 +580,7 @@ static int common_spi_flash_erase(struct mtd_info *mtd, struct erase_info *instr
 
 	mutex_lock(&flash->lock);
 
-	if (addr != 0 || len != mtd->size) {
+	if (addr != 0 || len != mtd->size || flash->no_chip_erase) {
 		while (len) {
 
 			if (erase_sector(flash, addr)) {
@@ -909,6 +975,109 @@ static struct flash_info __devinitdata common_spi_flash_data[] = {
 #endif
 };
 
+static struct flash_info spi_flash_generic;
+static char spi_flash_generic_name[16];
+static u64 spi_flash_generic_bytes;
+
+static void spi_flash_sfdp(struct spi_device *spi, u32 addr, u8 *buf, int len)
+{
+    struct ftspi020_cmd spi_cmd;
+    struct spi_transfer t;
+    struct spi_message m;
+
+    spi_message_init(&m);
+    memset(&t, 0, (sizeof t));
+
+    t.tx_buf = &spi_cmd;
+    t.bits_per_word = 8;
+    spi_message_add_tail(&t, &m);
+
+    memset(&spi_cmd, 0, sizeof(struct ftspi020_cmd));
+    spi_cmd.spi_addr = addr;
+    spi_cmd.addr_len = FTSPI020_CMD1_ADDR_3BYTE;
+    spi_cmd.dum_2nd_cyc = FTSPI020_CMD1_DUMMY_CYCLE(8);
+    spi_cmd.ins_len = FTSPI020_CMD1_OP_CODE_1_BYTE;
+    spi_cmd.write_en = FTSPI020_CMD3_READ;
+    spi_cmd.ins_code = FTSPI020_CMD3_INSTR_CODE(0x5a);
+    spi_cmd.flags =
+        (FTSPI020_XFER_CMD_STATE | FTSPI020_XFER_DATA_STATE | FTSPI020_XFER_CHECK_CMD_COMPLETE);
+    spi_cmd.rx_buf = buf;
+    spi_cmd.data_cnt = len;
+
+    spi_sync(spi, &m);
+    if (m.status < 0)
+        memset(buf, 0xff, len);
+}
+
+static u64 spi_flash_sfdp_size(struct spi_device *spi)
+{
+    u8 hdr[8], ph[8], bfpt[8];
+    u32 dw2, ptp;
+    int i, n;
+
+    spi_flash_sfdp(spi, 0, hdr, sizeof(hdr));
+    if (memcmp(hdr, "SFDP", 4))
+        return 0;
+    n = hdr[6] + 1;
+    for (i = 0; i < n && i < 8; i++) {
+        spi_flash_sfdp(spi, 8 + i * 8, ph, sizeof(ph));
+        if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+            continue;
+        ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+        spi_flash_sfdp(spi, ptp, bfpt, sizeof(bfpt));
+        dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+        if (dw2 & BIT(31))
+            return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+        return ((u64)dw2 + 1) >> 3;
+    }
+    return 0;
+}
+
+static struct flash_info *spi_flash_generic_info(struct spi_device *spi, u8 *id)
+{
+    struct flash_info *info = &spi_flash_generic;
+    const char *how = "its SFDP";
+    u64 size;
+
+    if ((!id[0] && !id[1] && !id[2]) ||
+        (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff)) {
+        dev_err(&spi->dev, "unrecognized JEDEC id %02x%02x%02x\n", id[0], id[1], id[2]);
+        return NULL;
+    }
+    size = spi_flash_sfdp_size(spi);
+    if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+        how = "its JEDEC id";
+        size = 0;
+        if (id[2] >= 0x14 && id[2] <= 0x1c)
+            size = 1ULL << id[2];
+        else if (id[2] >= 0x20 && id[2] <= 0x22)
+            size = 1ULL << (id[2] - 6);
+    }
+    if (!size) {
+        dev_err(&spi->dev, "JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+                id[0], id[1], id[2]);
+        return NULL;
+    }
+    snprintf(spi_flash_generic_name, sizeof(spi_flash_generic_name),
+             "jedec-%02x%02x%02x", id[0], id[1], id[2]);
+    spi_flash_generic_bytes = size;
+    info->name = spi_flash_generic_name;
+    info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
+#ifdef CONFIG_MTD_ERASE_64K
+    info->sector_size = SZ_64K;
+    info->flags = SECT_64K;
+#else
+    info->sector_size = SZ_4K;
+    info->flags = SECT_4K;
+#endif
+    info->n_sectors = min_t(u64, size, SZ_16M) / info->sector_size;
+    info->mode_3_4 = 3;
+    info->flash_type = 3;
+    dev_info(&spi->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
+             id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
+    return info;
+}
+
 static struct flash_info *__devinit jedec_probe(struct spi_device *spi)
 {
     u8 id[4];
@@ -957,8 +1126,7 @@ static struct flash_info *__devinit jedec_probe(struct spi_device *spi)
             return info;
     }
 
-    dev_err(&spi->dev, "unrecognized JEDEC id %06x\n", jedec);
-    return NULL;
+    return spi_flash_generic_info(spi, id);
 }
 
 static int partition_check(struct mtd_partition *partitions, sys_header_t *sys_hdr, int page_size, int chip_size)
@@ -1156,6 +1324,11 @@ static int __devinit common_spi_flash_probe(struct spi_device *spi)
         }
         change_4b(flash, 1);
     }
+    if (info == &spi_flash_generic) {
+        OPCODE_READ_COMMAND = OPCODE_FAST_READ;
+        flash->no_chip_erase = spi_flash_generic_bytes > flash->mtd.size;
+    }
+    spi_flash_unlock(flash, info->jedec_id);
 #ifdef CONFIG_SPI_QUAD_MODE
     flash_set_quad_enable(flash);
 #endif
