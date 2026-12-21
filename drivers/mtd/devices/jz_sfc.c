@@ -114,6 +114,8 @@
 	JZ_NOR_INIT(0x5a,3,1,0,0,8,0),\
 	JZ_NOR_INIT(CMD_RESET_EN,0,0,0,0,0,0), \
 	JZ_NOR_INIT(CMD_RESET,0,0,0,0,0,0), \
+	JZ_NOR_INIT(0x2b,0,1,0,0,0,1),\
+	JZ_NOR_INIT(0x98,0,0,0,0,0,0),\
 	JZ_NOR_INIT(CMD_NON,0,0,0,0,0,0)
 
 
@@ -1130,6 +1132,80 @@ static u64 jz_sfc_sfdp_size(struct jz_sfc *flash)
 	return 0;
 }
 
+static u8 jz_spi_norflash_read_reg(struct jz_sfc *flash, u8 cmd)
+{
+	unsigned char command_stage1[1];
+	unsigned int val = 0xff;
+	struct sfc_transfer transfer[1];
+
+	command_stage1[0] = cmd;
+	transfer[0].tx_buf = command_stage1;
+	transfer[0].tx_buf1 = NULL;
+	transfer[0].rx_buf = &val;
+	transfer[0].len = 1;
+	jz_sfc_pio_txrx(flash, transfer);
+	return val & 0xff;
+}
+
+static void jz_spi_norflash_write_reg(struct jz_sfc *flash, u8 cmd,
+				      const u8 *buf, int len)
+{
+	unsigned char command_stage1[1];
+	unsigned int val = 0;
+	struct sfc_transfer transfer[1];
+
+	if (len)
+		memcpy(&val, buf, len);
+	jz_spi_norflash_write_enable(flash);
+	command_stage1[0] = cmd;
+	transfer[0].tx_buf = command_stage1;
+	transfer[0].tx_buf1 = len ? &val : NULL;
+	transfer[0].rx_buf = NULL;
+	transfer[0].len = len;
+	jz_sfc_pio_txrx(flash, transfer);
+	jz_spi_norflash_wait_till_ready(flash);
+}
+
+static void jz_spi_norflash_unlock(struct jz_sfc *flash, unsigned int id)
+{
+	const u8 mfr = id >> 16, dev = id >> 8;
+	const int xmc = mfr == 0x20 &&
+			(dev == 0x40 || dev == 0x41 || dev == 0x70);
+	const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+	const u8 mask = sr2 ? 0xfc : 0xbc;
+	u8 sr[2], r = 0;
+
+	if (((mfr == 0xef || xmc) && (r = jz_spi_norflash_read_reg(flash, 0x15)) != 0xff &&
+	     r & BIT(2)) ||
+	    (mfr == 0xc2 && (r = jz_spi_norflash_read_reg(flash, 0x2b)) != 0xff && r & BIT(7)) ||
+	    mfr == 0xbf) {
+		jz_spi_norflash_write_reg(flash, 0x98, NULL, 0);
+		if (mfr != 0xc2 && mfr != 0xbf) {
+			r &= ~BIT(2);
+			jz_spi_norflash_write_reg(flash, 0x11, &r, 1);
+		}
+	}
+	sr[0] = jz_spi_norflash_read_reg(flash, 0x05);
+	sr[1] = sr2 ? jz_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr[0] == 0xff || (!(sr[0] & mask) && !(sr[1] & 0x41)))
+		return;
+	pr_info("jz_sfc: write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
+	sr[0] &= ~mask;
+	sr[1] &= ~0x41;
+	jz_spi_norflash_write_reg(flash, 0x01, sr, sr2 ? 2 : 1);
+	r = sr[1];
+	sr[0] = jz_spi_norflash_read_reg(flash, 0x05);
+	sr[1] = sr2 ? jz_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr[1] & 0x41) {
+		jz_spi_norflash_write_reg(flash, 0x31, &r, 1);
+		sr[1] = jz_spi_norflash_read_reg(flash, 0x35);
+	}
+	if ((sr[0] & mask) || (sr[1] & 0x41))
+		pr_warn("jz_sfc: still write-protected (SR %02x %02x): WP# held low?\n",
+			sr[0], sr[1]);
+}
+
 static int jz_spi_norflash_match_device(struct jz_sfc *flash)
 {
 	int ret;
@@ -1337,6 +1413,8 @@ static int __init jz_sfc_probe(struct platform_device *pdev)
 		printk("unknow id ,the id not match the spi bsp config\n");
 		return -ENODEV;
 	}
+
+	jz_spi_norflash_unlock(flash, board_info->id);
 
 	flash->mtd.name     = "jz_sfc";
 	flash->mtd.owner    = THIS_MODULE;
