@@ -2494,14 +2494,8 @@ static u64 hifmc_spi_nor_sfdp_size(struct hifmc_host *host, u_char cs)
 
 static bool hifmc_spi_nor_id_is_spinand(const u_char *ids)
 {
-	int skip, nodummy;
-
-	for (skip = 0; skip < 2; skip++)
-		for (nodummy = 0; nodummy < 2; nodummy++)
-			if (openipc_spinand_find(ids + skip,
-						 MAX_SPI_NOR_ID_LEN - skip, nodummy))
-				return true;
-	return false;
+	return openipc_spinand_find(ids, MAX_SPI_NOR_ID_LEN, 1) ||
+	       openipc_spinand_find(ids + 1, MAX_SPI_NOR_ID_LEN - 1, 0);
 }
 
 static struct spi_nor_info *hifmc_spi_nor_generic_info(struct hifmc_host *host,
