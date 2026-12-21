@@ -725,7 +725,7 @@ struct sfc *sfc_res_init(struct platform_device *pdev)
 		dev_err(&pdev->dev, "Cannot get sfc max frequency\n");
 		return ERR_PTR(-ENOENT);
 	}
-	sfc->src_clk = min_t(unsigned long, sfc->src_clk, SFC_MAX_RATE);
+	sfc->src_clk = min_t(unsigned long, sfc->src_clk, 4 * SFC_MAX_RATE);
 
 	err = of_property_read_u32(np, "ingenic,spiflash_param_offset", (unsigned int *)&board_info->param_offset);
 	if (err < 0) {
