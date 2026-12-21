@@ -46,7 +46,13 @@
 #include <asm/sizes.h>
 #include <mach/flash.h>
 
+#include <mach/rct.h>
+
 #include "gk_sflash_v1_00.h"
+
+#ifndef CONFIG_OPENIPC_FLASH_READ_HZ
+#define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
+#endif
 
 /****************************************************************************/
 /*
@@ -956,6 +962,55 @@ static u32 sflash_wel_done_wait(goke_sflash_dev_s *device)
     return 1;
 }
 
+static u8 sflash_read_reg(u8 cmd)
+{
+    goke_sflash_command_s   sflash_cmd;
+    u32 cmd_bit_set;
+
+    cmd_bit_set = (cmd                           |   // command
+                   SFLASH_SEND_CMD               |   // transfer the command
+                   SFLASH_SEND_ADDR_BYTE_NUM_0   |   // address num
+                   SFLASH_SEND_DUMMY_BYTE_NUM_0  |   // dummy cycle
+                   SFLASH_RWN_READ               |   // read data
+                   SFLASH_CMD_MODE_1X            |   // set the sflash cmd mode
+                   SFLASH_ADDR_DUMMY_CYCLE_NUM_0 |   // set the sflash adr mode
+                   SFLASH_DATA_CYCLE_NUM_0       |   // set the sflash data mode
+                   (1<<SFLASH_TRANSFER_BYTE_LOC)     // transfer data number
+                  );
+    sflash_cmd_bit_set(&sflash_cmd,&cmd_bit_set);
+    sflash_set_command(sflash_cmd.all);
+    return sflash_get_data() & 0xff;
+}
+
+static void sflash_write_reg(goke_sflash_dev_s *device, u8 cmd, u32 data, u32 len)
+{
+    goke_sflash_command_s   sflash_cmd;
+    u32 cmd_bit_set;
+
+    sflash_write_enable(device);
+    cmd_bit_set = (cmd                           |   // command
+                   SFLASH_SEND_CMD               |   // transfer the command
+                   SFLASH_SEND_ADDR_BYTE_NUM_0   |   // address num
+                   SFLASH_SEND_DUMMY_BYTE_NUM_0  |   // dummy cycle
+                   (len ? SFLASH_RWN_WRITE : SFLASH_RWN_NOTHING) |
+                   SFLASH_CMD_MODE_1X            |   // set the sflash cmd mode
+                   SFLASH_ADDR_DUMMY_CYCLE_NUM_0 |   // set the sflash adr mode
+                   SFLASH_DATA_CYCLE_NUM_0       |   // set the sflash data mode
+                   (len<<SFLASH_TRANSFER_BYTE_LOC)   // transfer data number
+                  );
+    sflash_cmd_bit_set(&sflash_cmd,&cmd_bit_set);
+    sflash_set_command(sflash_cmd.all);
+    if(len)
+    {
+        sflash_set_data(data);
+    }
+    else
+    {
+        sflash_get_data();
+    }
+    sflash_wip_done_wait(device);
+}
+
 /*!
 ********************************************************************************
 **
@@ -971,79 +1026,78 @@ static u32 sflash_wel_done_wait(goke_sflash_dev_s *device)
 */
 static u32 sflash_Unlock(goke_sflash_dev_s *device)
 {
-    goke_sflash_command_s   sflash_cmd;
-    u32 cmd_bit_set                                     = 0;
-    u8 status;
-    u16 sflashData;
+    const u8 mfr = device->manufacture_ID;
+    const u8 dev = device->device_ID >> 8;
+    const u8 cap = device->device_ID & 0xff;
+    const int xmc = mfr == 0x20 &&
+                    (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+    const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+                    mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+                    mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+                    mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+    const int wps = mfr == 0xef || xmc;
+    const u8 mask = sr2 && !(mfr == 0xc8 && dev == 0x40 && cap == 0x19) ? 0xfc : 0xbc;
+    u8 sr1, sr2v = 0, sr3 = 0;
     ulong CESetting = 0x38;
+
+    if(mfr == 0xbf)
+    {
+        return(0);
+    }
 
     CESetting = CESetting | ((ulong)device->channel << 6);
     sflash_set_ce(CESetting);
 
-    /* write enable the device */
-    sflash_write_enable(device);
-
-    cmd_bit_set = (device->commands->read_status |   // command
-                   SFLASH_SEND_CMD               |   // transfer the command
-                   SFLASH_SEND_ADDR_BYTE_NUM_0   |   // address num
-                   SFLASH_SEND_DUMMY_BYTE_NUM_0  |   // dummy cycle
-                   SFLASH_RWN_READ               |   // read data
-                   SFLASH_CMD_MODE_1X            |   // set the sflash cmd mode
-                   SFLASH_ADDR_DUMMY_CYCLE_NUM_0 |   // set the sflash adr mode
-                   SFLASH_DATA_CYCLE_NUM_0       |   // set the sflash data mode
-                   (1<<SFLASH_TRANSFER_BYTE_LOC)     // transfer data number
-                  );
-    sflash_cmd_bit_set(&sflash_cmd,&cmd_bit_set);
-
-    sflash_set_command(sflash_cmd.all);
-    status = sflash_get_data()& 0xff;
-    sflashData = status;
-
-    if(device->commands->read_status2 != 0xFF)
-    {
-        cmd_bit_set = (device->commands->read_status2|   // command
-                       SFLASH_SEND_CMD               |   // transfer the command
-                       SFLASH_SEND_ADDR_BYTE_NUM_0   |   // address num
-                       SFLASH_SEND_DUMMY_BYTE_NUM_0  |   // dummy cycle
-                       SFLASH_RWN_READ               |   // read data
-                       SFLASH_CMD_MODE_1X            |   // set the sflash cmd mode
-                       SFLASH_ADDR_DUMMY_CYCLE_NUM_0 |   // set the sflash adr mode
-                       SFLASH_DATA_CYCLE_NUM_0       |   // set the sflash data mode
-                       (1<<SFLASH_TRANSFER_BYTE_LOC)     // transfer data number
-                      );
-        sflash_cmd_bit_set(&sflash_cmd,&cmd_bit_set);
-        sflash_set_command(sflash_cmd.all);
-        status = sflash_get_data()& 0xff;
-        sflashData = (sflashData << 8) + status;
-    }
-
-    sflash_write_enable(device);
-    cmd_bit_set = (device->commands->write_status|   // command
-                   SFLASH_SEND_CMD               |   // transfer the command
-                   SFLASH_SEND_ADDR_BYTE_NUM_0   |   // address num
-                   SFLASH_SEND_DUMMY_BYTE_NUM_0  |   // dummy cycle
-                   SFLASH_RWN_WRITE              |   // write data
-                   SFLASH_CMD_MODE_1X            |   // set the sflash cmd mode
-                   SFLASH_ADDR_DUMMY_CYCLE_NUM_0 |   // set the sflash adr mode
-                   SFLASH_DATA_CYCLE_NUM_0       |   // set the sflash data mode
-                   (1<<SFLASH_TRANSFER_BYTE_LOC)     // transfer data number
-                  );
-
-    sflash_cmd_bit_set(&sflash_cmd,&cmd_bit_set);
-    if(device->commands->read_status2 != 0xFF)
-    {
-        sflash_cmd.bitc.data_num = 0x2;               // transfer data
-    }
-    sflashData &= ~(device->lock_mask);
-    if(device->manufacture_ID == 0x01)
-    {
-        sflashData |= 0x0024;
-    }
-
-    sflash_set_command(sflash_cmd.all);
-    sflash_set_data(sflashData);
-
     sflash_wip_done_wait(device);
+    sr1 = sflash_read_reg(0x05);
+    if(sr1 != 0xff)
+    {
+        if(sr2)
+        {
+            sr2v = sflash_read_reg(0x35);
+        }
+        if(wps)
+        {
+            sr3 = sflash_read_reg(0x15);
+        }
+        if((sr3 & 0x04) ||
+           (mfr == 0xc2 && (sflash_read_reg(0x2b) & 0x80)))
+        {
+            sflash_write_reg(device, 0x98, 0, 0);
+        }
+        if((sr1 & mask) || (sr2v & 0x41))
+        {
+            printk(KERN_INFO "sflash: write protection (SR %02x %02x), clearing\n",
+                sr1, sr2v);
+            if(sr2)
+            {
+                sflash_write_reg(device, 0x01,
+                    (sr1 & ~mask & ~0x03) << 8 | (sr2v & ~0x41), 2);
+                if(sflash_read_reg(0x35) & 0x41)
+                {
+                    sflash_write_reg(device, 0x31, sr2v & ~0x41, 1);
+                }
+            }
+            else
+            {
+                sflash_write_reg(device, 0x01, sr1 & ~mask & ~0x03, 1);
+            }
+        }
+        if(sr3 & 0x04)
+        {
+            sflash_write_reg(device, 0x11, sr3 & ~0x04, 1);
+        }
+
+        sr1 = sflash_read_reg(0x05);
+        sr2v = sr2 ? sflash_read_reg(0x35) : 0;
+        sr3 = wps ? sflash_read_reg(0x15) : 0;
+        if((sr1 & mask & 0x7c) || (sr2v & 0x41) || (sr3 & 0x04))
+        {
+            printk(KERN_WARNING "sflash: still write-protected (SR %02x %02x %02x): WP# held low?\n",
+                sr1, sr2v, sr3);
+        }
+    }
+
     CESetting = CESetting & (~((ulong)device->channel << 6));
     sflash_set_ce(CESetting);
     return(0);
@@ -1192,6 +1246,11 @@ static  goke_sflash_dev_s*  jedec_probe(struct platform_device *dev)
     channel = platform_data->channel;
     speed_mode = platform_data->speed_mode;
 #endif    /* !CONFIG_OF */
+    while(speed_mode < GOKE_SFLASH_FREQ_DIV10 &&
+          get_apb_bus_freq_hz() / (speed_mode + 1) > CONFIG_OPENIPC_FLASH_READ_HZ)
+    {
+        speed_mode++;
+    }
     printk(KERN_ERR "speed_mod is %d\n", speed_mode);
     if(channel >= GOKE_SFLASH_CHANNEL_NUM)
     {
@@ -1785,10 +1844,10 @@ static int sflash_read_io1( goke_sflash_dev_s* device, u32 offset, u32* buffer, 
     if( !device )
         return(EINVAL);
 
-    cmd_bit_set |= (device->commands->read_data|    /*command*/
+    cmd_bit_set |= (device->commands->read_data_fast|   /*command*/
         SFLASH_SEND_CMD|                            /*transfer the command*/
         SFLASH_SEND_ADDR_BYTE_NUM_3|                /*address num*/
-        SFLASH_SEND_DUMMY_BYTE_NUM_0|               /* dummy cycle*/
+        SFLASH_SEND_DUMMY_BYTE_NUM_1|               /* dummy cycle*/
         SFLASH_RWN_READ|                            /*read data*/
         SFLASH_CMD_MODE_1X|                         /*set the sflash cmd mode*/
         SFLASH_ADDR_DUMMY_CYCLE_NUM_0|              /*set the sflash adr mode*/
