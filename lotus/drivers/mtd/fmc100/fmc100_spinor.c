@@ -13,6 +13,7 @@
 #include <asm/io.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/openipc-spinand.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 
@@ -450,28 +451,36 @@ static u64 lotus_fmc100_spinor_sfdp_size(struct lotus_fmc_spinor *spinor)
 	return 0;
 }
 
+static bool lotus_fmc100_spinor_id_is_spinand(const u8 *id)
+{
+	int skip, nodummy;
+
+	for (skip = 0; skip < 2; skip++)
+		for (nodummy = 0; nodummy < 2; nodummy++)
+			if (openipc_spinand_find(id + skip, FLASH_ID_LEN - skip,
+						 nodummy))
+				return true;
+	return false;
+}
+
 static struct spinor_flash_dev *lotus_fmc100_spinor_generic_dev(struct lotus_fmc_spinor *spinor,
 								int cs, u8 *id)
 {
 	struct spinor_flash_dev *dev = &lotus_fmc100_spinor_generic;
 	const char *how = "its SFDP";
-	u8 cap = id[2];
 	u64 size;
 
-	if (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff)
+	if (id[0] == 0x00 || id[0] == 0xff)
 		return NULL;
+	if (lotus_fmc100_spinor_id_is_spinand(id)) {
+		pr_info("cs%d JEDEC id %02x%02x%02x is a SPI NAND, not a NOR\n",
+			cs, id[0], id[1], id[2]);
+		return NULL;
+	}
 
 	size = lotus_fmc100_spinor_sfdp_size(spinor);
 	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
-		how = "its JEDEC id";
-		size = 0;
-		if (cap >= 0x14 && cap <= 0x1c)
-			size = 1ULL << cap;
-		else if (cap >= 0x20 && cap <= 0x22)
-			size = 1ULL << (cap - 6);
-	}
-	if (!size) {
-		pr_err("cs%d JEDEC id %02x%02x%02x: no SFDP and no size in the id\n",
+		pr_err("cs%d JEDEC id %02x%02x%02x: not in the table and no SFDP\n",
 		       cs, id[0], id[1], id[2]);
 		return NULL;
 	}
