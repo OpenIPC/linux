@@ -1148,7 +1148,7 @@ static void jz_spi_norflash_unlock(struct jz_sfc *flash, unsigned int id)
 			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 			mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
 			mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
-	const u8 mask = sr2 ? 0xfc : 0xbc;
+	const u8 mask = sr2 && (id & 0xffffff) != 0xc84019 ? 0xfc : 0xbc;
 	u8 sr[2], r = 0;
 
 	if (((mfr == 0xef || xmc) && (r = jz_spi_norflash_read_reg(flash, 0x15)) != 0xff &&
