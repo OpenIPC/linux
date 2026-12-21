@@ -2658,8 +2658,8 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 	int sr1, sr2 = 0, sr3 = 0, now, err;
 	bool sr2f, wps, xmc;
 
-	xmc = id[0] == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x50 ||
-					  id[1] == 0x70);
+	xmc = id[0] == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
+					  id[1] == 0x50 || id[1] == 0x70);
 	sr2f = id[0] == UNLOCK_MID_WINBOND || id[0] == UNLOCK_MID_GD || xmc ||
 	       id[0] == UNLOCK_MID_XTX || id[0] == UNLOCK_MID_FM ||
 	       id[0] == UNLOCK_MID_ZBIT || id[0] == UNLOCK_MID_BOYA ||
