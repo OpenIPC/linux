@@ -132,6 +132,59 @@ int ambspi_read_reg(struct amb_norflash *flash, u32 datalen, u32 reg, u8 *value)
 }
 EXPORT_SYMBOL_GPL(ambspi_read_reg);
 
+int ambspi_read_sfdp(struct amb_norflash *flash, u32 addr, u8 *buf, u32 len)
+{
+    u32 tmp = 0;
+    int i;
+
+    tmp = amba_readl(flash->regbase + REG28);
+    for (;REGDUMP(tmp, REG28_RXFIFOLV_MASK, REG28_RXFIFOLV_SHIFT)!= 0;){
+        amba_readb(flash->regbase + REG200);
+        tmp = amba_readl(flash->regbase + REG28);
+    }
+
+    tmp = amba_readl(flash->regbase + REG00);
+    REGPREP(tmp, REG00_CMDLEN_MASK, REG00_CMDLEN_SHIFT, 1);
+    REGPREP(tmp, REG00_DUMMYLEN_MASK, REG00_DUMMYLEN_SHIFT, 0);
+    REGPREP(tmp, REG00_ADDRLEN_MASK, REG00_ADDRLEN_SHIFT, 4);
+    REGPREP(tmp, REG00_DATALEN_MASK, REG00_DATALEN_SHIFT, len);
+    amba_writel(flash->regbase + REG00, tmp);
+
+    tmp = amba_readl(flash->regbase + REG04);
+    REGPREP(tmp, REG04_READEN_MASK, REG04_READEN_SHIFT, 1);
+    REGPREP(tmp, REG04_WRITEEN_MASK, REG04_WRITEEN_SHIFT, 0);
+    REGPREP(tmp, REG04_RXLANE_MASK, REG04_RXLANE_SHIFT, 1);
+    REGPREP(tmp, REG04_DATALANE_MASK, REG04_DATALANE_SHIFT, 1);
+    REGPREP(tmp, REG04_ADDRLANE_MASK, REG04_ADDRLANE_SHIFT, 0);
+    REGPREP(tmp, REG04_CMDLANE_MASK, REG04_CMDLANE_SHIFT, 0);
+    REGPREP(tmp, REG04_LSBFRT_MASK, REG04_LSBFRT_SHIFT, 0);
+    REGPREP(tmp, REG04_CMDDTR_MASK, REG04_CMDDTR_SHIFT, 0);
+    amba_writel(flash->regbase + REG04, tmp);
+
+    amba_writel(flash->regbase + REG0C, 0x5a);
+    amba_writel(flash->regbase + REG10, 0);
+    /* 24-bit address, then its low byte is the 8 dummy clocks */
+    amba_writel(flash->regbase + REG14, addr << 8);
+
+    tmp = 0;
+    REGPREP(tmp, REG50_STRTRX_MASK, REG50_STRTRX_SHIFT, 1);
+    amba_writel(flash->regbase + REG50, tmp);
+
+    for (i = 0; i < 100000; i++) {
+        tmp = amba_readl(flash->regbase + REG28);
+        if (REGDUMP(tmp, REG28_RXFIFOLV_MASK, REG28_RXFIFOLV_SHIFT) == len)
+            break;
+        udelay(1);
+    }
+    if (i == 100000)
+        return -ETIMEDOUT;
+
+    for (i = 0; i < len; i++)
+        buf[i] = amba_readb(flash->regbase + REG200);
+    return 0;
+}
+EXPORT_SYMBOL_GPL(ambspi_read_sfdp);
+
 int ambspi_dma_config(struct amb_norflash *flash)
 {
      flash->dmabuf = dma_alloc_coherent(flash->dev, AMBA_SPINOR_DMA_BUFF_SIZE,
@@ -435,11 +488,25 @@ static u32 get_ssi3_freq_hz(void)
 	return (PLL_OUT_ENET) / val;
 }
 
+void ambspi_set_clk(struct amb_norflash *flash, u32 hz)
+{
+	u32 tmp;
+
+	if (flash->clk == hz)
+		return;
+	flash->clk = hz;
+	tmp = amba_readl(flash->regbase + REG08);
+	REGPREP(tmp, REG08_CLKDIV_MASK, REG08_CLKDIV_SHIFT,
+		DIV_ROUND_UP(get_ssi3_freq_hz(), hz));
+	amba_writel(flash->regbase + REG08, tmp);
+}
+EXPORT_SYMBOL_GPL(ambspi_set_clk);
+
 int ambspi_init(struct amb_norflash *flash)
 {
     u32 divider, tmp = 0;
 
-	divider = get_ssi3_freq_hz() / flash->clk;
+	divider = flash->clk ? DIV_ROUND_UP(get_ssi3_freq_hz(), flash->clk) : 0;
 	tmp = amba_readl(flash->regbase + REG08);
 	REGPREP(tmp, REG08_CHIPSEL_MASK, REG08_CHIPSEL_SHIFT, ~(1 << SPINOR_DEV));
 	REGPREP(tmp, REG08_CLKDIV_MASK, REG08_CLKDIV_SHIFT, divider);
