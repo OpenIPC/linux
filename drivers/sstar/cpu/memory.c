@@ -43,21 +43,22 @@
 
 
 
-//__aeabi_uldivmod
-unsigned long long __aeabi_uldivmod(unsigned long long n, unsigned long long d)
+u64 sstar_uldivmod(u64 n, u64 d, u64 *r)
 {
-    return div64_u64(n, d);
+    return div64_u64_rem(n, d, r);
 }
 
+s64 sstar_ldivmod(s64 n, s64 d, s64 *r)
+{
+    s64 q = div64_s64(n, d);
+
+    *r = n - q * d;
+    return q;
+}
+
+extern void __aeabi_uldivmod(void);
+extern void __aeabi_ldivmod(void);
 EXPORT_SYMBOL(__aeabi_uldivmod);
-
-
-//__aeabi_ldivmod
-long long __aeabi_ldivmod(long long n, long long d)
-{
-    return div64_s64(n, d);
-}
-
 EXPORT_SYMBOL(__aeabi_ldivmod);
 
 static char coredump_path[CORENAME_MAX_SIZE]={0};
