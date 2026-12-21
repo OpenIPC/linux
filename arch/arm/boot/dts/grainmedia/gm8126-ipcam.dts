@@ -114,8 +114,12 @@
 
 &sdc {
 	bus-width = <4>;
-	cd-inverted;		/* a micro-SD slot */
-	broken-cd;		/* a change is polled for */
+	/*
+	 * Which way the card-detect pin reads depends on the camera: the
+	 * vendor driver is told per board (is_micro=1 on some, not on the
+	 * TV-IP862IC). Poll for the card instead of trusting the pin.
+	 */
+	broken-cd;
 	disable-wp;
 	status = "okay";
 };

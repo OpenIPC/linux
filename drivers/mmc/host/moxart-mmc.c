@@ -23,11 +23,13 @@
 #include <linux/dma-mapping.h>
 #include <linux/dmaengine.h>
 #include <linux/mmc/host.h>
+#include <linux/mmc/mmc.h>
 #include <linux/mmc/sd.h>
 #include <linux/sched.h>
 #include <linux/io.h>
 #include <linux/clk.h>
 #include <linux/bitops.h>
+#include <linux/of.h>
 #include <linux/of_dma.h>
 #include <linux/spinlock.h>
 
@@ -50,6 +52,8 @@
 #define REG_DATA_WINDOW		64
 #define REG_FEATURE		68
 #define REG_REVISION		72
+/* the FTSDC010 of the Grain Media GM812x; +0x44 is its interrupt response time */
+#define REG_FEATURE_FTSDC010	0x9c
 
 /* REG_COMMAND */
 #define CMD_SDC_RESET		BIT(10)
@@ -144,12 +148,20 @@ struct moxart_host {
 
 	bool				have_dma;
 	bool				is_removed;
+	/* the previous command was CMD55: this one is an ACMD */
+	bool				app_cmd;
 	/* a set CARD_DETECT says there is a card */
 	bool				cd_high;
+	/* CARD_DETECT says nothing: broken-cd, the core polls the card */
+	bool				cd_none;
+	/* CMD48/CMD49 never get their data phase (the GM812x FTSDC010) */
+	bool				no_ext_regs;
 };
 
 static bool moxart_no_card(struct moxart_host *host, u32 status)
 {
+	if (host->cd_none)
+		return false;
 	return !(status & CARD_DETECT) == host->cd_high;
 }
 
@@ -216,10 +228,14 @@ static void moxart_send_command(struct moxart_host *host,
 	writel(cmd->arg, host->base + REG_ARGUMENT);
 
 	cmdctrl = cmd->opcode & CMD_IDX_MASK;
-	if (cmdctrl == SD_APP_SET_BUS_WIDTH    || cmdctrl == SD_APP_OP_COND   ||
-	    cmdctrl == SD_APP_SEND_SCR         || cmdctrl == SD_APP_SD_STATUS ||
-	    cmdctrl == SD_APP_SEND_NUM_WR_BLKS)
+	/*
+	 * An ACMD is the command after a CMD55, not an opcode: CMD6 (SWITCH)
+	 * and CMD13 (SEND_STATUS) share their numbers with ACMD6 and ACMD13,
+	 * and sent as ACMDs, CMD6 never gets its 64-byte status block.
+	 */
+	if (host->app_cmd)
 		cmdctrl |= CMD_APP_CMD;
+	host->app_cmd = false;
 
 	if (cmd->flags & MMC_RSP_PRESENT)
 		cmdctrl |= CMD_NEED_RSP;
@@ -229,8 +245,8 @@ static void moxart_send_command(struct moxart_host *host,
 
 	writel(cmdctrl | CMD_EN, host->base + REG_COMMAND);
 
-	/* a card that is there must not end the wait */
-	if (moxart_wait_for_status(host, host->cd_high ?
+	/* a card that is there, or a pin that means nothing, must not end the wait */
+	if (moxart_wait_for_status(host, host->cd_high || host->cd_none ?
 				   MASK_RSP & ~CARD_DETECT : MASK_RSP,
 				   &status) == -ETIMEDOUT)
 		cmd->error = -ETIMEDOUT;
@@ -253,6 +269,13 @@ static void moxart_send_command(struct moxart_host *host,
 			cmd->resp[0] = readl(host->base + REG_RESPONSE0);
 		}
 	}
+
+	/*
+	 * The next command is an ACMD only if the card took this CMD55 as one:
+	 * the core rejects, and may resend, a CMD55 answered without APP_CMD.
+	 */
+	host->app_cmd = cmd->opcode == MMC_APP_CMD && !cmd->error &&
+			(cmd->resp[0] & R1_APP_CMD);
 }
 
 static void moxart_dma_complete(void *param)
@@ -418,8 +441,22 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	host->mrq = mrq;
 
+	/*
+	 * The card answers CMD48 ready for data, and this controller then
+	 * moves nothing and flags nothing, not even a data timeout: decline
+	 * the extension registers before the card is left mid-transfer.
+	 */
+	if (host->no_ext_regs &&
+	    (mrq->cmd->opcode == SD_READ_EXTR_SINGLE ||
+	     mrq->cmd->opcode == SD_WRITE_EXTR_SINGLE)) {
+		mrq->cmd->error = -EOPNOTSUPP;
+		host->app_cmd = false;
+		goto request_done;
+	}
+
 	if (moxart_no_card(host, readl(host->base + REG_STATUS))) {
 		mrq->cmd->error = -ETIMEDOUT;
+		host->app_cmd = false;
 		goto request_done;
 	}
 
@@ -429,7 +466,8 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	if (mrq->cmd->data) {
 		if (moxart_use_dma(host)) {
 
-			writel(CARD_CHANGE, host->base + REG_INTERRUPT_MASK);
+			writel(host->cd_none ? 0 : CARD_CHANGE,
+			       host->base + REG_INTERRUPT_MASK);
 
 			spin_unlock_irqrestore(&host->lock, flags);
 
@@ -438,7 +476,8 @@ static void moxart_request(struct mmc_host *mmc, struct mmc_request *mrq)
 			spin_lock_irqsave(&host->lock, flags);
 		} else {
 
-			writel(MASK_INTR_PIO, host->base + REG_INTERRUPT_MASK);
+			writel(host->cd_none ? MASK_INTR_PIO & ~CARD_CHANGE :
+			       MASK_INTR_PIO, host->base + REG_INTERRUPT_MASK);
 
 			spin_unlock_irqrestore(&host->lock, flags);
 
@@ -481,6 +520,11 @@ static irqreturn_t moxart_irq(int irq, void *devid)
 	spin_lock(&host->lock);
 
 	status = readl(host->base + REG_STATUS);
+	/* a pin that means nothing cannot end a request: the core polls */
+	if (host->cd_none && (status & CARD_CHANGE)) {
+		writel(CARD_CHANGE, host->base + REG_CLEAR);
+		status &= ~CARD_CHANGE;
+	}
 	if (status & CARD_CHANGE) {
 		host->is_removed = moxart_no_card(host, status);
 		if (host->is_removed && host->have_dma) {
@@ -612,8 +656,19 @@ static int moxart_probe(struct platform_device *pdev)
 	host->timeout = msecs_to_jiffies(1000);
 	host->sysclk = clk_get_rate(clk);
 	host->cd_high = mmc->caps2 & MMC_CAP2_CD_ACTIVE_HIGH;
+	/*
+	 * The pin's sense is the board's: the GM8126 vendor driver takes it
+	 * as a load parameter (is_micro), and cameras of the same chip load it
+	 * both ways. Without a known sense the core finds the card by polling.
+	 */
+	host->cd_none = mmc->caps & MMC_CAP_NEEDS_POLL;
 	/* above the depth are other features */
-	host->fifo_width = (readl(host->base + REG_FEATURE) & 0xff) << 2;
+	if (of_device_is_compatible(dev->of_node, "faraday,ftsdc010")) {
+		host->fifo_width = readl(host->base + REG_FEATURE_FTSDC010);
+		host->no_ext_regs = true;
+	} else
+		host->fifo_width = readl(host->base + REG_FEATURE);
+	host->fifo_width = (host->fifo_width & 0xff) << 2;
 	host->dma_chan_tx = dma_request_chan(dev, "tx");
 	host->dma_chan_rx = dma_request_chan(dev, "rx");
 
@@ -690,7 +745,7 @@ static int moxart_probe(struct platform_device *pdev)
 	if (ret)
 		goto out;
 
-	dev_dbg(dev, "IRQ=%d, FIFO is %d bytes\n", irq, host->fifo_width);
+	dev_info(dev, "IRQ=%d, FIFO is %d bytes\n", irq, host->fifo_width);
 
 	return 0;
 

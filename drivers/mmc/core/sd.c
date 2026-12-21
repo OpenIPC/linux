@@ -1274,6 +1274,16 @@ static int sd_read_ext_regs(struct mmc_card *card)
 	 * at page 0 and with no offset.
 	 */
 	err = sd_read_ext_reg(card, 0, 0, 0, 512, gen_info_buf);
+	/*
+	 * A host that cannot do CMD48 says so; the card works without its
+	 * extension features, as it did before they were read at all.
+	 */
+	if (err == -EOPNOTSUPP) {
+		pr_info("%s: host has no CMD48, SD ext regs not read\n",
+			mmc_hostname(card->host));
+		err = 0;
+		goto out;
+	}
 	if (err) {
 		pr_err("%s: error %d reading general info of SD ext reg\n",
 			mmc_hostname(card->host), err);
