@@ -704,6 +704,95 @@ static int ingenic_spi_norflash_generic(struct sfc_flash *flash, unsigned int ch
 	return 0;
 }
 
+static int ingenic_spi_norflash_reg(struct sfc_flash *flash, u8 cmd, u8 *buf,
+				    int len, int dir)
+{
+	struct sfc_cdt cdt[NOR_READ_QUAD + 1];
+	struct sfc_cdt_xfer xfer;
+	int en = len ? ENABLE : DISABLE;
+
+	cdt[NOR_READ_QUAD].link = CMD_LINK(0, DEFAULT_ADDRMODE, TM_STD_SPI);
+	cdt[NOR_READ_QUAD].xfer = CMD_XFER(0, DISABLE, 0, en, cmd);
+	cdt[NOR_READ_QUAD].staExp = 0;
+	cdt[NOR_READ_QUAD].staMsk = 0;
+	write_cdt(flash->sfc, cdt, NOR_READ_QUAD, NOR_READ_QUAD);
+
+	memset(&xfer, 0, sizeof(xfer));
+	xfer.cmd_index = NOR_READ_QUAD;
+	xfer.dataen = en;
+	xfer.config.datalen = len;
+	xfer.config.data_dir = dir;
+	xfer.config.ops_mode = CPU_OPS;
+	xfer.config.buf = buf;
+	return sfc_sync_cdt(flash->sfc, &xfer);
+}
+
+static u8 ingenic_spi_norflash_read_reg(struct sfc_flash *flash, u8 cmd)
+{
+	u8 r[4];
+
+	if (ingenic_spi_norflash_reg(flash, cmd, r, 1, GLB0_TRAN_DIR_READ))
+		return 0xff;
+	return r[0];
+}
+
+static void ingenic_spi_norflash_write_reg(struct sfc_flash *flash, u8 cmd,
+					   const u8 *buf, int len)
+{
+	u8 w[4] = { 0 };
+	int i;
+
+	if (len)
+		memcpy(w, buf, len);
+	ingenic_spi_norflash_reg(flash, SPINOR_OP_WREN, NULL, 0, GLB0_TRAN_DIR_WRITE);
+	ingenic_spi_norflash_reg(flash, cmd, w, len, GLB0_TRAN_DIR_WRITE);
+	for (i = 0; i < 1000; i++) {
+		if (!(ingenic_spi_norflash_read_reg(flash, SPINOR_OP_RDSR) & 1))
+			break;
+		usleep_range(1000, 2000);
+	}
+}
+
+static void ingenic_spi_norflash_unlock(struct sfc_flash *flash, unsigned int id)
+{
+	const u8 mfr = id >> 16, dev = id >> 8;
+	const int xmc = mfr == 0x20 &&
+			(dev == 0x40 || dev == 0x41 || dev == 0x70);
+	const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1;
+	const u8 mask = sr2 ? 0xfc : 0xbc;
+	u8 sr[2], r = 0;
+
+	if (((mfr == 0xef || xmc) && (r = ingenic_spi_norflash_read_reg(flash, 0x15)) != 0xff &&
+	     r & BIT(2)) ||
+	    (mfr == 0xc2 && (r = ingenic_spi_norflash_read_reg(flash, 0x2b)) != 0xff && r & BIT(7)) ||
+	    mfr == 0xbf) {
+		ingenic_spi_norflash_write_reg(flash, 0x98, NULL, 0);
+		if (mfr != 0xc2 && mfr != 0xbf) {
+			r &= ~BIT(2);
+			ingenic_spi_norflash_write_reg(flash, 0x11, &r, 1);
+		}
+	}
+	sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
+	sr[1] = sr2 ? ingenic_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr[0] == 0xff || (!(sr[0] & mask) && !(sr[1] & 0x41)))
+		return;
+	pr_info("ingenic_sfc: write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
+	sr[0] &= ~mask;
+	sr[1] &= ~0x41;
+	ingenic_spi_norflash_write_reg(flash, 0x01, sr, sr2 ? 2 : 1);
+	r = sr[1];
+	sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
+	sr[1] = sr2 ? ingenic_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr[1] & 0x41) {
+		ingenic_spi_norflash_write_reg(flash, 0x31, &r, 1);
+		sr[1] = ingenic_spi_norflash_read_reg(flash, 0x35);
+	}
+	if ((sr[0] & mask) || (sr[1] & 0x41))
+		pr_warn("ingenic_sfc: still write-protected (SR %02x %02x): WP# held low?\n",
+			sr[0], sr[1]);
+}
+
 static int ingenic_spi_norflash_get_params(struct sfc_flash *flash)
 {
 	int i = 0;
@@ -1031,6 +1120,8 @@ int ingenic_sfc_nor_probe(struct sfc_flash *flash)
 		dev_err(flash->dev, "Failed to match correct nor flash device!\n");
 		goto err_match_device;
 	}
+
+	ingenic_spi_norflash_unlock(flash, sfc_nor_read_id(flash));
 
 	/* Update to private CDT table */
 	flash->create_cdt_table(flash, UPDATE_CDT);
