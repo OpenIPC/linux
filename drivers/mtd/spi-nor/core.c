@@ -2069,14 +2069,8 @@ static char spi_nor_generic_name[16];
 
 static bool spi_nor_id_is_spinand(const u8 *id)
 {
-	int skip, nodummy;
-
-	for (skip = 0; skip < 2; skip++)
-		for (nodummy = 0; nodummy < 2; nodummy++)
-			if (openipc_spinand_find(id + skip,
-						 SPI_NOR_MAX_ID_LEN - skip, nodummy))
-				return true;
-	return false;
+	return openipc_spinand_find(id, SPI_NOR_MAX_ID_LEN, 1) ||
+	       openipc_spinand_find(id + 1, SPI_NOR_MAX_ID_LEN - 1, 0);
 }
 
 static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const u8 *id)
