@@ -31,6 +31,7 @@
 #define _16M		(0x1000000)
 #define _32M		(0x2000000)
 #define _64M		(0x4000000)
+#define _256M		(0x10000000)
 
 #define INFINITE	(0xFFFFFFFF)
 /*****************************************************************************/
@@ -65,6 +66,7 @@
 /*****************************************************************************/
 
 #define SPI_CMD_WREN			0x06	/* Write Enable */
+#define SPI_CMD_WRDI			0x04	/* Write Disable */
 /*****************************************************************************/
 #define SPI_CMD_SE_4K			0x20	/* 4KB sector Erase */
 #define SPI_CMD_SE_32K			0x52	/* 32KB sector Erase */
@@ -77,6 +79,9 @@
 /*****************************************************************************/
 #define SPI_CMD_WRSR			0x01	/* Write Status Register */
 #define SPI_CMD_RDSR2			0x35	/* Read Status Register-2 */
+#define SPI_CMD_RDSR3			0x15	/* Read Status Register-3 */
+#define SPI_CMD_WRSR2			0x31	/* Write Status Register-2 */
+#define SPI_CMD_WRSR3			0x11	/* Write Status Register-3 */
 
 #define SPI_CMD_RDSR			0x05	/* Read Status Register */
 #define SPI_CMD_RDID			0x9F	/* Read Identification */
