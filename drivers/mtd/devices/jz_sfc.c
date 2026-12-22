@@ -1164,6 +1164,12 @@ static void jz_spi_norflash_unlock(struct jz_sfc *flash, unsigned int id)
 	r = sr[1];
 	sr[0] = jz_spi_norflash_read_reg(flash, 0x05);
 	sr[1] = sr2 ? jz_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr2 && (sr[0] & mask)) {
+		sr[0] &= ~mask;
+		jz_spi_norflash_write_reg(flash, 0x01, sr, 1);
+		sr[0] = jz_spi_norflash_read_reg(flash, 0x05);
+		sr[1] = jz_spi_norflash_read_reg(flash, 0x35);
+	}
 	if (sr[1] & 0x41) {
 		jz_spi_norflash_write_reg(flash, 0x31, &r, 1);
 		sr[1] = jz_spi_norflash_read_reg(flash, 0x35);
