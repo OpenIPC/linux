@@ -153,6 +153,9 @@
 #define FLASH_IC_XTX_XT25F64B       0x1302UL      // 8M
 #define FLASH_IC_XTX_XT25F128B      0x1303UL      // 16M
 
+//FM
+#define FLASH_IC_FS25Q128F2TFI		0x1400UL	  //16M
+
 // Flash Manufacture ID
 #define MID_MXIC                0xC2UL
 #define MID_WB                  0xEFUL
@@ -170,6 +173,7 @@
 #define MID_ZB                  0x5EUL
 #define MID_WUHAN               0x20UL
 #define MID_XTX                 0x0BUL
+#define MID_FS					0xA1UL
 
 // Flash Storage Size
 #define SIZE_1KB                0x400UL
