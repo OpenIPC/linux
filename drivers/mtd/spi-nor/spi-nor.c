@@ -1570,6 +1570,11 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		else
 			err |= write_sr(nor, sr1);
 		err |= spi_nor_wait_till_ready(nor);
+		if (sr2 && (read_sr(nor) & mask)) {
+			write_enable(nor);
+			err |= write_sr(nor, sr1);
+			err |= spi_nor_wait_till_ready(nor);
+		}
 		if (sr2) {
 			sr[1] = read_cr(nor);
 			if (sr[1] > 0 && (sr[1] & (BIT(6) | BIT(0)))) {
