@@ -20,6 +20,13 @@
     soc {
         sdmmc {
             slotnum = <1>;
+            slot-clk-driving = <3>;
+            slot-cmd-driving = <3>;
+            slot-data-driving = <3>;
+        };
+
+        sound {
+            amp-gpio = <PAD_SAR_GPIO3 1 PAD_SAR_GPIO3 1>;
         };
     };
 };
