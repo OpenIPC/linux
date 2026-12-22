@@ -109,6 +109,7 @@
 		   compatible = "jedec,spi-nor";
 		   reg = <0>;
 		   spi-max-frequency = <200000000>;
+		   m25p,fast-read;
 
 		/*
 		 * The split NOR layout: U-Boot, its environment, and one
