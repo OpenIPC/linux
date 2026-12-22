@@ -15,9 +15,10 @@ select PWM
 help
     SStar PWM driver function
 
-	
+
 config PWM_NEW
     bool "Support NEW PWM configuration"
+    depends on MS_PWM
     default y
     help
       Support NEW PWM configuration

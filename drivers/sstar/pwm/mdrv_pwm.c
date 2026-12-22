@@ -220,7 +220,7 @@ static int ms_pwm_probe(struct platform_device *pdev)
         device_create_file(mstar_class_pwm_device, &dev_attr_group_output);
         //---[Only4I6e]
     }
-    
+
     res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
     if (!res) {
         dev_err(&pdev->dev, "Can't get I/O resource regs for pwm\n");
@@ -618,7 +618,7 @@ static ssize_t group_duty_qe0_in(struct device *dev, struct device_attribute *at
 #ifdef CONFIG_PWM_NEW
     DrvPWMDutyQE0(ms_pwm, enable);
 #else
-    DrvPWMDutyQE0(ms_pwm, groupId, enable);
+    DrvPWMDutyQE0(ms_pwm, enable);
 #endif
 out:
     return count;
@@ -638,12 +638,12 @@ static ssize_t group_round_out(struct device *dev, struct device_attribute *attr
         printk("[%s][%d] invalid argument (group_id, round)\n", __FUNCTION__, __LINE__);
         goto out;
     }
-    
+
     DrvPWMGroupGetRoundNum(ms_pwm, groupId, &round_set);
 
 out:
     return count;
-    
+
     //i6e
     /*if (PWM_GROUP_NUM == 0) {
         printk("[%s][%d] WARNING:PWM_GROUP_NUM = 0!\n", __FUNCTION__, __LINE__);
