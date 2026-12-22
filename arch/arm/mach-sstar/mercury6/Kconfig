@@ -9,7 +9,7 @@ config ARCH_MERCURY6
     select WEXT_PRIV    if WIRELESS && NET
     help
       Support for MERCURY6 SoC
-	  
+
 config ARCH_MERCURY6_CA7
     bool "SoC mercury6 (ARCH_MULTI_V7)" if ARCH_MULTI_V7
     select SOC_BUS
@@ -21,7 +21,7 @@ config ARCH_MERCURY6_CA7
     select WEXT_PRIV    if WIRELESS && NET
     help
       Support for MERCURY6 SoC
-	  
+
 config SS_PROFILING_TIME
     bool "Record timestamp in sram"
     default y
@@ -29,3 +29,13 @@ config SS_PROFILING_TIME
 config SS_MIU_ARBITRATION
     bool "SigmaStar MIU arbitration"
     default y
+
+config SUSPEND_CRC
+    bool "Calculate DRAM CRC before suspend"
+    depends on SUSPEND
+    default n
+
+config SUSPEND_CRC_SIZE
+    hex "Calculate DRAM CRC size"
+    depends on SUSPEND_CRC
+    default 0x200000

@@ -23,10 +23,10 @@
 #if 1
 #define RECORD_IPL_ADDR 0xF900F000 //IPL
 #define RECORD_BL_ADDR  0xF900F400 //BL
-#define RECORD_ADDR     0xF900F800 //LINUX 0XA0
+#define RECORD_ADDR     0xC0000050 //LINUX 0XA0
 
 
-#define MAX_RECORD 800  /*max:(0x18000-0xF800)/40~=870*/
+#define MAX_RECORD 100  /*max:(0x18000-0xF800)/40~=870*/
 #define MAX_LANGTH 32
 struct timestamp {
     unsigned int timestamp_us;      /* 4                 */
@@ -86,7 +86,7 @@ EXPORT_SYMBOL(recode_timestamp);
 void recode_timestamp_ext(int mark, const char* name, unsigned int timestamp)
 {
     struct timecrecord *tc;
-    
+
     tc = (struct timecrecord *) (RECORD_ADDR);
     if(!g_record_inited)
     {
@@ -100,7 +100,7 @@ void recode_timestamp_ext(int mark, const char* name, unsigned int timestamp)
         tc->tt[tc->count].mark = mark;
         strncpy(tc->tt[tc->count].name, name, MAX_LANGTH-1);
         tc->count++;
-    } 
+    }
 }
 
 void recode_show(void)
@@ -116,9 +116,9 @@ void recode_show(void)
         {
             tc->tt[i].name[MAX_LANGTH-1]='\0';
 
-            printk(KERN_CRIT"%03d time:%8u, diff:%8u, %s, %d\n", 
-                i, 
-                tc->tt[i].timestamp_us, 
+            printk(KERN_CRIT"%03d time:%8u, diff:%8u, %s, %d\n",
+                i,
+                tc->tt[i].timestamp_us,
                 tc->tt[i].timestamp_us-tc->tt[i?i-1:i].timestamp_us,
                 tc->tt[i].name,
                 tc->tt[i].mark);
@@ -127,7 +127,7 @@ void recode_show(void)
         printk(KERN_CRIT"Total cost:%8u(us)\n",  tc->tt[tc->count-1].timestamp_us - tc->tt[0].timestamp_us );
     }
 
-    Chip_Inv_Cache_Range(RECORD_BL_ADDR, RECORD_ADDR - RECORD_BL_ADDR);
+    Chip_Inv_Cache_Range(RECORD_BL_ADDR, sizeof(struct timecrecord));
     tc = (struct timecrecord *) (RECORD_BL_ADDR); // IMI SRAM
     if( tc->count <= MAX_RECORD && tc->count>0)
     {
@@ -136,9 +136,9 @@ void recode_show(void)
         {
             tc->tt[i].name[MAX_LANGTH-1]='\0';
 
-            printk(KERN_CRIT"%03d time:%8u, diff:%8u, %s, %d\n", 
-                i, 
-                tc->tt[i].timestamp_us, 
+            printk(KERN_CRIT"%03d time:%8u, diff:%8u, %s, %d\n",
+                i,
+                tc->tt[i].timestamp_us,
                 tc->tt[i].timestamp_us-tc->tt[i?i-1:i].timestamp_us,
                 tc->tt[i].name,
                 tc->tt[i].mark);
@@ -155,9 +155,9 @@ void recode_show(void)
         {
             tc->tt[i].name[MAX_LANGTH-1]='\0';
 
-            printk(KERN_CRIT"%03d time:%8u, diff:%8u, %s, %d\n", 
-                i, 
-                tc->tt[i].timestamp_us, 
+            printk(KERN_CRIT"%03d time:%8u, diff:%8u, %s, %d\n",
+                i,
+                tc->tt[i].timestamp_us,
                 tc->tt[i].timestamp_us-tc->tt[i?i-1:i].timestamp_us,
                 tc->tt[i].name,
                 tc->tt[i].mark);
