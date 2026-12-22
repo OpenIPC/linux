@@ -89,7 +89,13 @@ static const struct xm_wifi_slot xm_wifi_slots[] = {
 		.pad_val = 0x100 | GPIO_MUX1_EN,
 		.clk_phase_reg = 0xc30,
 		.off_ms = 10, .on_ms = 10,
-		.pll = XM_PLL_FRAC, .div_reg = 0x3c, .div_bits = 0x2900,
+		/*
+		 * 0xb00 as this wifi_pdn.ko writes, not slot 1's 0x2900. Here
+		 * bit 8 enables the clock and bit 9 is the only other bit that
+		 * latches; 0x2900 leaves bit 9 clear, which the vendor does not
+		 * (builder#316, where the SSV6020 then failed -84).
+		 */
+		.pll = XM_PLL_FRAC, .div_reg = 0x3c, .div_bits = 0xb00,
 	},
 	{	/* wifi_pdn.ko (sdio0_wifi) of an X3-WQ-B / X3-WR-B, V5.00.R02 */
 		.name = "xm533", .slot = 0,
