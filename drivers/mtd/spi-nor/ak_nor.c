@@ -2910,6 +2910,8 @@ static void sfc_nor_unlock(struct spi_nor *nor)
         buf[0] = sr[0] & ~mask & ~0x03;
         buf[1] = sr[1] & ~0x41;
         sfc_nor_unlock_wrreg(nor, 0x01, buf, sr2f ? 2 : 1);
+        if (sr2f && (sfc_nor_unlock_rdreg(nor, 0x05) & mask))
+            sfc_nor_unlock_wrreg(nor, 0x01, buf, 1);
         if (sr2f && (sfc_nor_unlock_rdreg(nor, 0x35) & 0x41))
             sfc_nor_unlock_wrreg(nor, 0x31, &buf[1], 1);
     }

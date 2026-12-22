@@ -1883,6 +1883,8 @@ static void ak_spiflash_unlock(struct ak_spiflash *flash)
 		buf[0] = sr[0] & ~mask & ~0x03;
 		buf[1] = sr[1] & ~0x41;
 		ak_spiflash_wrreg(flash, OPCODE_WRSR1, buf, sr2f ? 2 : 1);
+		if (sr2f && (ak_spiflash_rdreg(flash, OPCODE_RDSR1) & mask))
+			ak_spiflash_wrreg(flash, OPCODE_WRSR1, buf, 1);
 		if (sr2f && (ak_spiflash_rdreg(flash, OPCODE_RDSR2) & 0x41))
 			ak_spiflash_wrreg(flash, OPCODE_WRSR2, &buf[1], 1);
 	}
