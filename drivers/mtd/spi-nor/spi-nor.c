@@ -1458,14 +1458,8 @@ static u64 spi_nor_generic_sfdp_size(struct spi_nor *nor, bool *sect_4k)
 
 static bool spi_nor_id_is_spinand(const u8 *id)
 {
-	int skip, nodummy;
-
-	for (skip = 0; skip < 2; skip++)
-		for (nodummy = 0; nodummy < 2; nodummy++)
-			if (openipc_spinand_find(id + skip,
-						 SPI_NOR_MAX_ID_LEN - skip, nodummy))
-				return true;
-	return false;
+	return openipc_spinand_find(id, SPI_NOR_MAX_ID_LEN, 1) ||
+	       openipc_spinand_find(id + 1, SPI_NOR_MAX_ID_LEN - 1, 0);
 }
 
 static const struct flash_info *spi_nor_generic_info(struct spi_nor *nor, const u8 *id)
@@ -2286,7 +2280,7 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 	bool sr2f, wps, xmc;
 
 	xmc = id[0] == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
-					  id[1] == 0x50 || id[1] == 0x70);
+					  id[1] == 0x50);
 	sr2f = id[0] == UNLOCK_MID_WINBOND || id[0] == UNLOCK_MID_GD || xmc ||
 	       id[0] == UNLOCK_MID_XTX || id[0] == UNLOCK_MID_FM ||
 	       id[0] == UNLOCK_MID_ZBIT || id[0] == UNLOCK_MID_BOYA ||
@@ -2295,8 +2289,7 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 	       id[0] == UNLOCK_MID_DQ || id[0] == UNLOCK_MID_XD ||
 	       id[0] == UNLOCK_MID_FIDELIX || id[0] == UNLOCK_MID_DOSILICON;
 	wps = id[0] == UNLOCK_MID_WINBOND || xmc;
-	clear = (sr2f || (id[0] == UNLOCK_MID_XMC && id[1] != 0x60)) ?
-		0xfc : 0xbc;
+	clear = sr2f ? 0xfc : 0xbc;
 	bp = clear & 0x7c;
 	if (id[0] == UNLOCK_MID_GD && id[1] == 0x40 && id[2] == 0x19) {
 		clear = 0xbc;
@@ -2321,6 +2314,11 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 		nor->cmd_buf[0] = sr1 & ~clear & ~(SR_WIP | SR_WEL);
 		nor->cmd_buf[1] = sr2 & ~0x41;
 		err |= spi_nor_unlock_write(nor, SPINOR_OP_WRSR, sr2f ? 2 : 1);
+		now = sr2f ? spi_nor_unlock_read(nor, SPINOR_OP_RDSR) : 0;
+		if (now > 0 && (now & clear)) {
+			nor->cmd_buf[0] = sr1 & ~clear & ~(SR_WIP | SR_WEL);
+			err |= spi_nor_unlock_write(nor, SPINOR_OP_WRSR, 1);
+		}
 		now = sr2f ? spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR2) : 0;
 		if (now > 0 && (now & 0x41)) {
 			nor->cmd_buf[0] = sr2 & ~0x41;
