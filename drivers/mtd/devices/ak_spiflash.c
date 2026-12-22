@@ -2020,6 +2020,8 @@ static void ak_spiflash_unlock(struct ak_spiflash *flash)
         v[0] = sr[0] & ~mask & ~0x03;
         v[1] = sr[1] & ~0x41;
         ak_spiflash_wrreg(flash, OPCODE_WRSR1, v, sr2 && !one ? 2 : 1);
+        if (sr2 && (ak_spiflash_rdreg(flash, OPCODE_RDSR1) & mask))
+            ak_spiflash_wrreg(flash, OPCODE_WRSR1, v, 1);
         if (sr2 && (ak_spiflash_rdreg(flash, OPCODE_RDSR2) & 0x41))
             ak_spiflash_wrreg(flash, OPCODE_WRSR2, &v[1], 1);
     }
