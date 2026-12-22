@@ -531,7 +531,7 @@ void DrvPWMSetPeriod(struct mstar_pwm_chip *ms_chip, U8 u8Id, U32 u32Val)
     U32 u32PwmOffs = 0;
 
     DrvPWMGetGrpAddr(ms_chip,&U32PwmAddr,&u32PwmOffs,u8Id);
-    MDEV_PWM_SetClock();
+    MDEV_PWM_SetClock(ms_chip);
     u32Period=(U32)(clk_get_rate(ms_chip->clk))/u32FrqHz;
 
     //[APN] range 2<=Period<=262144
@@ -548,7 +548,7 @@ void DrvPWMSetPeriod(struct mstar_pwm_chip *ms_chip, U8 u8Id, U32 u32Val)
 
     OUTREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_PERIOD_L, (u32Period&0xFFFF));
     OUTREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_PERIOD_H, ((u32Period>>16)&0x3));
-    OUTREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_DIV, (u16Div & 0xFFFF));
+    //OUTREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_DIV, (u16Div & 0xFFFF));
 
     _pwmPeriod[u8Id] = u32Period;
 }
@@ -565,12 +565,12 @@ void DrvPWMGetPeriod(struct mstar_pwm_chip *ms_chip, U8 u8Id, U32* pu32Val)
     {
         _pwmPeriod[u8Id] = u32Period;
     }
-    u16Div = INREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_DIV) + 1;
+    //u16Div = INREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_DIV) + 1;
 
     *pu32Val = 0;
     if (u32Period)
     {
-        *pu32Val = (U32)(clk_get_rate(ms_chip->clk))/(u32Period+1) * u16Div;
+        *pu32Val = (U32)(clk_get_rate(ms_chip->clk))/(u32Period+1);
     }
 }
 #endif
@@ -670,9 +670,6 @@ void DrvPWMEnable(struct mstar_pwm_chip *ms_chip, U8 u8Id, U8 u8Val)
 
     if(u8Val)
     {
-#ifdef CONFIG_PWM_NEW
-        CLRREG16(U32PwmAddr + u16REG_SW_RESET, BIT0<<u8Id);
-#else
         if (u32DutyL || u32DutyH)
         {
             CLRREG16(U32PwmAddr + u16REG_SW_RESET, BIT0<<u8Id);
@@ -681,7 +678,6 @@ void DrvPWMEnable(struct mstar_pwm_chip *ms_chip, U8 u8Id, U8 u8Val)
         {
             SETREG16(U32PwmAddr + u16REG_SW_RESET, BIT0<<u8Id);
         }
-#endif
     }
     else
     {
@@ -953,7 +949,7 @@ int DrvPWMSetEnd(struct mstar_pwm_chip *ms_chip, U8 u8Id, U8 u8DutyId, U32 u32Va
 int DrvPWMSetEndToReg(struct mstar_pwm_chip *ms_chip, U8 u8Id, U8 u8DutyArgNum)
 {
 	U8 arg_no;
-	for(arg_no=0; arg_no < u8DutyArgNum; arg_no++)
+	for(arg_no=0; arg_no <= u8DutyArgNum; arg_no++)
 	{
 		if (0 == arg_no) {
 			OUTREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_DUTY_L, (_pwmDuty[u8Id][arg_no]&0xFFFF));
@@ -991,7 +987,7 @@ int DrvPWMSetBegin(struct mstar_pwm_chip *ms_chip, U8 u8Id, U8 u8ShftId, U32 u32
 int DrvPWMSetBeginToReg(struct mstar_pwm_chip *ms_chip, U8 u8Id, U8 u8ShftArgNum)
 {
     U8 arg_no;
-    for(arg_no=0; arg_no < u8ShftArgNum; arg_no++)
+    for(arg_no=0; arg_no <= u8ShftArgNum; arg_no++)
     {
         if (0 == arg_no) {
             OUTREG16(ms_chip->base + (u8Id*0x80) + u16REG_PWM_SHIFT_L, (_pwmShft[u8Id][arg_no]&0xFFFF));
