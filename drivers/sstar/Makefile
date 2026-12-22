@@ -5,6 +5,7 @@ ifneq ($(CONFIG_CAM_CLK),y)
 obj-y += clk/
 endif
 obj-$(CONFIG_SS_VOLTAGE_CTRL) += voltage/
+obj-$(CONFIG_SS_VOLTAGE_IDAC_CTRL) += voltage_idac/
 obj-$(CONFIG_MS_BDMA) += bdma/
 obj-$(CONFIG_MS_MOVE_DMA) += movedma/
 obj-y += msys/

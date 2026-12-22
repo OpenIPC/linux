@@ -27,6 +27,13 @@
 #ifdef CONFIG_SS_VOLTAGE_CTRL_WITH_OSC
 int sync_core_voltage_with_OSC_and_TEMP(const char *name, int useTT);
 #endif
+
+#ifdef CONFIG_SS_VOLTAGE_IDAC_CTRL
+int get_lv_voltage(const char *name);
+int get_tt_voltage(const char *name);
+int sync_voltage_with_OSCandTemp(const char *name, int useTT);
+#endif
+
 int  set_core_voltage(const char *name, VOLTAGE_DEMANDER_E demander, int mV);
 int  get_core_voltage(const char *name, int *mV);
 int  core_voltage_available(const char *name, unsigned int **voltages, unsigned int *num);
