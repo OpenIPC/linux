@@ -791,6 +791,12 @@ static void ingenic_spi_norflash_unlock(struct sfc_flash *flash, unsigned int id
 	r = sr[1];
 	sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
 	sr[1] = sr2 ? ingenic_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr2 && (sr[0] & mask)) {
+		sr[0] &= ~mask;
+		ingenic_spi_norflash_write_reg(flash, 0x01, sr, 1);
+		sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
+		sr[1] = ingenic_spi_norflash_read_reg(flash, 0x35);
+	}
 	if (sr[1] & 0x41) {
 		ingenic_spi_norflash_write_reg(flash, 0x31, &r, 1);
 		sr[1] = ingenic_spi_norflash_read_reg(flash, 0x35);
