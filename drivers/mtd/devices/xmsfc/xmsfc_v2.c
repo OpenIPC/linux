@@ -259,6 +259,9 @@ static void xmsfc_unlock(unsigned int jedec)
 			else
 				xmsfc_unlock_write(SPI_NOR_CMD_WRITE_ST,
 						   sr1 & ~mask & ~0x03, 1);
+			if (sr2f && (xmsfc_unlock_read(SPI_NOR_CMD_READ_ST) & mask))
+				xmsfc_unlock_write(SPI_NOR_CMD_WRITE_ST,
+						   sr1 & ~mask & ~0x03, 1);
 			if (sr2f && (xmsfc_unlock_read(SPI_NOR_CMD_READ_ST2) & 0x41))
 				xmsfc_unlock_write(0x31, sr2 & ~0x41, 1);
 		}
