@@ -27,8 +27,11 @@
 #include <linux/mutex.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
+#include <linux/sizes.h>
+#include <linux/log2.h>
 #include <asm/uaccess.h>
 #include <asm/irq.h>
 #include <asm/io.h>
@@ -601,6 +604,212 @@ static void dump_cloner_params(struct burner_params *params)
 }
 #endif
 
+static int ingenic_spi_norflash_sfdp(struct sfc_flash *flash, u32 addr, u8 *buf, int len)
+{
+	struct sfc_cdt cdt[NOR_READ_QUAD + 1];
+	struct sfc_cdt_xfer xfer;
+
+	cdt[NOR_READ_QUAD].link = CMD_LINK(0, ROW_ADDR, TM_STD_SPI);
+	cdt[NOR_READ_QUAD].xfer = CMD_XFER(3, DISABLE, 8, ENABLE, 0x5a);
+	cdt[NOR_READ_QUAD].staExp = 0;
+	cdt[NOR_READ_QUAD].staMsk = 0;
+	write_cdt(flash->sfc, cdt, NOR_READ_QUAD, NOR_READ_QUAD);
+
+	memset(&xfer, 0, sizeof(xfer));
+	xfer.cmd_index = NOR_READ_QUAD;
+	xfer.rowaddr = addr;
+	xfer.dataen = ENABLE;
+	xfer.config.datalen = len;
+	xfer.config.data_dir = GLB0_TRAN_DIR_READ;
+	xfer.config.ops_mode = CPU_OPS;
+	xfer.config.buf = buf;
+	return sfc_sync_cdt(flash->sfc, &xfer);
+}
+
+static u64 ingenic_spi_norflash_sfdp_size(struct sfc_flash *flash)
+{
+	u8 hdr[8], ph[8], bfpt[8];
+	u32 dw2, ptp;
+	int i, n;
+
+	if (ingenic_spi_norflash_sfdp(flash, 0, hdr, sizeof(hdr)) ||
+	    memcmp(hdr, "SFDP", 4))
+		return 0;
+	n = hdr[6] + 1;
+	for (i = 0; i < n && i < 8; i++) {
+		if (ingenic_spi_norflash_sfdp(flash, 8 + i * 8, ph, sizeof(ph)))
+			return 0;
+		if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+			continue;
+		ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+		if (ingenic_spi_norflash_sfdp(flash, ptp, bfpt, sizeof(bfpt)))
+			return 0;
+		dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+		if (dw2 & BIT(31))
+			return (dw2 & 0x7fffffff) < 64 ? (1ULL << (dw2 & 0x7fffffff)) >> 3 : 0;
+		return ((u64)dw2 + 1) >> 3;
+	}
+	return 0;
+}
+
+static int ingenic_spi_norflash_generic(struct sfc_flash *flash, unsigned int chip_id)
+{
+	struct spi_nor_info *info = &burner_params->spi_nor_info;
+	const char *how = "its SFDP";
+	u8 cap = chip_id & 0xff;
+	int addr;
+	u64 size;
+
+	size = ingenic_spi_norflash_sfdp_size(flash);
+	if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
+		how = "its JEDEC id";
+		size = 0;
+		if (cap >= 0x14 && cap <= 0x1c)
+			size = 1ULL << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			size = 1ULL << (cap - 6);
+	}
+	if (!size) {
+		dev_err(flash->dev, "JEDEC id %06x: no SFDP and no size in the id\n", chip_id);
+		return -EINVAL;
+	}
+	addr = size > SZ_16M ? 4 : 3;
+	snprintf(info->name, sizeof(info->name), "jedec-%06x", chip_id);
+	info->id = chip_id;
+	info->read_standard.cmd = SPINOR_OP_READ;
+	info->read_standard.addr_nbyte = addr;
+	info->read_quad = info->read_standard;
+	info->write_standard = write_standard_table;
+	info->write_standard.addr_nbyte = addr;
+	info->write_quad = info->write_standard;
+	info->sector_erase_32k = sector_erase_table_32k;
+	info->sector_erase_32k.addr_nbyte = addr;
+	info->sector_erase_64k = sector_erase_table_64k;
+	info->sector_erase_64k.addr_nbyte = addr;
+	info->wr_en = wr_en_table;
+	info->en4byte = en4byte_table;
+	info->enotp = enotp_table;
+	info->exotp = exotp_table;
+	info->quad_set = quad_set_table;
+	info->quad_get = quad_get_table;
+	info->busy = busy_table;
+	info->addr_ops_mode = addr == 4;
+	info->tCHSH = 5;
+	info->tSLCH = 5;
+	info->tSHSL_RD = 20;
+	info->tSHSL_WR = 20;
+	info->chip_size = size;
+	info->page_size = 256;
+	info->erase_size = SZ_64K;
+	info->addr_len = addr;
+	info->chip_erase_cmd = SPINOR_OP_CHIP_ERASE;
+	dev_info(flash->dev, "JEDEC id %06x is not in the table: %llu KiB from %s\n",
+		 chip_id, (unsigned long long)(size >> 10), how);
+	return 0;
+}
+
+static int ingenic_spi_norflash_reg(struct sfc_flash *flash, u8 cmd, u8 *buf,
+				    int len, int dir)
+{
+	struct sfc_cdt cdt[NOR_READ_QUAD + 1];
+	struct sfc_cdt_xfer xfer;
+	int en = len ? ENABLE : DISABLE;
+
+	cdt[NOR_READ_QUAD].link = CMD_LINK(0, DEFAULT_ADDRMODE, TM_STD_SPI);
+	cdt[NOR_READ_QUAD].xfer = CMD_XFER(0, DISABLE, 0, en, cmd);
+	cdt[NOR_READ_QUAD].staExp = 0;
+	cdt[NOR_READ_QUAD].staMsk = 0;
+	write_cdt(flash->sfc, cdt, NOR_READ_QUAD, NOR_READ_QUAD);
+
+	memset(&xfer, 0, sizeof(xfer));
+	xfer.cmd_index = NOR_READ_QUAD;
+	xfer.dataen = en;
+	xfer.config.datalen = len;
+	xfer.config.data_dir = dir;
+	xfer.config.ops_mode = CPU_OPS;
+	xfer.config.buf = buf;
+	return sfc_sync_cdt(flash->sfc, &xfer);
+}
+
+static u8 ingenic_spi_norflash_read_reg(struct sfc_flash *flash, u8 cmd)
+{
+	u8 r[4];
+
+	if (ingenic_spi_norflash_reg(flash, cmd, r, 1, GLB0_TRAN_DIR_READ))
+		return 0xff;
+	return r[0];
+}
+
+static void ingenic_spi_norflash_write_reg(struct sfc_flash *flash, u8 cmd,
+					   const u8 *buf, int len)
+{
+	u8 w[4] = { 0 };
+	int i;
+
+	if (len)
+		memcpy(w, buf, len);
+	ingenic_spi_norflash_reg(flash, SPINOR_OP_WREN, NULL, 0, GLB0_TRAN_DIR_WRITE);
+	ingenic_spi_norflash_reg(flash, cmd, w, len, GLB0_TRAN_DIR_WRITE);
+	for (i = 0; i < 1000; i++) {
+		if (!(ingenic_spi_norflash_read_reg(flash, SPINOR_OP_RDSR) & 1))
+			break;
+		usleep_range(1000, 2000);
+	}
+}
+
+static void ingenic_spi_norflash_unlock(struct sfc_flash *flash, unsigned int id)
+{
+	const u8 mfr = id >> 16, dev = id >> 8;
+	const int xmc = mfr == 0x20 &&
+			(dev == 0x40 || dev == 0x41 || dev == 0x50);
+	int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
+			mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
+			mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+	u8 mask = sr2 && (id & 0xffffff) != 0xc84019 ? 0xfc : 0xbc;
+	u8 sr[2], r = 0;
+
+	if (((mfr == 0xef || xmc) && (r = ingenic_spi_norflash_read_reg(flash, 0x15)) != 0xff &&
+	     r & BIT(2)) ||
+	    (mfr == 0xc2 && (r = ingenic_spi_norflash_read_reg(flash, 0x2b)) != 0xff && r & BIT(7)) ||
+	    mfr == 0xbf) {
+		ingenic_spi_norflash_write_reg(flash, 0x98, NULL, 0);
+		if (mfr != 0xc2 && mfr != 0xbf) {
+			r &= ~BIT(2);
+			ingenic_spi_norflash_write_reg(flash, 0x11, &r, 1);
+		}
+	}
+	sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
+	sr[1] = sr2 ? ingenic_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr[1] == 0xff) {
+		sr2 = 0;
+		mask = 0xbc;
+		sr[1] = 0;
+	}
+	if (sr[0] == 0xff || (!(sr[0] & mask) && !(sr[1] & 0x41)))
+		return;
+	pr_info("ingenic_sfc: write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
+	sr[0] &= ~mask;
+	sr[1] &= ~0x41;
+	ingenic_spi_norflash_write_reg(flash, 0x01, sr, sr2 ? 2 : 1);
+	r = sr[1];
+	sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
+	sr[1] = sr2 ? ingenic_spi_norflash_read_reg(flash, 0x35) : 0;
+	if (sr2 && (sr[0] & mask)) {
+		sr[0] &= ~mask;
+		ingenic_spi_norflash_write_reg(flash, 0x01, sr, 1);
+		sr[0] = ingenic_spi_norflash_read_reg(flash, 0x05);
+		sr[1] = ingenic_spi_norflash_read_reg(flash, 0x35);
+	}
+	if (sr[1] & 0x41) {
+		ingenic_spi_norflash_write_reg(flash, 0x31, &r, 1);
+		sr[1] = ingenic_spi_norflash_read_reg(flash, 0x35);
+	}
+	if ((sr[0] & mask) || (sr[1] & 0x41))
+		pr_warn("ingenic_sfc: still write-protected (SR %02x %02x): WP# held low?\n",
+			sr[0], sr[1]);
+}
+
 static int ingenic_spi_norflash_get_params(struct sfc_flash *flash)
 {
 	int i = 0;
@@ -657,10 +866,10 @@ static int ingenic_spi_norflash_get_params(struct sfc_flash *flash)
 
 	if(i == burner_params->spi_nor_info_size)
 	{
-		if((chip_id != 0)&&(chip_id != 0xff))
+		if((chip_id != 0)&&(chip_id < 0xffffff))
 		{
-			printk("ingenic: Unsupported ID %x\n", chip_id);
-			return EINVAL;
+			if (ingenic_spi_norflash_generic(flash, chip_id))
+				return EINVAL;
 		}else{
 			printk("read or write error! Unsupported ID %x\n", chip_id);
 			return EINVAL;
@@ -967,6 +1176,8 @@ int ingenic_sfc_nor_probe(struct sfc_flash *flash)
 	if (ret)
 		goto err_nor_params;
 
+	ingenic_spi_norflash_unlock(flash, sfc_nor_read_id(flash));
+
 	/* Update to private CDT table */
 	flash->create_cdt_table(flash, UPDATE_CDT);
 
@@ -1017,11 +1228,26 @@ int ingenic_sfc_nor_probe(struct sfc_flash *flash)
 		}
 	}
 
-	ret = mtd_device_parse_register(&flash->mtd, NULL, NULL, NULL, 0);
+	/* firmware.bin: its own partitions, not the command line's */
+	ret = mtd_split_layout_register(&flash->mtd);
+	if (ret == -EBUSY) {
+		/*
+		 * Partitions of flash->mtd are still listed: the probe goes on as
+		 * registered, so the driver stays bound and flash is not freed
+		 * under them (the caller frees it on any error).
+		 */
+		dev_err(flash->dev, "split NOR layout left partitions behind\n");
+		ret = 0;
+	} else if (ret < 0)
+		dev_warn(flash->dev, "split NOR layout not registered (%d), "
+			 "taking the command line's partitions\n", ret);
 	if (ret) {
-		ret = -ENODEV;
-		dev_err(flash->dev, "Failed to parse register!\n");
-		goto err_parse_register;
+		ret = mtd_device_parse_register(&flash->mtd, NULL, NULL, NULL, 0);
+		if (ret) {
+			ret = -ENODEV;
+			dev_err(flash->dev, "Failed to parse register!\n");
+			goto err_parse_register;
+		}
 	}
 
 	flash->attr_group = &sfc_norflash_info_attr_group;

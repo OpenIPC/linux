@@ -12,6 +12,31 @@ menuconfig MTD
 
 if MTD
 
+config OPENIPC_FLASH_WIDTH
+	int "SPI flash data lines: 1, 2 (dual output) or 4 (the driver's own)"
+	range 1 4
+	default 1
+	help
+	  OpenIPC's flash width, OPENIPC_FLASH_WIDTH in its U-Boot. 1 reads
+	  and programs the SPI NOR and NAND on one line; 2 lets reads use
+	  dual output (0x3B), never dual I/O; 4 leaves each driver its own
+	  choice, quad included. Below 4, programs stay single-line.
+
+config OPENIPC_FLASH_READ_HZ
+	int "Highest SPI flash clock for reads, in Hz"
+	default 50000000
+	help
+	  OpenIPC's OPENIPC_FLASH_READ_HZ in its U-Boot: no SPI NOR or NAND
+	  read runs faster, whatever the chip table or device tree allows.
+	  A plain READ (0x03) is also held to 33 MHz.
+
+config OPENIPC_FLASH_WRITE_HZ
+	int "Highest SPI flash clock for program and erase, in Hz"
+	default 25000000
+	help
+	  OpenIPC's OPENIPC_FLASH_WRITE_HZ in its U-Boot: the cap for
+	  program, erase and register writes.
+
 config MTD_TESTS
 	tristate "MTD tests support (DANGEROUS)"
 	depends on m
@@ -72,6 +97,20 @@ config MTD_REDBOOT_PARTS_READONLY
 	  'FIS directory' images, enable this option.
 
 endif # MTD_REDBOOT_PARTS
+
+config MTD_SPLIT_LAYOUT
+	bool "OpenIPC split NOR layout, without a device tree"
+	depends on MTD=y && MTD_BLOCK=y
+	select CRC32
+	help
+	  When the NOR flash holds OpenIPC's firmware.bin (a uImage, then the
+	  root squashfs at the next 64 KiB boundary) at any 64 KiB boundary
+	  behind the bootloader and its 64K environment, register boot, env,
+	  firmware and, inside it, kernel, rootfs and rootfs_data from the
+	  images themselves, and mount the root from that rootfs whatever
+	  MTD root= the bootloader passes. Any other contents of the flash
+	  keep the driver's usual partitions. Only drivers that call
+	  mtd_split_layout_register() take part.
 
 config MTD_CMDLINE_PARTS
 	tristate "Command line partition table parsing"
