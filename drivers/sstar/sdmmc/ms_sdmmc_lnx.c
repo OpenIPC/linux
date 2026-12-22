@@ -120,6 +120,9 @@ static BOOL_T   gb_Sdio_Use_1bit[3]         = {FALSE, FALSE, FALSE};
 static U16_T    gu16_MieIntNoSlot[3]        = {0};
 static U16_T    gu16_CdzIntNoSlot[3]        = {0};
 U32_T gu32_SdmmcClk[3]                      = {0};
+U32_T gu32_EnClkPhase[3]                    = {0};
+U32_T gu32_TXClkPhase[3]                    = {0};
+U32_T gu32_RXClkPhase[3]                    = {0};
 BOOL_T gb_Sdio_Dis_Intr_By_IP[3]            = {FALSE, FALSE, FALSE};
 static U32_T    gu32_SupportSD30[3]         = {0};
 static U32_T    gu32_SdmmcStatus[3]         = {EV_OTHER_ERR, EV_OTHER_ERR, EV_OTHER_ERR};
@@ -141,6 +144,7 @@ static IntSourceStruct  gst_IntSourceSlot[3];
 static spinlock_t g_RegLockSlot[3];
 
 static volatile IpType geIpTypeIp[3] = {IP_0_TYPE, IP_1_TYPE, IP_2_TYPE};
+u32 gu32_SlotEnPwrHighValid[3]       = {0, 0, 0};
 
 #if defined(CONFIG_OF)
 
@@ -1454,6 +1458,10 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
     U32_T u32_RemovableSlot[3];
     U32_T u32_Sdio_Use_1bit[3] = {FALSE, FALSE, FALSE};
     U32_T u32_Sdio_dis_intr[3] = {FALSE, FALSE, FALSE};
+    U32_T u32_EnClkPhase[3] = {0};
+    U32_T u32_TXClkPhase[3] = {0};
+    U32_T u32_RXClkPhase[3] = {0};
+    U32_T u32_EnPwrHighValid[3] = {0};
 #ifdef CONFIG_CAM_CLK
     U32_T SdmmcClk = 0;
 #endif
@@ -1556,6 +1564,24 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
         pr_err(">> [sdmmc] Warn: Could not get dts [slot-sdio-dis-intr] option!\n");
     }
 
+    if (of_property_read_u32_array(p_dev->dev.of_node, "slot-en-clk-phase", (U32_T *)u32_EnClkPhase, u32_SlotNums))
+    {
+        pr_err(">> [sdmmc] Warn: Could not get dts [slot-en-clk-phase] option!\n");
+    }
+
+    if (of_property_read_u32_array(p_dev->dev.of_node, "slot-tx-clk-phase", (U32_T *)u32_TXClkPhase, u32_SlotNums))
+    {
+        pr_err(">> [sdmmc] Warn: Could not get dts [slot-tx-clk-phase] option!\n");
+    }
+
+    if (of_property_read_u32_array(p_dev->dev.of_node, "slot-rx-clk-phase", (U32_T *)u32_RXClkPhase, u32_SlotNums))
+    {
+        pr_err(">> [sdmmc] Warn: Could not get dts [slot-rx-clk-phase] option!\n");
+    }
+
+    if (of_property_read_u32_array(p_dev->dev.of_node, "slot-en-pwr-high-valid", (U32_T *)u32_EnPwrHighValid, u32_SlotNums))
+        pr_err(">> [sdmmc] Warn: Could not get dts [slot-en-pwr-high-valid] option!\n");
+
     //
     gu8_SlotNums = (U8_T)u32_SlotNums;
     gb_ReverseCDZ = (BOOL_T)u32_ReverseCDZ;
@@ -1606,6 +1632,10 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
         gb_RemovableSlot[eSlot] = (BOOL_T)u32_RemovableSlot[eSlot];
         gb_Sdio_Use_1bit[eSlot] = (BOOL_T)u32_Sdio_Use_1bit[eSlot];
         gb_Sdio_Dis_Intr_By_IP[ge_IPOrderSlot[eSlot]] = (BOOL_T)u32_Sdio_dis_intr[eSlot];
+        gu32_EnClkPhase[ge_IPOrderSlot[eSlot]] = u32_EnClkPhase[eSlot] & 0x3;
+        gu32_TXClkPhase[ge_IPOrderSlot[eSlot]] = u32_TXClkPhase[eSlot] & 0x3;
+        gu32_RXClkPhase[ge_IPOrderSlot[eSlot]] = u32_RXClkPhase[eSlot] & 0x3;
+        gu32_SlotEnPwrHighValid[ge_IPOrderSlot[eSlot]] = u32_EnPwrHighValid[eSlot];
 
         // MIE irq depend on which IP
         gu16_MieIntNoSlot[eSlot] = of_irq_get_byname(p_dev->dev.of_node, gu8_mie_irq_name[u32_IPOrderSlot[eSlot]]);
@@ -1632,6 +1662,9 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
     pr_sd_dbg(">> [sdmmc] gb_Sdio_Dis_Intr_By_IP[0-2]= %u, %u, %u \n", gb_Sdio_Dis_Intr_By_IP[0], gb_Sdio_Dis_Intr_By_IP[1], gb_Sdio_Dis_Intr_By_IP[2]);
     pr_sd_dbg(">> [sdmmc] MieIntNoSlot[0-2]= %u, %u, %u \n", gu16_MieIntNoSlot[0], gu16_MieIntNoSlot[1], gu16_MieIntNoSlot[2]);
     pr_sd_dbg(">> [sdmmc] CdzIntNoSlot[0-2]= %u, %u, %u \n", gu16_CdzIntNoSlot[0], gu16_CdzIntNoSlot[1], gu16_CdzIntNoSlot[2]);
+    pr_sd_dbg(">> [sdmmc] gu32_EnClkPhase[0-2]= %u, %u, %u \n", gu32_EnClkPhase[0], gu32_EnClkPhase[1], gu32_EnClkPhase[2]);
+    pr_sd_dbg(">> [sdmmc] gu32_TXClkPhase[0-2]= %u, %u, %u \n", gu32_TXClkPhase[0], gu32_TXClkPhase[1], gu32_TXClkPhase[2]);
+    pr_sd_dbg(">> [sdmmc] gu32_RXClkPhase[0-2]= %u, %u, %u \n", gu32_RXClkPhase[0], gu32_RXClkPhase[1], gu32_RXClkPhase[2]);
 
 #ifdef CONFIG_CAM_CLK
     //
