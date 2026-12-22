@@ -243,6 +243,7 @@ struct emac_handle
     struct device *mstar_class_emac_device;
 #if MSTAR_EMAC_NAPI
     struct napi_struct napi;
+    int napi_on;
 #else
     spinlock_t mutexRXInt;
 #endif
