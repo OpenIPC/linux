@@ -2839,7 +2839,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	const u8 *id = nor->info->id;
 	const u8 mfr = id[0], dev = id[1];
 	const bool xmc = mfr == 0x20 &&
-			 (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+			 (dev == 0x40 || dev == 0x41 || dev == 0x50);
 	const bool sr2 = xmc || mfr == 0xef || mfr == 0xc8 || mfr == 0x5e ||
 			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
