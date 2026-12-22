@@ -3418,6 +3418,10 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		} else {
 			ret |= spi_nor_write_sr1_and_check(nor, sr1);
 		}
+		if (sr2_mfr && !spi_nor_read_sr(nor, buf) && (buf[0] & mask)) {
+			buf[0] = sr1;
+			ret = spi_nor_wp_reg(nor, SPINOR_OP_WRSR, buf, 1, false);
+		}
 	}
 
 	if (sr[2] & BIT(2)) {
