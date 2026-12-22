@@ -71,6 +71,11 @@
 #define RTCPWC_DIG2PWC_OPT                      0x10
     #define RTCPWC_SW_RST                       BIT8
 
+#define RTC_PWC_PWC2DIG_FLAG                    0x11
+    #define RTC_PWC_PWC2DIG_FLAG_MASK           0xFF
+#define RTC_PWC_PWC2DIG_STATE                   0x12
+    #define RTC_PWC_PWC2DIG_STATE_MASK          0xFF
+
 #define RTCPWC_DIG2PWC_RTC_TESTBUS              0x15
     #define RTCPWC_ISO_EN                       BIT0
     #define RTCPWC_CLK_1K                       BIT5

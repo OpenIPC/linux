@@ -49,6 +49,23 @@ struct hal_rtcpwc_t {
     unsigned long alarm_time;
 };
 
+enum hal_rtc_wakeup{
+    RTC_IO0_WAKEUP    = 1,
+    RTC_IO1_WAKEUP    = 2,
+    RTC_IO2_WAKEUP    = 3,
+    RTC_IO3_WAKEUP    = 4,
+    RTC_ALARM_WAKEUP  = 6,
+    RTC_WAKEUP_MAX    = 7,
+};
+
+enum hal_rtc_event{
+    RTC_IO0_STATE    = 1,
+    RTC_IO1_STATE    = 2,
+    RTC_IO2_STATE    = 3,
+    RTC_IO3_STATE    = 4,
+    RTC_STATE_MAX    = 5,
+};
+
 extern void hal_rtc_init(struct hal_rtcpwc_t *hal);
 extern int hal_rtc_read_time(struct hal_rtcpwc_t *hal, unsigned long *second);
 extern int hal_rtc_set_time(struct hal_rtcpwc_t *hal, u32 seconds);
@@ -64,5 +81,9 @@ extern u16 hal_rtc_get_sw2(struct hal_rtcpwc_t *hal);
 extern void hal_rtc_set_sw2(struct hal_rtcpwc_t *hal, u16 val);
 extern u16 hal_rtc_get_sw3(struct hal_rtcpwc_t *hal);
 extern void hal_rtc_set_sw3(struct hal_rtcpwc_t *hal, u16 val);
+extern char* hal_rtc_get_wakeup_name(struct hal_rtcpwc_t *hal);
+extern u16 hal_rtc_get_wakeup_value(struct hal_rtcpwc_t *hal);
+extern u16 hal_rtc_get_event_state(struct hal_rtcpwc_t *hal);
+extern char** hal_rtc_get_event_name(struct hal_rtcpwc_t *hal);
 
 #endif
