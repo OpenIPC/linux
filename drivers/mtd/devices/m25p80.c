@@ -1046,7 +1046,7 @@ static void m25p80_unlock(struct m25p *flash, u32 jedec_id)
 {
 	const u8 mfr = jedec_id >> 16, dev = jedec_id >> 8, cap = jedec_id;
 	const bool xmc = mfr == 0x20 &&
-			 (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+			 (dev == 0x40 || dev == 0x41 || dev == 0x50);
 	const bool sr2 = xmc || mfr == 0xef || mfr == 0xc8 || mfr == 0x5e ||
 			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
@@ -1074,6 +1074,8 @@ static void m25p80_unlock(struct m25p *flash, u32 jedec_id)
 		sr[0] &= ~mask;
 		sr[1] &= ~0x41;
 		m25p80_write_reg(flash, OPCODE_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (m25p80_read_reg(flash, OPCODE_RDSR) & mask))
+			m25p80_write_reg(flash, OPCODE_WRSR, sr, 1);
 		if (sr2 && (m25p80_read_reg(flash, 0x35) & 0x41))
 			m25p80_write_reg(flash, 0x31, &sr[1], 1);
 	}
