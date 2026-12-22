@@ -1,0 +1,125 @@
+/*
+* mercury6-ssc016a-s01a-idac.dts- Sigmastar
+*
+* Copyright (c) [2019~2020] SigmaStar Technology.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+
+ /*
+ * Memory Layout
+ * 0x20000000-0x24000000 64M Kernel
+ * 0x24000000-0x24800000 8M  system
+ * 0x24800000-0x24900000 1M  data
+ * 0x24900000-0x25000000 7M  temp0
+ * 0x25000000-0x28000000 48M temp1
+ */
+/dts-v1/;
+#include "mercury6.dtsi"
+#include "mercury6-ssc016a-s01a-demo-padmux.dtsi"
+
+/ {
+    model = "MERCURY6 SSC016A-S01A-S";
+    compatible = "sstar,mercury6";
+
+    memory {
+        reg = <0x20000000 0x06000000>;
+    };
+
+
+    chosen {
+        bootargs = "console=ttyS0,115200n8r androidboot.console=ttyS0 user_debug=31 root=/dev/mtdblock0 init=/linuxrc LX_MEM=0xfee0000 mma_heap=mma_heap_name0,miu=0,sz=0x5000000,max_start_off=0x28000000 mma_memblock_remove=1 cma=2M";
+    };
+
+    cpus {
+          cpu@0 {
+                operating-points = <
+                    /* kHz     uV */
+                    1200000  1020000
+                    1100000  1020000
+                    1000000  1020000
+                    900000   1020000
+                    800000   1020000
+                    600000   1020000
+                    400000   1020000
+                >;
+          };
+    };
+    soc {
+        cpu_power {
+            compatible = "sstar,voltage-idac-ctrl";
+            init_voltage = <950>;
+            vid_gpio = <PAD_PM_GPIO5>;
+            base_voltage = <900>;
+            tt_voltage = <1020>;
+            lv_voltage = <950>;
+            status = "ok";
+        };
+
+        core_power {
+            compatible = "sstar,voltage-idac-ctrl";
+            init_voltage = <950>;
+            vid_gpio = <PAD_PM_GPIO4>;
+            base_voltage = <900>;
+            tt_voltage = <1000>;
+            lv_voltage = <950>;
+            status = "ok";
+        };
+
+        dla_power {
+            compatible = "sstar,voltage-idac-ctrl";
+            init_voltage = <1000>;
+            status = "disable";                 //no use on this board
+        };
+
+        i2c5@5 {
+            gyro@d0 {
+                compatible = "sstar,gyro";
+                reg = <0x69>;
+                gyro_int = <PAD_GPIO15>;
+                gyro_fsync = <PAD_GPIO13>;
+            };
+        };
+
+        sdmmc {
+            compatible = "sstar,sdmmc";
+            slot-fakecdzs = <0>,<0>,<0>;
+            //BGA2-CFG
+            slot-pad-orders = <0>,<0>,<1>;
+            slot-cdzs-gpios = <PAD_SD0_CDZ>,<PAD_SD1_CDZ>,<0>;
+            slot-pwr-gpios = <PAD_SD_GPIO0>,<PAD_SD1_GPIO0>,<0>;
+            slot-sdio-use = <0>,<0>,<0>;
+            slot-removable = <1>,<1>,<1>;
+            interrupts-extended = <&ms_main_intc GIC_SPI INT_IRQ_SD IRQ_TYPE_LEVEL_HIGH>,//was INT_IRQ_SDIO
+                                  <&ms_main_intc GIC_SPI INT_IRQ_SDIO IRQ_TYPE_LEVEL_HIGH>,
+                                  <&ms_main_intc GIC_SPI INT_FIQ_SD_CDZ_0 IRQ_TYPE_LEVEL_HIGH>,
+                                  <&ms_main_intc GIC_SPI INT_FIQ_SD_CDZ_1 IRQ_TYPE_LEVEL_HIGH>,
+                                  <&ms_main_intc GIC_SPI INT_FIQ_SD_CDZ_0 IRQ_TYPE_LEVEL_HIGH>;
+            interrupt-names = "mie0_irq", "mie1_irq", "cdz_slot0_irq", "cdz_slot1_irq", "cdz_slot2_irq";
+        };
+    };
+    ipu {
+        compatible = "sstar,ipu";
+        operating-points = <
+                /* kHz     uV */
+                1000000  1000000
+                900000   1000000
+                800000   1000000
+                700000   1000000
+                600000   1000000
+                500000   1000000
+                400000   1000000
+                300000   1000000
+            >;
+        status = "ok";
+    };
+};
