@@ -321,6 +321,7 @@ int infinity_aes_crypt_pub(struct infinity_aes_op *op, u32 in_addr, u32 out_addr
     unsigned long timeout;
     unsigned int wait_min = 0, wait_max = 0;
     int bIn_atomic=0;
+    int key_id = 0;
     bIn_atomic = in_atomic();
 
     AESDMA_DBG("%s %d\n",__FUNCTION__,__LINE__);
@@ -334,18 +335,43 @@ int infinity_aes_crypt_pub(struct infinity_aes_op *op, u32 in_addr, u32 out_addr
 
     if(op->key[0]=='S' && op->key[1]=='S' && op->key[2]=='t' && op->key[3]=='a' && op->key[4]=='r' && op->key[5]=='U') //SStarU
     {
-        AESDMA_DBG("%s %d, use AES unique key\n", __FUNCTION__, __LINE__);
-        HAL_AESDMA_UseEfuseKey();
+        key_id = 1;
+        AESDMA_DBG("[%s %d] use AES key[%d]\n", __FUNCTION__, __LINE__, key_id);
+    }
+    else if(op->key[0]=='S' && op->key[1]=='S' && op->key[2]=='t' && op->key[3]=='a' && op->key[4]=='r' && op->key[5]=='V') //SStarV
+    {
+        key_id = 2;
+        AESDMA_DBG("[%s %d] use AES key[%d]\n", __FUNCTION__, __LINE__, key_id);
+    }
+    else if(op->key[0]=='S' && op->key[1]=='S' && op->key[2]=='t' && op->key[3]=='a' && op->key[4]=='r' && op->key[5]=='W') //SStarW
+    {
+        key_id = 3;
+        AESDMA_DBG("[%s %d] use AES key[%d]\n", __FUNCTION__, __LINE__, key_id);
+    }
+    else if(op->key[0]=='S' && op->key[1]=='S' && op->key[2]=='t' && op->key[3]=='a' && op->key[4]=='r' && op->key[5]=='X') //SStarX
+    {
+        key_id = 4;
+        AESDMA_DBG("[%s %d] use AES key[%d]\n", __FUNCTION__, __LINE__, key_id);
     }
     else if(op->keylen==1 && op->key[0]==E_AES_KEY_SRC_INT_CONST)
     {
-        HAL_AESDMA_UseHwKey();
+        key_id = 2;
+        AESDMA_DBG("[%s %d] use AES hardware key\n", __FUNCTION__, __LINE__);
     }
     else
     {
-        HAL_AESDMA_UseCipherKey();
+        key_id = 0;
+        AESDMA_DBG("[%s %d] use AES software key\n", __FUNCTION__, __LINE__);
         HAL_AESDMA_SetCipherKey2((U16*)op->key, op->keylen);
     }
+
+    if(HAL_AESDMA_CheckAesKey(key_id) == 0)
+    {
+        printk("[%s %d] invalid key id: %d\n", __FUNCTION__, __LINE__, key_id);
+        return -1;
+    }
+
+    HAL_AESDMA_UseAesKey(key_id);
 
     if ((op->mode == AES_MODE_CBC) || (op->mode == AES_MODE_CTR))
     {
