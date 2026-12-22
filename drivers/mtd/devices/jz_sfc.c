@@ -1237,7 +1237,6 @@ static int jz_spi_norflash_match_device(struct jz_sfc *flash)
 		generic.id = id;
 		generic.chipsize = size;
 		generic.pagesize = 256;
-		generic.erasesize = SZ_64K;
 		generic.addrsize = size > SZ_16M ? 4 : 3;
 		board_info = &generic;
 		printk("jz_sfc: JEDEC id %06x is not in the table: %llu KiB from %s\n",
