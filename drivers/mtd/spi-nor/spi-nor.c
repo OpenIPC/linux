@@ -2857,7 +2857,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	const u8 *id = nor->info->id;
 	u8 mfr = id[0];
 	bool xmc = mfr == SNOR_MFR_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
-					   id[1] == 0x50 || id[1] == 0x70);
+					   id[1] == 0x50);
 	bool sr2 = xmc || mfr == SNOR_MFR_WINBOND ||
 		   mfr == SNOR_MFR_GIGADEVICE || mfr == 0x5e ||
 		   mfr == SNOR_MFR_BOYA || mfr == SNOR_MFR_PUYA ||
@@ -2875,8 +2875,15 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		   (mfr == SNOR_MFR_XTX ? SR_WPS_EN_XTX : 0);
 	int sr[3], err;
 
-	if (spi_nor_read_wp(nor, sr2, sr3, sr) || sr[0] == 0xff || sr[1] == 0xff)
+	if (spi_nor_read_wp(nor, sr2, sr3, sr) || sr[0] == 0xff)
 		return;
+	if (sr[1] == 0xff) {
+		sr2 = false;
+		sr3 = false;
+		mask &= ~BIT(6);
+		sr[1] = 0;
+		sr[2] = 0;
+	}
 
 	write_enable(nor);
 	err = nor->write_reg(nor, SPINOR_OP_UGBLK, NULL, 0);
