@@ -130,10 +130,11 @@
 #define AESDMA_CTRL_CHAINMODE_CLEAR         (~(AESDMA_CTRL_CHAINMODE_ECB|AESDMA_CTRL_CHAINMODE_CTR|AESDMA_CTRL_CHAINMODE_CBC))
 #define AESDMA_CTRL_SW_RST                  (0x0001<<7)
 //#define AESDMA_CTRL_USE_SECRET_KEY          0x1000
-#define AESDMA_USE_SECRET_KEY_MASK          (0x0003<<5)
+#define AESDMA_USE_SECRET_KEY_MASK          (0x0007<<5)
 #define AESDMA_USE_CIPHER_KEY               0x0000
-#define AESDMA_USE_EFUSE_KEY                (0x0001<<5)
-#define AESDMA_USE_HW_KEY                   (0x0002<<5)
+#define AESDMA_USE_OTP_KEY(id)              ((id)<<5)
+
+#define AESDMA_OTP_KEY_MAX                  (4)
 
 #define XIU_STATUS_W_RDY                    0x0001
 #define XIU_STATUS_W_ERR                    0x0008
@@ -148,9 +149,8 @@ void HAL_AESDMA_WB2DMADisable(void);
 void HAL_AESDMA_ShaFromOutput(void);
 void HAL_AESDMA_ShaFromInput(void);
 void HAL_AESDMA_SetXIULength(U32 u32Size);
-void HAL_AESDMA_UseHwKey(void);
-void HAL_AESDMA_UseEfuseKey(void);
-void HAL_AESDMA_UseCipherKey(void);
+U16 HAL_AESDMA_CheckAesKey(U16 u32KeySel);
+void HAL_AESDMA_UseAesKey(U16 u32KeySel);
 void HAL_AESDMA_CipherEncrypt(void);
 void HAL_AESDMA_CipherDecrypt(void);
 void HAL_AESDMA_Enable(U16 engine);

@@ -65,19 +65,19 @@ void HAL_AESDMA_SetXIULength(U32 u32Size)
     RIU[(AESDMA_BASE_ADDR+(0x55<<1))]= (U16)(((0xffff0000)&(u32Size))>>16);
 }
 
-void HAL_AESDMA_UseHwKey(void)
+#ifndef AESDMA_USE_OTP_KEY
+#define AESDMA_USE_OTP_KEY(id)  ((id)<<5)
+#define AESDMA_OTP_KEY_MAX      (2)
+#endif
+
+U16 HAL_AESDMA_CheckAesKey(U16 u32KeySel)
 {
-    RIU[(AESDMA_BASE_ADDR+(0x79<<1))]= (((RIU[(AESDMA_BASE_ADDR+(0x79<<1))]) & (~AESDMA_USE_SECRET_KEY_MASK)) | AESDMA_USE_HW_KEY);
+    return (u32KeySel <= AESDMA_OTP_KEY_MAX) ? 1 : 0;
 }
 
-void HAL_AESDMA_UseEfuseKey(void)
+void HAL_AESDMA_UseAesKey(U16 u32KeySel)
 {
-    RIU[(AESDMA_BASE_ADDR+(0x79<<1))]= (((RIU[(AESDMA_BASE_ADDR+(0x79<<1))]) & (~AESDMA_USE_SECRET_KEY_MASK)) | AESDMA_USE_EFUSE_KEY);
-}
-
-void HAL_AESDMA_UseCipherKey(void)
-{
-    RIU[(AESDMA_BASE_ADDR+(0x79<<1))]= (((RIU[(AESDMA_BASE_ADDR+(0x79<<1))]) & (~AESDMA_USE_SECRET_KEY_MASK)) | AESDMA_USE_CIPHER_KEY);
+    RIU[(AESDMA_BASE_ADDR+(0x79<<1))]= (((RIU[(AESDMA_BASE_ADDR+(0x79<<1))]) & (~AESDMA_USE_SECRET_KEY_MASK)) | AESDMA_USE_OTP_KEY(u32KeySel));
 }
 
 void HAL_AESDMA_CipherEncrypt(void)
