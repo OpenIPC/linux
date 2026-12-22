@@ -281,7 +281,7 @@ static inline int hisfc350_sr2_part(const unsigned char *ids)
 	const unsigned char mfr = ids[0], dev = ids[1];
 
 	return mfr == 0xef || (mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
-		dev == 0x50 || dev == 0x70)) || mfr == 0xc8 || mfr == 0x5e ||
+		dev == 0x50)) || mfr == 0xc8 || mfr == 0x5e ||
 		mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 		mfr == 0xe0 || mfr == 0xba || mfr == 0x54 || mfr == 0xd8 ||
 		mfr == 0xf8 || mfr == 0xe5;
