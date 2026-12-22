@@ -760,6 +760,11 @@ void hifmc100_unlock_chip(struct hifmc_spi *spi, const u_char *ids)
 		spi->driver->write_enable(spi);
 		hifmc100_reg_cmd(spi, SPI_CMD_WRSR, sr, sr2 ? 2 : 1);
 		if (sr2 && (spi_general_get_flash_register(spi,
+				SPI_CMD_RDSR) & mask)) {
+			spi->driver->write_enable(spi);
+			hifmc100_reg_cmd(spi, SPI_CMD_WRSR, sr, 1);
+		}
+		if (sr2 && (spi_general_get_flash_register(spi,
 				SPI_CMD_RDSR2) & 0x41)) {
 			spi->driver->write_enable(spi);
 			hifmc100_reg_cmd(spi, SPI_CMD_WRSR2, &sr[1], 1);
