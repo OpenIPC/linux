@@ -46,6 +46,7 @@ static int g_OSCThreshold = 468;
 #define BOND_SSM613Q        0x01 // QFN  2G
 #define BOND_SSM616D		0x30 // LQFP 1G
 #define BOND_SSM616Q        0x31 // LQFP 2G
+#define BOND_SSM633D        0x10 // BGA1 1G
 #define BOND_SSM633Q        0x11 // BGA1 2G
 #define BOND_SSM650G        0x27 // BGA2
 
@@ -56,7 +57,7 @@ static int ms_cpufreq_target_index(struct cpufreq_policy *policy, unsigned int i
     struct dev_pm_opp *opp;
     unsigned long new_freq;
     int opp_voltage_mV;
-#ifdef CONFIG_SS_VOLTAGE_CTRL
+#if defined(CONFIG_SS_VOLTAGE_CTRL) || defined(CONFIG_SS_VOLTAGE_IDAC_CTRL)
     int voltage_mV;
 #endif
 
@@ -75,7 +76,7 @@ static int ms_cpufreq_target_index(struct cpufreq_policy *policy, unsigned int i
     rcu_read_unlock();
 
 
-#ifdef CONFIG_SS_VOLTAGE_CTRL
+#if defined(CONFIG_SS_VOLTAGE_CTRL) || defined(CONFIG_SS_VOLTAGE_IDAC_CTRL)
     if (!get_core_voltage("cpu_power", &voltage_mV) && opp_voltage_mV > voltage_mV)
     {
         set_core_voltage("cpu_power", VOLTAGE_DEMANDER_CPUFREQ, opp_voltage_mV);
@@ -295,7 +296,7 @@ EXPORT_SYMBOL(ms_get_temp);
 
 static int monitor_temp_thread_handler(void *data)
 {
-#ifdef CONFIG_SS_VOLTAGE_CTRL
+#if defined(CONFIG_SS_VOLTAGE_CTRL) || defined(CONFIG_SS_VOLTAGE_IDAC_CTRL)
     int voltage_mV;
 #endif
     while (!kthread_should_stop())
@@ -304,7 +305,7 @@ static int monitor_temp_thread_handler(void *data)
 
         g_sCurrentTemp = ms_get_temp();
 
-#ifdef CONFIG_SS_VOLTAGE_CTRL
+#if defined(CONFIG_SS_VOLTAGE_CTRL)
         if(g_OSC >= g_OSCThreshold) {
 	        if(!get_core_voltage("cpu_power", &voltage_mV) && voltage_mV > VOLTAGE_CORE_900 && g_sCurrentTemp > g_sCurrentTempThreshHi )
 	            set_core_voltage("cpu_power", VOLTAGE_DEMANDER_TEMPERATURE, VOLTAGE_CORE_900);
@@ -316,6 +317,19 @@ static int monitor_temp_thread_handler(void *data)
 	        if(!get_core_voltage("core_power", &voltage_mV) && voltage_mV < VOLTAGE_CORE_1000 && g_sCurrentTemp < g_sCurrentTempThreshLo )
 	            set_core_voltage("core_power", VOLTAGE_DEMANDER_TEMPERATURE, VOLTAGE_CORE_1000);
     	}
+
+#elif defined(CONFIG_SS_VOLTAGE_IDAC_CTRL)
+        if(g_OSC >= g_OSCThreshold) {
+	        if(!get_core_voltage("cpu_power", &voltage_mV) && voltage_mV > get_lv_voltage("cpu_power") && g_sCurrentTemp > g_sCurrentTempThreshHi )
+                sync_voltage_with_OSCandTemp("cpu_power",0);
+            if(!get_core_voltage("cpu_power", &voltage_mV) && voltage_mV < get_tt_voltage("cpu_power") && g_sCurrentTemp < g_sCurrentTempThreshLo )
+                sync_voltage_with_OSCandTemp("cpu_power",1);
+
+            if(!get_core_voltage("core_power", &voltage_mV) && voltage_mV > get_lv_voltage("core_power") && g_sCurrentTemp > g_sCurrentTempThreshHi )
+                sync_voltage_with_OSCandTemp("core_power",0);
+            if(!get_core_voltage("core_power", &voltage_mV) && voltage_mV < get_tt_voltage("core_power") && g_sCurrentTemp < g_sCurrentTempThreshLo )
+                sync_voltage_with_OSCandTemp("core_power",1);
+        }
 #endif
     }
 
@@ -365,6 +379,9 @@ static int ms_cpufreq_init(struct cpufreq_policy *policy)
 	else if(bond_id == BOND_SSM613D || bond_id == BOND_SSM613Q) {
 		g_OSCThreshold = 190;//9.5x20
 	}
+	else if(bond_id == BOND_SSM633D || bond_id == BOND_SSM633Q) {
+		g_OSCThreshold = 190;//9.5x20
+	}
 	else {
 		g_OSCThreshold = 468;
 	}
@@ -392,6 +409,18 @@ static int ms_cpufreq_exit(struct cpufreq_policy *policy)
 
     return 0;
 }
+#ifdef CONFIG_PM_SLEEP
+static int ms_cpufreq_suspend(struct cpufreq_policy *policy)
+{
+    return 0;
+}
+
+static int ms_cpufreq_resume(struct cpufreq_policy *policy)
+{
+    ms_cpufreq_target_index(policy, 0);
+    return 0;
+}
+#endif
 
 static struct cpufreq_driver ms_cpufreq_driver = {
     .verify = cpufreq_generic_frequency_table_verify,
@@ -400,6 +429,10 @@ static struct cpufreq_driver ms_cpufreq_driver = {
     .get    = cpufreq_generic_get,
     .init   = ms_cpufreq_init,
     .exit   = ms_cpufreq_exit,
+#ifdef CONFIG_PM_SLEEP
+    .suspend = ms_cpufreq_suspend,
+    .resume = ms_cpufreq_resume,
+#endif
     .name   = "Mstar cpufreq",
 };
 
