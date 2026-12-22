@@ -2887,7 +2887,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	if (nor->read_reg(nor, SPINOR_OP_RDID, id, SPI_NOR_MAX_ID_LEN) < 0)
 		return;
 	xmc = id[0] == 0x20 && (id[1] == 0x40 || id[1] == 0x41 ||
-				id[1] == 0x50 || id[1] == 0x70);
+				id[1] == 0x50);
 	sr2 = xmc || id[0] == 0xef || id[0] == 0xc8 || id[0] == 0x5e ||
 	      id[0] == 0x68 || id[0] == 0x85 || id[0] == 0x0b ||
 	      id[0] == 0xa1 || id[0] == 0xe0 || id[0] == 0xba ||
@@ -2899,8 +2899,15 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
 	       SR_BP0 | SR_BP1 | SR_BP2 | SR_TB | SR_SRWD | (bit6 ? BIT(6) : 0);
 
-	if (spi_nor_read_wp(nor, sr2, wps, sr) || sr[0] == 0xff || sr[1] == 0xff)
+	if (spi_nor_read_wp(nor, sr2, wps, sr) || sr[0] == 0xff)
 		return;
+	if (sr[1] == 0xff) {
+		sr2 = false;
+		wps = false;
+		mask &= ~BIT(6);
+		sr[1] = 0;
+		sr[2] = 0;
+	}
 
 	write_enable(nor);
 	err = nor->write_reg(nor, 0x98, NULL, 0);
