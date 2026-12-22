@@ -15,3 +15,4 @@ EXTRA_CFLAGS      +=  -DMSOS_TYPE_LINUX
 obj-$(CONFIG_MS_GPIO) += mdrv_gpio.o mdrv_gpio_io.o
 obj-$(CONFIG_MS_GPIO) += $(CONFIG_SSTAR_CHIP_NAME)/
 obj-$(CONFIG_MS_SW_I2C) += ms_gpioi2c.o mdrv_sw_iic.o
+obj-$(CONFIG_MS_GPIC) += mdrv_gpic.o

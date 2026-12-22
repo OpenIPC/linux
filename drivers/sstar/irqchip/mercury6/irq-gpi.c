@@ -44,7 +44,8 @@
  * @polarity:   fiq polarity
  */
 struct ss_gpi_irq_priv {
-    U16     polarity[(GPI_FIQ_NUM+15)>>4];
+    U16     gpi_polarity[(GPI_FIQ_NUM+15)>>4];
+    U16     gpic_polarity[(GPI_GPIC_NUM+15)>>4];
 };
 
 static struct ss_gpi_irq_priv gpi_irq_priv;
@@ -62,10 +63,19 @@ static void ss_gpi_irq_ack(struct irq_data *d)
     gpi_irq = d->hwirq;
     pr_debug("[%s] hw:%d\n", __FUNCTION__, gpi_irq);
 
-    if( gpi_irq >= 0 && gpi_irq < GPI_FIQ_END )
+    if( gpi_irq >= 0 && gpi_irq < (GPI_FIQ_NUM + GPI_GPIC_NUM) )
     {
-        SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_14 + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
-        INREG16(BASE_REG_MAILBOX_PA);//read a register make ensure the previous write command was compeleted
+        if(gpi_irq < GPI_GPIC_START)
+        {
+            SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_14 + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+            INREG16(BASE_REG_MAILBOX_PA);//read a register make ensure the previous write command was compeleted
+        }
+        else
+        {
+            SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_7A + ((gpi_irq - GPI_GPIC_START)/16)*4 ) , (1 << ((gpi_irq - GPI_GPIC_START)%16)) );
+            INREG16(BASE_REG_MAILBOX_PA);//read a register make ensure the previous write command was compeleted
+        }
+
     }
     else
     {
@@ -81,10 +91,18 @@ static void ss_gpi_irq_mask(struct irq_data *d)
     gpi_irq = d->hwirq;
     pr_debug("[%s] hw:%d \n",__FUNCTION__, gpi_irq);
 
-    if( gpi_irq >= 0 && gpi_irq < GPI_FIQ_END )
+    if( gpi_irq >= 0 && gpi_irq < (GPI_FIQ_NUM + GPI_GPIC_NUM) )
     {
-        SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_00 + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
-        INREG16(BASE_REG_MAILBOX_PA);//read a register make ensure the previous write command was compeleted
+        if(gpi_irq < GPI_GPIC_START)
+        {
+            SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_00 + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+            INREG16(BASE_REG_MAILBOX_PA);//read a register make ensure the previous write command was compeleted
+        }
+        else
+        {
+            SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_78 + ((gpi_irq - GPI_GPIC_START)/16)*4 ) , (1 << ((gpi_irq - GPI_GPIC_START)%16)) );
+            INREG16(BASE_REG_MAILBOX_PA);//read a register make ensure the previous write command was compeleted
+        }
     }
     else
     {
@@ -100,9 +118,16 @@ static void ss_gpi_irq_unmask(struct irq_data *d)
     gpi_irq = d->hwirq;
     pr_debug("[%s] hw:%d \n",__FUNCTION__, gpi_irq);
 
-    if( gpi_irq >= 0 && gpi_irq < GPI_FIQ_END )
+    if( gpi_irq >= 0 && gpi_irq < (GPI_FIQ_NUM + GPI_GPIC_NUM) )
     {
-        CLRREG16( (BASE_REG_GPI_INT_PA + REG_ID_00 + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+        if(gpi_irq < GPI_GPIC_START)
+        {
+            CLRREG16( (BASE_REG_GPI_INT_PA + REG_ID_00 + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+        }
+        else
+        {
+            CLRREG16( (BASE_REG_GPI_INT_PA + REG_ID_78 + ((gpi_irq - GPI_GPIC_START)/16)*4 ) , (1 << ((gpi_irq - GPI_GPIC_START)%16)) );
+        }
     }
     else
     {
@@ -121,15 +146,29 @@ static int ss_gpi_irq_set_type(struct irq_data *d, unsigned int type)
 
     gpi_irq = d->hwirq;
 
-    if( gpi_irq >= 0 && gpi_irq < GPI_FIQ_END )
+    if( gpi_irq >= 0 && gpi_irq < (GPI_FIQ_NUM + GPI_GPIC_NUM) )
     {
         switch(type)
         {
             case IRQ_TYPE_EDGE_FALLING:
-                SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_1E + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+                if(gpi_irq < GPI_GPIC_START)
+                {
+                    SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_1E + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+                }
+                else
+                {
+                    SETREG16( (BASE_REG_GPI_INT_PA + REG_ID_7B + ((gpi_irq - GPI_GPIC_START)/16)*4 ) , (1 << ((gpi_irq - GPI_GPIC_START)%16)) );
+                }
                 break;
             case IRQ_TYPE_EDGE_RISING:
-                CLRREG16( (BASE_REG_GPI_INT_PA + REG_ID_1E + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+                if(gpi_irq < GPI_GPIC_START)
+                {
+                    CLRREG16( (BASE_REG_GPI_INT_PA + REG_ID_1E + (gpi_irq/16)*4 ) , (1 << (gpi_irq%16)) );
+                }
+                else
+                {
+                    CLRREG16( (BASE_REG_GPI_INT_PA + REG_ID_7B + ((gpi_irq - GPI_GPIC_START)/16)*4 ) , (1 << ((gpi_irq - GPI_GPIC_START)%16)) );
+                }
                 break;
             default:
                 return -EINVAL;
@@ -181,6 +220,20 @@ static void ss_handle_cascade_gpi(struct irq_desc *desc)
             if(0 !=(final_status & (1<<i)))
             {
                 cascade_irq = i + j*16;
+                goto handle_int;
+            }
+        }
+    }
+
+    for (j=0; j<=GPI_GPIC_NUM/16; j++)
+    {
+        final_status = INREG16(BASE_REG_GPI_INT_PA + REG_ID_7C + j*4);
+        for(i=0; i<16 && final_status!=0; i++)
+        {
+            if(0 !=(final_status & (1<<i)))
+            {
+                cascade_irq = i + j*16;
+                cascade_irq += GPI_GPIC_START;
                 goto handle_int;
             }
         }
@@ -270,7 +323,12 @@ static int ss_gpi_intc_suspend(void)
 
     num = (GPI_FIQ_NUM + 15) >> 4;
     for (i = 0; i < num; i++) {
-        gpi_irq_priv.polarity[i] = INREG16(BASE_REG_GPI_INT_PA + REG_ID_1E + (i << 2));
+        gpi_irq_priv.gpi_polarity[i] = INREG16(BASE_REG_GPI_INT_PA + REG_ID_1E + (i << 2));
+    }
+
+    num = (GPI_GPIC_NUM + 15) >> 4;
+    for (i = 0; i < num; i++) {
+        gpi_irq_priv.gpic_polarity[i] = INREG16(BASE_REG_GPI_INT_PA + REG_ID_7B + (i << 2));
     }
 
     pr_debug("ss_gpi_intc_suspend\n\n");
@@ -283,8 +341,14 @@ static void ss_gpi_intc_resume(void)
 
     num = (GPI_FIQ_NUM + 15) >> 4;
     for (i = 0; i < num; i++) {
-        OUTREG16(BASE_REG_GPI_INT_PA + REG_ID_1E + (i << 2), gpi_irq_priv.polarity[i]);
+        OUTREG16(BASE_REG_GPI_INT_PA + REG_ID_1E + (i << 2), gpi_irq_priv.gpi_polarity[i]);
     }
+
+    num = (GPI_GPIC_NUM + 15) >> 4;
+    for (i = 0; i < num; i++) {
+        OUTREG16(BASE_REG_GPI_INT_PA + REG_ID_7B + (i << 2), gpi_irq_priv.gpic_polarity[i]);
+    }
+
     pr_debug("ss_gpi_intc_resume\n\n");
 }
 
@@ -315,7 +379,7 @@ static int __init ss_init_gpi_intc(struct device_node *np, struct device_node *i
 
     ss_gpi_irq_domain = irq_domain_add_hierarchy(parent_domain, 0,
                     //PMSLEEP_FIQ_NR, //76
-                    GPI_FIQ_NUM,      //94
+                    GPI_FIQ_NUM + GPI_GPIC_NUM,      //94
                     np, &ss_gpi_intc_domain_ops, NULL);
 
     if (!ss_gpi_irq_domain)

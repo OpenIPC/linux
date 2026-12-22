@@ -3992,7 +3992,7 @@ static S32 HalPadCheckMode_General(U32 u32PadID, U32 u32Mode)
             }
             else
             {
-                if(u32Mode == PINMUX_FOR_GPIO_MODE)
+                if((u32Mode == PINMUX_FOR_GPIO_MODE) && (m_stPadMuxTbl[i].mode > PRIORITY_GREATER_GPIO))
                     continue;
                 u16RegVal = _GPIO_R_WORD_MASK(u32RegAddr, m_stPadMuxTbl[i].mask);
                 if (u16RegVal == m_stPadMuxTbl[i].val)
@@ -4065,7 +4065,7 @@ static S32 HalPadCheckMode_GeneralPMPad(U32 u32PadID, U32 u32Mode)
             }
             else
             {
-                if(u32Mode == PINMUX_FOR_GPIO_MODE)
+                if((u32Mode == PINMUX_FOR_GPIO_MODE) && (m_stPadMuxTbl[i].mode > PRIORITY_GREATER_GPIO))
                     continue;
                 u16RegVal = _GPIO_R_WORD_MASK(u32RegAddr, m_stPadMuxTbl[i].mask);
                 if (u16RegVal == m_stPadMuxTbl[i].val)

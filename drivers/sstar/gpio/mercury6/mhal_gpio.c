@@ -1923,7 +1923,7 @@ static int PMSLEEP_GPIO_To_Irq(U8 u8IndexGPIO)
     }
 }
 
-static int GPI_GPIO_To_Irq(U8 u8IndexGPIO)
+int GPI_GPIO_To_Irq(U8 u8IndexGPIO)
 {
     if ((u8IndexGPIO < PAD_SD0_CDZ) || (u8IndexGPIO > PAD_SD1_D2))
         return -1;
