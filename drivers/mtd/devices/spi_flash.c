@@ -394,7 +394,7 @@ static void spi_flash_unlock(struct common_spi_flash *flash, u32 jedec)
 {
     const u8 mfr = jedec >> 16, dev = jedec >> 8;
     const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
-                    dev == 0x50 || dev == 0x70);
+                    dev == 0x50);
     const int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
                      mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
                      mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
