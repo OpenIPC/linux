@@ -65,6 +65,7 @@ BOOL_T Hal_CARD_GetPadInfoPowerPad(IpOrder eIP, U32_T *nPadNum);
 void Hal_CARD_ConfigSdPad(IpOrder eIP, PadOrder ePAD);
 void Hal_CARD_ConfigPowerPad(IpOrder eIP, U16_T nPadNum);
 void Hal_CARD_PullPADPin(IpOrder eIP, PadOrder ePAD, PinPullEmType ePinPull);
+void Hal_CARD_DrvCtrlPin(IpOrder eIP, PadOrder ePAD);
 
 // Clock Setting for Card Platform
 //----------------------------------------------------------------------------------------------------------
