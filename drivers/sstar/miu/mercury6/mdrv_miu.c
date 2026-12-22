@@ -32,6 +32,7 @@
 #include "irqs.h"
 #include <linux/of.h>
 #include <linux/of_irq.h>
+#include "registers.h"
 
 //-------------------------------------------------------------------------------------------------
 //  Function prototype with weak symbol
@@ -69,6 +70,15 @@ static int MiuSelId[MIU_MAX_DEVICE] = {0};
 static DEFINE_SPINLOCK(miu_lock);
 MS_U8 u8_MiuWhiteListNum = 0;
 MS_U8 u8_MmuWhiteListNum = 0;
+
+#ifdef CONFIG_PM_SLEEP
+#ifdef CONFIG_MP_CMA_PATCH_DEBUG_STATIC_MIU_PROTECT
+static unsigned int miu_irq = 0;
+#endif
+#ifdef CONFIG_MMU_INTERRUPT_ENABLE
+static unsigned int mmu_irq = 0;
+#endif
+#endif
 
 //-------------------------------------------------------------------------------------------------
 //  Local functions
@@ -149,6 +159,14 @@ MS_U16* MDrv_MMU_GetClientID_KernelProtect(MS_U8 u8MiuSel)
     }
 }
 
+MS_U64 MDrv_MIU_GetMmuBaseAddr(void)
+{
+#ifdef CONFIG_ARM_LPAE
+    return LPAE_MMU_START_BASE;
+#else
+    return MMU_START_BASE;
+#endif
+}
 
 #ifdef CONFIG_MP_CMA_PATCH_DEBUG_STATIC_MIU_PROTECT
 static irqreturn_t MDrv_MIU_Protect_interrupt(s32 irq, void *dev_id)
@@ -215,19 +233,6 @@ MS_BOOL MDrv_MIU_Protect(   MS_U8   u8Blockx,
         }
     }
 
-#if 0
-    /* Case of MIU slits */
-    else if (u8Blockx == E_SLIT_0)
-    {
-        if (HAL_MIU_SetSlitRange) {
-            if (TRUE != (Result = HAL_MIU_SetSlitRange(u8Blockx, pu8ProtectId, u64BusStart, u64BusEnd, bSetFlag)))
-            {
-                goto MDrv_MIU_Protect_Exit;
-            }
-        }
-    }
-#endif
-
     if(!bMiuProtect_is_initialized)
     {
 #ifdef CONFIG_MP_CMA_PATCH_DEBUG_STATIC_MIU_PROTECT
@@ -266,6 +271,9 @@ MS_BOOL MDrv_MIU_Protect(   MS_U8   u8Blockx,
                 Result = FALSE;
                 goto MDrv_MIU_Protect_Exit;
             }
+#ifdef CONFIG_PM_SLEEP
+            miu_irq = iIrqNum;
+#endif
         }
 #else
         init_timer(&monitor_timer);
@@ -310,7 +318,6 @@ int MDrv_MIU_ClientIdToName(MS_U16 clientId, char *clientName)
 {
     return HAL_MIU_ClientIdToName(clientId, clientName);
 }
-EXPORT_SYMBOL(MDrv_MIU_ClientIdToName);
 
 MS_BOOL MDrv_MIU_Slits(MS_U8 u8Blockx, MS_PHY u64SlitsStart, MS_PHY u64SlitsEnd, MS_BOOL bSetFlag)
 {
@@ -346,7 +353,8 @@ EXPORT_SYMBOL(MDrv_MIU_SetAccessFromVpaOnly);
 #endif
 EXPORT_SYMBOL(MDrv_MIU_Get_IDEnables_Value);
 EXPORT_SYMBOL(MDrv_MIU_Info);
-
+EXPORT_SYMBOL(MDrv_MIU_ClientIdToName);
+EXPORT_SYMBOL(MDrv_MIU_GetMmuBaseAddr);
 #ifdef CONFIG_MIU_HW_MMU
 static DEFINE_SPINLOCK(mmu_lock);
 
@@ -486,6 +494,12 @@ int MDrv_MMU_Enable(unsigned char u8Enable)
         {
             printk("[MMU] request_irq [%d] Fail, ErrCode: %d\r\n", iIrqNum, rc);
         }
+#ifdef CONFIG_PM_SLEEP
+        else
+        {
+            mmu_irq = iIrqNum;
+        }
+#endif
         mmu_isr_init = 1;
     }
 #endif
@@ -543,9 +557,37 @@ static int mstar_miu_drv_remove(struct platform_device *pdev)
 {
     return 0;
 }
-
+#ifdef CONFIG_PM_SLEEP
 static int mstar_miu_drv_suspend(struct platform_device *dev, pm_message_t state)
 {
+    if (bMiuProtect_is_initialized)
+    {
+#ifdef CONFIG_MP_CMA_PATCH_DEBUG_STATIC_MIU_PROTECT
+        if (miu_irq)
+        {
+            disable_irq(miu_irq);
+            free_irq(miu_irq, (void *)&MiuSelId[0]);
+            miu_irq = 0;
+        }
+#else
+        del_timer(&monitor_timer);
+#endif
+        bMiuProtect_is_initialized = 0;
+    }
+
+#ifdef CONFIG_MMU_INTERRUPT_ENABLE
+    if (mmu_isr_init)
+    {
+        if (mmu_irq)
+        {
+            disable_irq(mmu_irq);
+            free_irq(mmu_irq, NULL);
+            mmu_irq = 0;
+        }
+        mmu_isr_init = 0;
+    }
+#endif
+
     return 0;
 }
 
@@ -553,24 +595,23 @@ static int mstar_miu_drv_resume(struct platform_device *dev)
 {
     return 0;
 }
+#endif
 
-#if defined (CONFIG_ARM64)
 static struct of_device_id mstarmiu_of_device_ids[] = {
-     {.compatible = "sstar-miu"},
+     {.compatible = "sstar,miu"},
      {},
 };
-#endif
 
 static struct platform_driver Sstar_miu_driver = {
     .probe      = mstar_miu_drv_probe,
     .remove     = mstar_miu_drv_remove,
+#ifdef CONFIG_PM_SLEEP
     .suspend    = mstar_miu_drv_suspend,
     .resume     = mstar_miu_drv_resume,
-    .driver = {
-    .name   = "Sstar-miu",
-#if defined(CONFIG_ARM64)
-    .of_match_table = mstarmiu_of_device_ids,
 #endif
+    .driver = {
+    .name   = "sstar-miu",
+    .of_match_table = mstarmiu_of_device_ids,
     .owner  = THIS_MODULE,
     }
 };

@@ -567,7 +567,7 @@ static MS_BOOL HAL_MMU_ResetGroupID(MS_U8 u8MiuSel, MS_U8 u8Blockx, MS_U16 *pu8P
     {
         u8isIDNoUse = FALSE;
 
-        for (u32index1 = 0; u32index1 < MIU_MAX_PROTECT_BLOCK; u32index1++)
+        for (u32index1 = 0; u32index1 < MMU_MAX_PROTECT_BLOCK; u32index1++)
         {
             if (MmuIDEnables[u8MiuSel][u32index1][u32index0] == 1)
             {
