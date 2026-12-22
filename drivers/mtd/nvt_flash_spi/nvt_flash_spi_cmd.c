@@ -2060,6 +2060,9 @@ void spinor_global_unlock(struct drv_nand_dev_info *info)
 						   s1 << 8 | (sr2 & ~0x41), 2);
 		else
 			err |= spinor_unlock_write(info, FLASH_CMD_WRSR, s1, 1);
+		now = sr2f ? spinor_unlock_read(info, FLASH_CMD_RDSR) : 0;
+		if (now > 0 && (now & clear))
+			err |= spinor_unlock_write(info, FLASH_CMD_WRSR, s1, 1);
 		now = sr2f ? spinor_unlock_read(info, FLASH_CMD_RDSR2) : 0;
 		if (now > 0 && (now & 0x41))
 			err |= spinor_unlock_write(info, FLASH_CMD_WRSR2,
