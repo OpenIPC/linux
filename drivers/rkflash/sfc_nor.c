@@ -383,6 +383,9 @@ static void snor_unlock(struct SFNOR_DEV *p_dev, u8 *id)
 		sr[0] = sr1 & ~mask & ~0x03;
 		sr[1] = sr2 & ~0x41;
 		snor_unlock_cmd(CMD_WRITE_STATUS, sr, sr2f ? 2 : 1);
+		if (sr2f && snor_read_status(0, &sr1) == SFC_OK &&
+		    (sr1 & mask))
+			snor_write_status(0, sr[0]);
 		if (sr2f && snor_read_status(1, &sr[0]) == SFC_OK &&
 		    (sr[0] & 0x41))
 			snor_write_status(1, sr[1]);
