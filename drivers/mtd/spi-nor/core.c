@@ -3457,6 +3457,10 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		buf[0] = sr1 & ~mask & ~(SR_WEL | SR_WIP);
 		buf[1] = sr2 & ~0x41;
 		spi_nor_write_sr(nor, buf, has_sr2 ? 2 : 1);
+		if (has_sr2 && !spi_nor_read_sr(nor, buf) && (buf[0] & mask)) {
+			buf[0] = sr1 & ~mask & ~(SR_WEL | SR_WIP);
+			spi_nor_write_sr(nor, buf, 1);
+		}
 		if (has_sr2 && !spi_nor_read_cr(nor, buf) && buf[0] & 0x41) {
 			buf[0] = sr2 & ~0x41;
 			spi_nor_wp_reg(nor, 0x31, buf, 1, false);
