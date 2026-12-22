@@ -2848,7 +2848,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	const u8 mask = sr2 && !(mfr == 0xc8 && dev == 0x40 && id[2] == 0x19) ?
 			0xfc : 0xbc;
 	u8 *sr = nor->cmd_buf;
-	u8 r;
+	u8 r, s;
 
 	if (spi_nor_wp_read(nor, SPINOR_OP_RDSR) == 0xff)
 		return;
@@ -2867,8 +2867,13 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 			 sr[0], sr[1]);
 		sr[0] &= ~mask;
 		sr[1] &= ~0x41;
+		s = sr[0];
 		r = sr[1];
 		spi_nor_wp_write(nor, SPINOR_OP_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (spi_nor_wp_read(nor, SPINOR_OP_RDSR) & mask)) {
+			sr[0] = s;
+			spi_nor_wp_write(nor, SPINOR_OP_WRSR, sr, 1);
+		}
 		if (sr2 && (spi_nor_wp_read(nor, SPINOR_OP_RDCR) & 0x41)) {
 			sr[0] = r;
 			spi_nor_wp_write(nor, 0x31, sr, 1);
