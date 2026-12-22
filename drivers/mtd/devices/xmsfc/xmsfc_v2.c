@@ -330,13 +330,10 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 		static struct xmsfc_params generic;
 		u8 cap = jedec & 0xff;
 
-		if (cap < 0x14 || cap > 0x18) {
-			printk(KERN_ERR "XMSFCV2: flash ID %#x is not in the table and gives no size\n", jedec);
-			return -ENODEV;
-		}
 		generic = xmsfc_params_default;
 		generic.jedec = jedec;
-		generic.size = 1U << cap;
+		if (cap >= 0x14 && cap <= 0x18)
+			generic.size = 1U << cap;
 		params = &generic;
 		printk(KERN_WARNING "XMSFCV2: flash ID %#x is not in the table: %u MiB\n",
 		       jedec, generic.size >> 20);
