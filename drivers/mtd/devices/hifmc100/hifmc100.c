@@ -724,7 +724,7 @@ static int hifmc100_reg_cmd(struct hifmc_spi *spi, u_char cmd,
 int hifmc100_spinor_wps(const u_char *ids)
 {
 	return ids[0] == 0xef || (ids[0] == 0x20 && (ids[1] == 0x40 ||
-		ids[1] == 0x41 || ids[1] == 0x50 || ids[1] == 0x70));
+		ids[1] == 0x41 || ids[1] == 0x50));
 }
 
 int hifmc100_spinor_sr2(const u_char *ids)
