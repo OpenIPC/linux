@@ -354,7 +354,7 @@ static void snor_unlock(struct SFNOR_DEV *p_dev, u8 *id)
 	int xmc, sr2f, wps, err;
 
 	xmc = mid == MID_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
-				 id[1] == 0x50 || id[1] == 0x70);
+				 id[1] == 0x50);
 	if (p_dev->QE_bits)
 		sr2f = p_dev->QE_bits == 9;
 	else
