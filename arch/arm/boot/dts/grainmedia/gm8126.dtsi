@@ -194,6 +194,7 @@
 		watchdog: watchdog@99200000 {
 			compatible = "grainmedia,gm8126-wdt";
 			reg = <0x99200000 0x1000>;
+			interrupts = <16 IRQ_TYPE_EDGE_RISING>;
 			clocks = <&pmu GM8126_CLK_WDT>;
 		};
 
