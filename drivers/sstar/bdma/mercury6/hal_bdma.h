@@ -55,7 +55,8 @@ typedef enum
     HAL_BDMA_SPI_TO_MIU0,
     HAL_BDMA_SPI_TO_MIU1,
     HAL_BDMA_SPI_TO_IMI,
-    HAL_BDMA_MIU0_TO_SPI
+    HAL_BDMA_MIU0_TO_SPI,
+    HAL_BDMA_MIU0_CRC,
 } HalBdmaPathSel_e;
 
 typedef enum

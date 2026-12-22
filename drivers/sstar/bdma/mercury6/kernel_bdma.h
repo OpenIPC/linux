@@ -65,6 +65,7 @@ typedef struct KeBdma_s
     u32 reg_ch0_dst_sel             :4;
         #define REG_BDMA_DST_MIU_IMI_CH0    0
         #define REG_BDMA_DST_MIU_IMI_CH1    1
+        #define REG_BDMA_DST_MIU_CRC        3
         #define REG_BDMA_DST_PM51           6
         #define REG_BDMA_DST_SEC51          9
         #define REG_BDMA_DST_TSP_SRAM       10
