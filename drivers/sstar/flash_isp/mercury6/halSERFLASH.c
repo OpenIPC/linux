@@ -2056,6 +2056,8 @@ MS_BOOL HAL_SERFLASH_Read(MS_U32 u32Addr, MS_U32 u32Size, MS_U8 *pu8Data)
                 {
                     Ret = HAL_SERFLASH_ReadBdma(u32Addr, u32ReadSize, pu8Data);
                 }
+                if(!Ret)
+                    break;
             }
             u32Addr += u32ReadSize;
             u32Size -= u32ReadSize;
