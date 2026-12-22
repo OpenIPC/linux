@@ -68,7 +68,7 @@ not_trim:
     SETREG16(0x1f2a4600 + 0x50*4, 0x8000);
 }
 
-void sstar_usb_phy_utmi_deinit(struct phy *phy)
+void sstar_usb_phy_utmi_reset(void)
 {
     SETREG16(0x1f28420c, 0x0103); // bit0: RX sw reset; bit1: Tx sw reset; bit8: Tx FSM sw reset;
     SETREG16(0x1f284220, 0x1000); // bit12: pwr good reset
@@ -76,7 +76,12 @@ void sstar_usb_phy_utmi_deinit(struct phy *phy)
     // clear reset
     CLRREG16(0x1f28420c, 0x0103); // bit0: RX sw reset; bit1: Tx sw reset; bit8: Tx FSM sw reset;
     CLRREG16(0x1f284220, 0x1000); // bit12: pwr good reset
+}
+EXPORT_SYMBOL(sstar_usb_phy_utmi_reset);
 
+void sstar_usb_phy_utmi_deinit(struct phy *phy)
+{
+    sstar_usb_phy_utmi_reset();
     // power down utmi
     OUTREG16(0x1f284200, 0x7F03);
     mdelay(5);
@@ -108,11 +113,12 @@ void sstar_usb_phy_switch_owner(int owner) // 0: switch to USB2.0; 1: switch to 
 	}
 }
 
-void sstar_usb_phy_setting(struct phy *phy, struct tx_voltage_settings *tx_voltage_array, u8 tx_voltage_idx)
+void sstar_usb_phy_setting(struct phy *phy, uint vcm_cur, uint drv_cur, uint dem_cur)
 {
 	unsigned int u4IO_PHY_BASE;
     unsigned int u4phy_bank[3];
     unsigned int dphy_base, aphy_base0, aphy_base1;
+    unsigned int miupll_freq = 0;
 
     of_property_read_u32(phy->dev.of_node, "io_phy_addr", &u4IO_PHY_BASE);
     of_property_read_u32_array(phy->dev.of_node, "banks", (unsigned int*)u4phy_bank, 3);
@@ -122,8 +128,17 @@ void sstar_usb_phy_setting(struct phy *phy, struct tx_voltage_settings *tx_volta
     aphy_base1 = BANK_TO_ADDR32(u4phy_bank[2])+u4IO_PHY_BASE ;
 
     printk("Mercury6 USB PHY init, d-phy:%x, a-phy0:%x, a-phy1:%x\n", dphy_base, aphy_base0, aphy_base1);
-    printk("-Tx cur[%d]: %s\n", tx_voltage_idx, tx_voltage_array[tx_voltage_idx].descript);
-	
+    printk("-Tx cur vcm[x%X], drv[x%X], dem[x%X]\n", vcm_cur, drv_cur, dem_cur);
+
+    miupll_freq = 24 * INREGMSK16(BASE_REG_MIUPLL_PA + REG_ID_03, 0x00FF) /
+                ((INREGMSK16(BASE_REG_MIUPLL_PA + REG_ID_03, 0x0700) >> 8) + 2);
+    printk("-miupll %d\r\n", miupll_freq);
+    if (miupll_freq <= 266) {
+        // raise ssusb_axi clock rate to 384MHz
+        CLRREG16(BASE_REG_CLKGEN_PA + REG_ID_6F, 0xF000);
+        SETREG16(BASE_REG_CLKGEN_PA + REG_ID_6F, 0xC000);
+    }
+
 #if DEBUG_BUS
     OUTREG32((BANK_TO_ADDR32(0x1a21)+u4IO_PHY_BASE) + 0x1c*4, 0x40000);
     SETREG16(aphy_base0 + 0x0d*4, 0x100);
@@ -157,7 +172,7 @@ void sstar_usb_phy_setting(struct phy *phy, struct tx_voltage_settings *tx_volta
     SETREG16(dphy_base + 0x46*4, 0x2000); // rg_force_iext_intr_ctrl
 
     CLRREG16(dphy_base + 0x26*4, 0x0E);
-    SETREG16(dphy_base + 0x26*4, tx_voltage_array[tx_voltage_idx].reg_biasi);
+    SETREG16(dphy_base + 0x26*4, (vcm_cur & 0x7) << 1);
 
     CLRREG16(aphy_base0 + 0x44*4, 0x01);
     mdelay(1);
@@ -189,9 +204,9 @@ void sstar_usb_phy_setting(struct phy *phy, struct tx_voltage_settings *tx_volta
     // Toggle synthesizer to turn on PLL reference clock input
     SETREG16(aphy_base0 + 0x44*4, 0x01); // reg_sata_phy_synth_sld[0] = 1
     // Diable RXPLL frequency lock detection hardware mode
-    OUTREG16(dphy_base + 0x40*4, ((tx_voltage_array[tx_voltage_idx].reg_dem & 0x0F) << 12) |
-                                  (tx_voltage_array[tx_voltage_idx].reg_drv << 6) | 0x19);
-    OUTREG16(dphy_base + 0x41*4, ((tx_voltage_array[tx_voltage_idx].reg_dem & 0x30) >> 4) | 0x2188);
+    OUTREG16(dphy_base + 0x40*4, ((dem_cur & 0x0F) << 12) |
+                                 ((drv_cur & 0x3F) << 6) | 0x19);
+    OUTREG16(dphy_base + 0x41*4, ((dem_cur & 0x30) >> 4) | 0x2188);
     SETREG16(dphy_base + 0xa*4, 0x1a);      // force DA_SSUSB_TX_BIASI, DA_SSUSB_IDRV_3P5DB, DA_SSUSB_IDEM_3P5DB value
 
     CLRREG16(aphy_base0 + 0x54*4, 0xf);     // The continue lock number to judge rxpll frequency is lock or not

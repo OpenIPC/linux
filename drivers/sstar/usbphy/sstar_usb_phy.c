@@ -26,9 +26,6 @@
 #include "../drivers/sstar/include/ms_platform.h"
 #include "usb_phy.h"
 
-
-#define MAX_TX_VOL_OPT          9
-
 struct sstar_priv {
 	void __iomem	*base;
 };
@@ -39,28 +36,88 @@ enum phy_speed_mode {
 	SPEED_MODE_GEN3 = 2,
 };
 
-#define MAX_TX_VOL_OPT          9
+struct tx_voltage_settings {
+    u16 reg_biasi;
+    u16 reg_drv;
+    u16 reg_dem;
+    char *descript;
+};
+
+#define MAX_TX_VOL_OPT  17
 
 static struct tx_voltage_settings tx_voltage_array[MAX_TX_VOL_OPT] = {
-    {0x0B, 0x22, 0x0E, "Va0.80_Vb0.53_De_m3.5dB"}, /* Va 0.80, Vb 0.53, De-emphasis -3.5dB */
-    {0x0D, 0x26, 0x0F, "Va0.90_Vb0.60_De_m3.5dB"}, /* Va 0.90, Vb 0.60, De-emphasis -3.5dB */
-    {0x0F, 0x2A, 0x11, "Va1.00_Vb0.67_De_m3.5dB"}, /* Va 1.00, Vb 0.67, De-emphasis -3.5dB (recommended) */
-    {0x0F, 0x2E, 0x13, "Va1.10_Vb0.65_De_m3.5dB"}, /* Va 1.10, Vb 0.65, De-emphasis -3.5dB (recommended, default) */
-    {0x0F, 0x2B, 0x13, "Va1.05_Vb0.67_De_m3.9dB"}, /* Va 1.05, Vb 0.67, De-emphasis -3.9dB (recommended) */
-    {0x0F, 0x2C, 0x15, "Va1.09_Vb0.67_De_m4.2dB"}, /* Va 1.09, Vb 0.67, De-emphasis -4.2dB (recommended) */
-    {0x0F, 0x29, 0x13, "Va1.00_Vb0.63_De_m4.0dB"}, /* Va 1.00, Vb 0.63, De-emphasis -4.0dB */
-    {0x0F, 0x28, 0x15, "Va1.00_Vb0.59_De_m4.6dB"}, /* Va 1.00, Vb 0.59, De-emphasis -4.6dB */
-    {0x0F, 0x32, 0x14, "Va1.20_Vb0.60_De_m3.5dB"}, /* Va 1.20, Vb 0.60, De-emphasis -3.5dB (NOT recommended) */
+    {0x05, 0x22, 0x0E, "Va0.80_Vb0.53_De_m3.50dB"}, /* Va 0.80, Vb 0.53, De-emphasis -3.50dB */
+    {0x06, 0x26, 0x0F, "Va0.90_Vb0.60_De_m3.50dB"}, /* Va 0.90, Vb 0.60, De-emphasis -3.50dB */
+    {0x07, 0x2A, 0x11, "Va1.00_Vb0.67_De_m3.50dB"}, /* Va 1.00, Vb 0.67, De-emphasis -3.50dB (recommended) */
+    {0x07, 0x2E, 0x13, "Va1.10_Vb0.65_De_m3.50dB"}, /* Va 1.10, Vb 0.65, De-emphasis -3.50dB (recommended, default) */
+    {0x07, 0x2B, 0x13, "Va1.05_Vb0.67_De_m3.90dB"}, /* Va 1.05, Vb 0.67, De-emphasis -3.90dB (recommended) */
+    {0x07, 0x2C, 0x15, "Va1.09_Vb0.67_De_m4.20dB"}, /* Va 1.09, Vb 0.67, De-emphasis -4.20dB (recommended) */
+    {0x07, 0x29, 0x13, "Va1.00_Vb0.63_De_m4.00dB"}, /* Va 1.00, Vb 0.63, De-emphasis -4.00dB */
+    {0x07, 0x28, 0x15, "Va1.00_Vb0.59_De_m4.60dB"}, /* Va 1.00, Vb 0.59, De-emphasis -4.60dB */
+    {0x07, 0x32, 0x14, "Va1.20_Vb0.60_De_m3.50dB"}, /* Va 1.20, Vb 0.60, De-emphasis -3.50dB (AVDDL_TX_USB3 needs 0.9V) */
+    {0x07, 0x34, 0x11, "Va1.20_Vb0.85_De_m3.00dB"}, /* Va 1.20, Vb 0.85, De-emphasis -3.00dB */
+    {0x07, 0x35, 0x0F, "Va1.20_Vb0.90_De_m2.50dB"}, /* Va 1.20, Vb 0.90, De-emphasis -2.50dB */
+    {0x07, 0x2C, 0x16, "Va1.10_Vb0.67_De_m4.30dB"}, /* Va 1.10, Vb 0.67, De-emphasis -4.30dB */
+    {0x07, 0x2B, 0x18, "Va1.10_Vb0.63_De_m4.84dB"}, /* Va 1.10, Vb 0.63, De-emphasis -4.84dB */
+    {0x07, 0x2A, 0x1A, "Va1.10_Vb0.60_De_m5.26dB"}, /* Va 1.10, Vb 0.60, De-emphasis -5.26dB */
+    {0x07, 0x31, 0x16, "Va1.20_Vb0.75_De_m4.08dB"}, /* Va 1.20, Vb 0.75, De-emphasis -4.08dB */
+    {0x07, 0x30, 0x19, "Va1.20_Vb0.70_De_m4.68dB"}, /* Va 1.20, Vb 0.70, De-emphasis -4.68dB */
+    {0x07, 0x2E, 0x1C, "Va1.20_Vb0.65_De_m5.33dB"}, /* Va 1.20, Vb 0.65, De-emphasis -5.33dB */
 };
-static u8 m_TxVoltageIdx = 3; /* Va 1.10, Vb 0.65, De-emphasis -3.5dB (recommended, default) */
+
+static uint tx_volt_idx = 3; /* Va 1.10, Vb 0.65, De-emphasis -3.50dB (recommended, default) */
+module_param(tx_volt_idx, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(tx_volt_idx, "Index of Tx volatage setting, 0~16");
+
+static uint drv_cur = 0x2E; /* driver current, default 6'b101110 as index 3 */
+module_param(drv_cur, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(drv_cur, "driver current, in decimal format");
+
+static uint dem_cur = 0x13; /* dem current, default 6'b010011 as index 3 */
+module_param(dem_cur, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(dem_cur, "dem current, in decimal format");
+
+static uint vcm_cur = 0x07; /* dem current, default 3'b111 as index 3 */
+module_param(vcm_cur, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(vcm_cur, "VCM current, in decimal format");
+
+static uint _get_tx_volt_idx(void)
+{
+    uint i;
+
+    for (i = 0; i < MAX_TX_VOL_OPT; i++)
+    {
+        if ((drv_cur == tx_voltage_array[i].reg_drv) &&
+            (dem_cur == tx_voltage_array[i].reg_dem) &&
+            (vcm_cur == tx_voltage_array[i].reg_biasi)) {
+            return i;
+        }
+    }
+    return i; // no matched index
+}
+
+static void _init_tx_volt_settings(void)
+{
+    if ((tx_volt_idx != 3) && (tx_volt_idx < MAX_TX_VOL_OPT)) {
+        vcm_cur = tx_voltage_array[tx_volt_idx].reg_biasi;
+        drv_cur = tx_voltage_array[tx_volt_idx].reg_drv;
+        dem_cur = tx_voltage_array[tx_volt_idx].reg_dem;
+    }
+    else {
+        tx_volt_idx = _get_tx_volt_idx();
+    }
+}
 
 static ssize_t tx_voltage_store(struct device *dev, struct device_attribute *attr,const char *buf, size_t count)
 {
-    u32 index = 0;
+    uint index = 0;
 
     index = simple_strtoul(buf, NULL, 10);
     if (index < MAX_TX_VOL_OPT) {
-        m_TxVoltageIdx = index;
+        tx_volt_idx = index;
+        vcm_cur = tx_voltage_array[index].reg_biasi;
+        drv_cur = tx_voltage_array[index].reg_drv;
+        dem_cur = tx_voltage_array[index].reg_dem;
     } else {
         dev_err(dev, "invalid index for tx voltage %d\n", index);
     }
@@ -72,11 +129,12 @@ static ssize_t tx_voltage_show(struct device *dev, struct device_attribute *attr
 {
     char *str = buf;
     char *end = buf + PAGE_SIZE;
-    int i;
+    uint i;
 
+    tx_volt_idx = _get_tx_volt_idx();
     for (i = 0; i < MAX_TX_VOL_OPT; i++)
     {
-        if (i != m_TxVoltageIdx) {
+        if (i != tx_volt_idx) {
             str += scnprintf(str, end - str, "%2d:%s\n", i, tx_voltage_array[i].descript);
         } else {
             str += scnprintf(str, end - str, "%2d:%s <= current\n", i, tx_voltage_array[i].descript);
@@ -90,10 +148,9 @@ DEVICE_ATTR(tx_voltage, 0644, tx_voltage_show, tx_voltage_store);
 
 static int usb_phy_init(struct phy *phy)
 {
-
     sstar_usb_phy_utmi_deinit(phy);
     sstar_usb_phy_switch_owner(1); //1: switch to USB3.0; 0: switch to USB2.0
-    sstar_usb_phy_setting(phy, tx_voltage_array, m_TxVoltageIdx);
+    sstar_usb_phy_setting(phy, vcm_cur, drv_cur, dem_cur);
 
     return 0;
 }
@@ -158,6 +215,8 @@ static int usb_phy_probe(struct platform_device *pdev)
 
 	phy_set_drvdata(phy, priv);
 	device_create_file(&pdev->dev, &dev_attr_tx_voltage);
+	_init_tx_volt_settings();
+
 	phy_provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
 	return PTR_ERR_OR_ZERO(phy_provider);
 }
