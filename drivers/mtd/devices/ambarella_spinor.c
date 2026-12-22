@@ -608,7 +608,7 @@ static void amb_spinor_unlock(struct amb_norflash *flash, u32 jedec)
 {
 	const u8 mfr = jedec >> 16, dev = jedec >> 8;
 	const int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 ||
-			dev == 0x50 || dev == 0x70);
+			dev == 0x50);
 	const int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
 			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
@@ -636,6 +636,8 @@ static void amb_spinor_unlock(struct amb_norflash *flash, u32 jedec)
 			amb_spinor_wrreg(flash, OPCODE_WRSR,
 					 (sr1 & ~mask & ~0x03) << 8 | (sr2 & ~0x41), 2);
 		else
+			amb_spinor_wrreg(flash, OPCODE_WRSR, sr1 & ~mask & ~0x03, 1);
+		if (sr2f && (amb_spinor_rdreg(flash, OPCODE_RDSR) & mask))
 			amb_spinor_wrreg(flash, OPCODE_WRSR, sr1 & ~mask & ~0x03, 1);
 		if (sr2f && (amb_spinor_rdreg(flash, 0x35) & 0x41))
 			amb_spinor_wrreg(flash, 0x31, sr2 & ~0x41, 1);
