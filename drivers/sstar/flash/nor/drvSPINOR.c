@@ -1643,7 +1643,7 @@ static void drv_spinor_unlock(void)
         return;
     u8_mfr = au8_id[0];
     u8_dev = au8_id[1];
-    u8_xmc = u8_mfr == 0x20 && (u8_dev == 0x40 || u8_dev == 0x41 || u8_dev == 0x50 || u8_dev == 0x70);
+    u8_xmc = u8_mfr == 0x20 && (u8_dev == 0x40 || u8_dev == 0x41 || u8_dev == 0x50);
     u8_sr2 = u8_mfr == 0xef || u8_mfr == 0xc8 || u8_xmc || u8_mfr == 0x5e || u8_mfr == 0x68 || u8_mfr == 0x85
              || u8_mfr == 0x0b || u8_mfr == 0xa1 || u8_mfr == 0xe0 || u8_mfr == 0xba || u8_mfr == 0x54
              || u8_mfr == 0xd8 || u8_mfr == 0xf8 || u8_mfr == 0xe5;
@@ -1659,11 +1659,15 @@ static void drv_spinor_unlock(void)
             u8_w = u8_r & 0x04;
     }
     au8_sr[1] = 0;
-    drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR, &au8_sr[0], 1);
-    if (u8_sr2)
-        drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1);
-    if (au8_sr[0] == 0xff)
+    if (ERR_SPINOR_SUCCESS != drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR, &au8_sr[0], 1) || au8_sr[0] == 0xff)
         return;
+    if (u8_sr2
+        && (ERR_SPINOR_SUCCESS != drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1) || au8_sr[1] == 0xff))
+    {
+        u8_sr2    = 0;
+        u8_mask   = 0xbc;
+        au8_sr[1] = 0;
+    }
     if ((au8_sr[0] & u8_mask) || (au8_sr[1] & 0x41))
     {
         printk("[FLASH] write protection (SR %02x %02x), clearing\n", au8_sr[0], au8_sr[1]);
