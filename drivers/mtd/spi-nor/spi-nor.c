@@ -2670,8 +2670,7 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 	       id[0] == UNLOCK_MID_DQ || id[0] == UNLOCK_MID_XD ||
 	       id[0] == UNLOCK_MID_FIDELIX || id[0] == UNLOCK_MID_DOSILICON;
 	wps = id[0] == UNLOCK_MID_WINBOND || xmc;
-	clear = (sr2f || (id[0] == UNLOCK_MID_XMC && id[1] != 0x60)) ?
-		0xfc : 0xbc;
+	clear = sr2f ? 0xfc : 0xbc;
 	bp = clear & 0x7c;
 	if (id[0] == UNLOCK_MID_GD && id[1] == 0x40 && id[2] == 0x19) {
 		clear = 0xbc;
@@ -2696,6 +2695,11 @@ static void spi_nor_global_unlock(struct spi_nor *nor,
 		nor->cmd_buf[0] = sr1 & ~clear & ~(SR_WIP | SR_WEL);
 		nor->cmd_buf[1] = sr2 & ~0x41;
 		err |= spi_nor_unlock_write(nor, SPINOR_OP_WRSR, sr2f ? 2 : 1);
+		now = sr2f ? spi_nor_unlock_read(nor, SPINOR_OP_RDSR) : 0;
+		if (now > 0 && (now & clear)) {
+			nor->cmd_buf[0] = sr1 & ~clear & ~(SR_WIP | SR_WEL);
+			err |= spi_nor_unlock_write(nor, SPINOR_OP_WRSR, 1);
+		}
 		now = sr2f ? spi_nor_unlock_read(nor, UNLOCK_CMD_RDSR2) : 0;
 		if (now > 0 && (now & 0x41)) {
 			nor->cmd_buf[0] = sr2 & ~0x41;
