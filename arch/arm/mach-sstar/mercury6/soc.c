@@ -34,6 +34,7 @@
 #include <asm/mach-types.h>
 #include <asm/mach/arch.h>
 #include <asm/memory.h>
+#include <linux/memblock.h>
 #include <asm/io.h>
 #include <asm/mach/map.h>
 #include "gpio.h"
@@ -631,6 +632,12 @@ static void global_reset(enum reboot_mode mode, const char * cmd)
     }
 }
 
+static void __init mstar_pm_reserve(void)
+{
+    // reserve one page in the beginning of dram for store str info and timestamp records
+    memblock_reserve(MIU0_BASE, PAGE_SIZE);
+}
+
 #ifdef CONFIG_SMP
 extern struct smp_operations mercury6_smp_ops;
 #endif
@@ -644,7 +651,8 @@ DT_MACHINE_START(MS_DT, "SStar Soc (Flattened Device Tree)")
 //    .init_irq = mstar_init_irqchip,
     .init_late = mstar_init_late,
     .restart = global_reset,
+    .reserve = mstar_pm_reserve,
     #ifdef CONFIG_SMP
     .smp    = smp_ops(mercury6_smp_ops),
-#endif
+    #endif
 MACHINE_END

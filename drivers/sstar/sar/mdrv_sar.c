@@ -374,6 +374,7 @@ static int infinity_sar_suspend(struct platform_device *pdev, pm_message_t state
     struct ms_sar *sar = platform_get_drvdata(pdev);
 
     sarDbg("[SAR] suspend\n");
+    m_u8Init = 0;
 #ifdef CONFIG_CAM_CLK
     if(sar && sar->pvSarClk)
     {

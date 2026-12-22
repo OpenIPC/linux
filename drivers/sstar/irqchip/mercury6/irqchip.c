@@ -66,6 +66,8 @@
  * @fiq_polarity:   fiq polarity
  */
 struct ms_main_irq_priv {
+    U16     irq_mask[(GIC_SPI_MS_IRQ_NR)>>4];
+    U16     fiq_mask[(GIC_SPI_MS_FIQ_NR)>>4];
     U16     irq_polarity[(GIC_SPI_MS_IRQ_NR)>>4];
     U16     fiq_polarity[(GIC_SPI_MS_FIQ_NR)>>4];
 };
@@ -336,15 +338,18 @@ static int ms_irqchip_suspend(void)
     for (i = 0; i < num; i++) {
         if (i >= 0 && i < INT_IRQ_BANK2_BASE)
         {
+            ms_main_irq_priv.irq_mask[i] = INREG16(BASE_REG_INTRCTL_PA + REG_ID_54 + (i << 2));
             ms_main_irq_priv.irq_polarity[i] = INREG16(BASE_REG_INTRCTL_PA + REG_ID_58 + (i << 2));
         }
         else
         {
+            ms_main_irq_priv.irq_mask[i] = INREG16(BASE_REG_INTRCTL2_PA + REG_ID_54 + ((i-INT_IRQ_BANK2_BASE) << 2));
             ms_main_irq_priv.irq_polarity[i] = INREG16(BASE_REG_INTRCTL2_PA + REG_ID_58 + ((i-INT_IRQ_BANK2_BASE) << 2));
         }
     }
     num = (GIC_SPI_MS_FIQ_NR) >> 4;
     for (i = 0; i < num; i++) {
+        ms_main_irq_priv.fiq_mask[i] = INREG16(BASE_REG_INTRCTL_PA + REG_ID_44 + (i << 2));
         ms_main_irq_priv.fiq_polarity[i] = INREG16(BASE_REG_INTRCTL_PA + REG_ID_48 + (i << 2));
     }
 
@@ -356,28 +361,23 @@ static void ms_irqchip_resume(void)
 {
     unsigned int i, num;
 
-    //Patch for disable bypass IRQ/FIQ
-    {
-        u32 bypass = 0;
-        bypass = INREG32(GIC_PHYS + 0x2000 + GIC_CPU_CTRL);
-        bypass |= GICC_DIS_BYPASS_MASK;
-        OUTREG32(GIC_PHYS + 0x2000 + GIC_CPU_CTRL, bypass | GICC_ENABLE);
-    }
-
     num = (GIC_SPI_MS_IRQ_NR) >> 4;
     for (i = 0; i < num; i++) {
         if (i >= 0 && i < INT_IRQ_BANK2_BASE)
         {
+            OUTREG16(BASE_REG_INTRCTL_PA + REG_ID_54 + (i << 2), ms_main_irq_priv.irq_mask[i]);
             OUTREG16(BASE_REG_INTRCTL_PA + REG_ID_58 + (i << 2), ms_main_irq_priv.irq_polarity[i]);
         }
         else
         {
+            OUTREG16(BASE_REG_INTRCTL2_PA + REG_ID_54 + ((i-INT_IRQ_BANK2_BASE) << 2), ms_main_irq_priv.irq_mask[i]);
             OUTREG16(BASE_REG_INTRCTL2_PA + REG_ID_58 + ((i-INT_IRQ_BANK2_BASE) << 2), ms_main_irq_priv.irq_polarity[i]);
         }
     }
 
     num = (GIC_SPI_MS_FIQ_NR) >> 4;
     for (i = 0; i < num; i++) {
+         OUTREG16(BASE_REG_INTRCTL_PA + REG_ID_44 + (i << 2), ms_main_irq_priv.fiq_mask[i]);
          OUTREG16(BASE_REG_INTRCTL_PA + REG_ID_48 + (i << 2), ms_main_irq_priv.fiq_polarity[i]);
     }
 
@@ -407,14 +407,6 @@ static int __init ms_init_main_intc(struct device_node *np, struct device_node *
     {
         pr_err("%s: %s unable to obtain parent domain\n", __func__, np->name);
         return -ENXIO;
-    }
-
-    //Patch for disable bypass IRQ/FIQ
-    {
-        u32 bypass = 0;
-        bypass = INREG32(GIC_PHYS + 0x2000 + GIC_CPU_CTRL);
-        bypass |= GICC_DIS_BYPASS_MASK;
-        OUTREG32(GIC_PHYS + 0x2000 + GIC_CPU_CTRL, bypass | GICC_ENABLE);
     }
 
     domain = irq_domain_add_hierarchy(parent_domain, 0,
