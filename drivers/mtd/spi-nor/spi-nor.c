@@ -2893,8 +2893,13 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		u8 sr_cr[2] = { sr[0] & ~mask & ~(SR_WEL | SR_WIP),
 				sr[1] & ~mask2 };
 
-		if (sr2 && mfr != SNOR_MFR_GIGADEVICE) {
+		if (sr2) {
 			err |= write_sr_cr(nor, sr_cr);
+			if (read_sr(nor) & mask) {
+				write_enable(nor);
+				err |= write_sr(nor, sr_cr[0]);
+				err |= spi_nor_wait_till_ready(nor);
+			}
 			sr[1] = read_sr2(nor);
 			if (sr[1] > 0 && (sr[1] & mask2))
 				err |= write_sr2(nor, sr[1] & ~mask2);
@@ -2902,8 +2907,6 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 			write_enable(nor);
 			err |= write_sr(nor, sr_cr[0]);
 			err |= spi_nor_wait_till_ready(nor);
-			if (sr2)
-				err |= write_sr2(nor, sr_cr[1]);
 		}
 	}
 
