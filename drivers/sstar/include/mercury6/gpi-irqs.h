@@ -151,10 +151,15 @@
 #define INT_GPI_FIQ_PAD_SD1_CMD         (GPI_FIQ_START + 127)
 #define INT_GPI_FIQ_PAD_SD1_D3          (GPI_FIQ_START + 128)
 #define INT_GPI_FIQ_PAD_SD1_D2          (GPI_FIQ_START + 129)
-
 #define GPI_FIQ_END                     (GPI_FIQ_START + 130)
-#define GPI_FIQ_NUM                     (GPI_FIQ_END - GPI_FIQ_START)
 
+#define GPI_GPIC_START                  (GPI_FIQ_START + 130)
+#define INT_GPI_FIQ_GPIC0               (GPI_FIQ_START + 130)
+#define INT_GPI_FIQ_GPIC1               (GPI_FIQ_START + 131)
+#define GPI_GPIC_END                    (GPI_FIQ_START + 132)
+
+#define GPI_FIQ_NUM                     (GPI_FIQ_END - GPI_FIQ_START)
+#define GPI_GPIC_NUM                    (GPI_GPIC_END - GPI_GPIC_START)
 
 #define GPI_IRQ_START                   0
 #define INT_GPI_IRQ_DUMMY00             (GPI_IRQ_START +  0)

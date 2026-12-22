@@ -12,3 +12,4 @@ EXTRA_CFLAGS      +=  -DMSOS_TYPE_LINUX
 # files
 obj-$(CONFIG_MS_GPIO) += mhal_gpio.o
 obj-$(CONFIG_MS_GPIO) += mhal_pinmux.o
+obj-$(CONFIG_MS_GPIC) += mhal_gpic.o

@@ -472,7 +472,7 @@
 #define PINMUX_FOR_USB0_MODE                    0x1c1
 #define PINMUX_FOR_USB1_MODE                    0x1c2
 
-
+#define PRIORITY_GREATER_GPIO                   PINMUX_FOR_DLA_EJ_MODE_6
 #define PINMUX_FOR_UNKNOWN_MODE                 0xFFFF
 
 #endif // ___PADMUX_H

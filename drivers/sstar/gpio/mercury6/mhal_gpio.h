@@ -49,5 +49,6 @@ extern U8 MHal_GPIO_Get_CheckCount(void);
 extern void* MHal_GPIO_Get_CheckInfo(U8 u8Index);
 extern int MHal_GPIO_NameToNum(U8* pu8Name);
 extern int MHal_GPIO_PadModeToVal(U8 *pu8Mode);
+extern int GPI_GPIO_To_Irq(U8 u8IndexGPIO);
 
 #endif // _MHAL_GPIO_H_

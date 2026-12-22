@@ -6,3 +6,10 @@ config MS_GPIO
 config MS_SW_I2C
     tristate "SW I2C via GPIO support"
     depends on MS_GPIO
+
+config MS_GPIC
+    tristate "GPI Counter Driver"
+    depends on MS_GPIO && ARCH_MERCURY6
+    help
+      Two hardware counters that count the edges of any GPI pad and raise an
+      interrupt at a set count. In-kernel interface: mdrv_gpic.h.
