@@ -3222,7 +3222,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 {
 	const u8 *id = nor->info->id;
 	bool xmc = id[0] == 0x20 && (id[1] == 0x40 || id[1] == 0x41 ||
-				     id[1] == 0x50 || id[1] == 0x70);
+				     id[1] == 0x50);
 	bool sr2_mfr = xmc || id[0] == 0xef || id[0] == 0xc8 ||
 		       id[0] == 0x5e || id[0] == 0x68 || id[0] == 0x85 ||
 		       id[0] == 0x0b || id[0] == 0xa1 || id[0] == 0xe0 ||
@@ -3231,7 +3231,8 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	bool sr2 = sr2_mfr && !(nor->flags & SNOR_F_NO_READ_CR);
 	bool wps = xmc || id[0] == 0xef;
 	bool sp = id[0] == CFI_MFR_AMD || id[0] == 0x34;
-	bool bit6 = sr2_mfr && !(id[0] == 0xc8 && id[1] == 0x40 && id[2] == 0x19);
+	bool bit6 = sr2_mfr && !(id[0] == 0xc8 && id[1] == 0x40 &&
+				  (id[2] == 0x19 || id[2] == 0x20));
 	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
 		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD | (bit6 ? BIT(6) : 0);
 	u8 *buf = nor->bouncebuf;
@@ -3239,8 +3240,15 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	int ret;
 
 	ret = spi_nor_read_wp(nor, sr2, wps, sr);
-	if (ret || sr[0] == 0xff || (sr2 && sr[1] == 0xff))
+	if (ret || sr[0] == 0xff)
 		return;
+	if (sr[1] == 0xff) {
+		sr2 = sr2_mfr = false;
+		wps = false;
+		mask &= ~BIT(6);
+		sr[1] = 0;
+		sr[2] = 0;
+	}
 
 	ret = spi_nor_wp_reg(nor, 0x98, NULL, 0, false);
 
