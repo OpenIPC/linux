@@ -50,6 +50,8 @@
 // Platform Register Basic Address
 //------------------------------------------------------------------------------------
 #define A_CLKGEN_BANK       GET_CARD_REG_ADDR(A_RIU_BASE, 0x81C00)//1038h
+#define A_SPI_SYNTHPLL      GET_CARD_REG_ADDR(A_RIU_BASE, 0x81C80)//1039h
+#define A_MPLL_BANK         GET_CARD_REG_ADDR(A_RIU_BASE, 0x81800)//1030h
 #define A_PADTOP_BANK       GET_CARD_REG_ADDR(A_RIU_BASE, 0x81E00)//103Ch
 //#define A_GPI_INT_BANK      GET_CARD_REG_ADDR(A_RIU_BASE, 0x81E80)//103Dh
 #define A_PM_SLEEP_BANK     GET_CARD_REG_ADDR(A_RIU_BASE, 0x00700)//0Eh
@@ -176,6 +178,11 @@ static volatile U16_T _gu16PowerPadNumForEachIp[IP_TOTAL] = {PAD_UNKNOWN};
 static volatile U16_T _gu16CdzPadNumForEachIp[IP_TOTAL] = {PAD_UNKNOWN};
 #endif
 static U16_T BondingID = 0;
+
+extern U32_T gu32_EnClkPhase[3];
+extern U32_T gu32_TXClkPhase[3];
+extern U32_T gu32_RXClkPhase[3];
+extern u32 gu32_SlotEnPwrHighValid[3];
 
 #if defined(CONFIG_SUPPORT_SD30)
 extern volatile BusTimingEmType ge_BusTiming[3];
@@ -1165,6 +1172,22 @@ void Hal_CARD_SetClock(IpOrder eIP, U32_T u32ClkFromIPSet)
 
     if (eIpSel == IP_SD)
     {
+        if (gu32_EnClkPhase[eIP])
+        {
+            CARD_REG(GET_CARD_REG_ADDR(A_MPLL_BANK, 0x1)) = 0;
+
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x0)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x1)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x3)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x4)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x33)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x34)) = 0x2;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x35)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x37)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x36)) = 0;
+
+            CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SD), BIT14_T|BIT13_T|BIT12_T|BIT11_T|BIT10_T|BIT09_T|BIT08_T|BIT07_T);
+        }
         CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SD), BIT06_T|BIT05_T|BIT04_T|BIT03_T|BIT02_T|BIT01_T|BIT00_T); //[6]Boot_Sel [5:2]: Clk_Sel [1]: Clk_i [0]: Clk_g
         CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SD), BIT06_T); //boot sel
         CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_SC_GP_CTRL_BANK,0x25), BIT07_T); //[B3/B7]:[SDIO/SD] select BOOT clock source (glitch free) - 0: select BOOT clock 12MHz (xtali), 1: select FCIE/SPI clock source
@@ -1211,6 +1234,21 @@ void Hal_CARD_SetClock(IpOrder eIP, U32_T u32ClkFromIPSet)
                 break;
 #else
             case CLK1_F:      //48000KHz
+                if (gu32_EnClkPhase[eIP])
+                {
+                    CARD_REG(GET_CARD_REG_ADDR(A_MPLL_BANK, 0x1)) = 0;
+
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x0)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x1)) = 0x48;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x33)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x34)) = 0x3;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x35)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x37)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x36)) = 0;
+
+                    //[b5]:select clk_spi_synth_pll, [b8]:enable tx phase [b13]:enable rx phase
+                    CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK, REG_CLK_IP_SD), BIT05_T | BIT08_T | BIT13_T | (gu32_TXClkPhase[eIP]<<9) | (gu32_RXClkPhase[eIP]<<11));
+                }
                 break;
             case CLK1_E:      //43200KHz
                 CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SD), BIT02_T); //1
@@ -1238,6 +1276,22 @@ void Hal_CARD_SetClock(IpOrder eIP, U32_T u32ClkFromIPSet)
     }
     else if (eIpSel == IP_SDIO)
     {
+        if (gu32_EnClkPhase[eIP])
+        {
+            CARD_REG(GET_CARD_REG_ADDR(A_MPLL_BANK, 0x1)) = 0;
+
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x0)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x1)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x3)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x4)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x33)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x34)) = 0x2;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x35)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x37)) = 0;
+            CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x36)) = 0;
+
+            CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SDIO), BIT14_T|BIT13_T|BIT12_T|BIT11_T|BIT10_T|BIT09_T|BIT08_T|BIT07_T);
+        }
         CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SDIO), BIT06_T|BIT05_T|BIT04_T|BIT03_T|BIT02_T|BIT01_T|BIT00_T); //[5]Boot_Sel [4:2]: Clk_Sel [1]: Clk_i [0]: Clk_g
         CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SDIO), BIT06_T); //boot sel
         CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_SC_GP_CTRL_BANK,0x25), BIT03_T);  //[B3/B7]:[SDIO/SD] select BOOT clock source (glitch free) - 0: select BOOT clock 12MHz (xtali), 1: select FCIE/SPI clock source
@@ -1245,6 +1299,21 @@ void Hal_CARD_SetClock(IpOrder eIP, U32_T u32ClkFromIPSet)
         switch(u32ClkFromIPSet)
         {
             case CLK2_F:      //48000KHz
+                if (gu32_EnClkPhase[eIP])
+                {
+                    CARD_REG(GET_CARD_REG_ADDR(A_MPLL_BANK, 0x1)) = 0;
+
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x0)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x1)) = 0x48;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x33)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x34)) = 0x3;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x35)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x37)) = 0;
+                    CARD_REG(GET_CARD_REG_ADDR(A_SPI_SYNTHPLL, 0x36)) = 0;
+
+                    //[b5]:select clk_spi_synth_pll, [b8]:enable tx phase [b13]:enable rx phase
+                    CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK, REG_CLK_IP_SDIO), BIT05_T | BIT08_T | BIT13_T | (gu32_TXClkPhase[eIP]<<9) | (gu32_RXClkPhase[eIP]<<11));
+                }
                 break;
             case CLK2_E:      //43200KHz
                 CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_CLKGEN_BANK,REG_CLK_IP_SDIO), BIT02_T); //1
@@ -1270,6 +1339,50 @@ void Hal_CARD_SetClock(IpOrder eIP, U32_T u32ClkFromIPSet)
         }
     }
 }
+
+#ifdef CONFIG_PM_SLEEP
+//***********************************************************************************************************
+// Get pm clock from Card Platform
+//***********************************************************************************************************
+void Hal_CARD_devpm_GetClock(IpOrder eIP, U32_T *pu32PmIPClk, U32_T *pu32PmBlockClk)
+{
+    IpSelect eIpSel = (IpSelect)eIP;
+
+    *pu32PmBlockClk = CARD_REG(GET_CARD_REG_ADDR(A_SC_GP_CTRL_BANK, 0x25));
+
+    if (eIpSel == IP_SD)
+    {
+        *pu32PmIPClk = CARD_REG(GET_CARD_REG_ADDR(A_CLKGEN_BANK, REG_CLK_IP_SD));
+    }
+    else if (eIpSel == IP_SDIO)
+    {
+        *pu32PmIPClk = CARD_REG(GET_CARD_REG_ADDR(A_CLKGEN_BANK, REG_CLK_IP_SDIO));
+    }
+}
+
+//***********************************************************************************************************
+// Set pm clock to Card Platform
+//***********************************************************************************************************
+void Hal_CARD_devpm_setClock(IpOrder eIP, U32_T u32PmIPClk, U32_T u32PmBlockClk)
+{
+    IpSelect eIpSel = (IpSelect)eIP;
+
+    Hal_CARD_IPOnceSetting(eIP);
+
+    CARD_REG(GET_CARD_REG_ADDR(A_SC_GP_CTRL_BANK, 0x25)) = u32PmBlockClk;
+
+    if (eIpSel == IP_SD)
+    {
+#if defined(CONFIG_SUPPORT_SD30)
+        Hal_CARD_SetPADVdd(eIP, 0, EV_NORVOL, 1);
+#endif
+    }
+    else if (eIpSel == IP_SDIO)
+    {
+        CARD_REG(GET_CARD_REG_ADDR(A_CLKGEN_BANK, REG_CLK_IP_SDIO)) = u32PmIPClk;
+    }
+}
+#endif
 
 U32_T Hal_CARD_FindClockSetting(IpOrder eIP, U32_T u32ReffClk)
 {
@@ -1308,7 +1421,10 @@ void Hal_CARD_PowerOn(IpOrder eIP, U16_T u16DelayMs)
 
 #if (GPIO_SET == GPIO_SET_BY_FUNC)
     // Whatever mdrv_padmux_active is ON or OFF, just do GPIO_set.
-    MDrv_GPIO_Set_Low(gu32_SdPWR[eIpSel]);
+    if(gu32_SlotEnPwrHighValid[eIP])
+        MDrv_GPIO_Set_High(gu32_SdPWR[eIpSel]);
+    else
+        MDrv_GPIO_Set_Low(gu32_SdPWR[eIpSel]);
     UNUSED(nPadNo);
 #else
     nPadNo = _gu16PowerPadNumForEachIp[(U16_T)eIpSel];
@@ -1323,22 +1439,34 @@ void Hal_CARD_PowerOn(IpOrder eIP, U16_T u16DelayMs)
     {
         case PAD_SD_GPIO0:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT02_T);  // enable output mode
-            CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT01_T);  // output low
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT01_T);  // output high
+            else
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT01_T);  // output low
             break;
 
         case PAD_SD1_GPIO0:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT02_T);  // enable output mode
-            CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT01_T);  // output low
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT01_T);  // output high
+            else
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT01_T);  // output low
             break;
 
         case PAD_TTL7:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT02_T);  // enable output mode
-            CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT01_T);  // output low
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT01_T);  // output high
+            else
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT01_T);  // output low
             break;
 
         case PAD_PM_GPIO0:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT02_T);  // enable output mode
-            CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT01_T);  // output low
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT01_T);  // output high
+            else
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT01_T);  // output low
             break;
 
         default:
@@ -1391,7 +1519,10 @@ void Hal_CARD_PowerOff(IpOrder eIP, U16_T u16DelayMs)
 
 #if (GPIO_SET == GPIO_SET_BY_FUNC)
     // Whatever mdrv_padmux_active is ON or OFF, just do GPIO_set.
-    MDrv_GPIO_Set_High(gu32_SdPWR[eIpSel]);
+    if(gu32_SlotEnPwrHighValid[eIP])
+        MDrv_GPIO_Set_Low(gu32_SdPWR[eIpSel]);
+    else
+        MDrv_GPIO_Set_High(gu32_SdPWR[eIpSel]);
     UNUSED(nPadNo);
 #else
     nPadNo = _gu16PowerPadNumForEachIp[(U16_T)eIpSel];
@@ -1406,22 +1537,34 @@ void Hal_CARD_PowerOff(IpOrder eIP, U16_T u16DelayMs)
     {
         case PAD_SD_GPIO0:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT02_T);  // enable output mode
-            CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT01_T);  // output high
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT01_T);  // output low
+            else
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x78), BIT01_T);  // output high
             break;
 
         case PAD_SD1_GPIO0:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT02_T);  // enable output mode
-            CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT01_T);  // output high
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT01_T);  // output low
+            else
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x79), BIT01_T);  // output high
             break;
 
         case PAD_TTL7:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT02_T);  // enable output mode
-            CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT01_T);  // output high
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT01_T);  // output low
+            else
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADGPIO_BANK, 0x54), BIT01_T);  // output high
             break;
 
         case PAD_PM_GPIO0:
             CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT02_T);  // enable output mode
-            CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT01_T);  // output high
+            if(gu32_SlotEnPwrHighValid[eIP])
+                CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT01_T);  // output low
+            else
+                CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PM_PAD_TOP_BANK, 0x00), BIT01_T);  // output high
             break;
 
         default:
