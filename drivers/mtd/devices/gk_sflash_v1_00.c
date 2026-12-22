@@ -1073,6 +1073,10 @@ static u32 sflash_Unlock(goke_sflash_dev_s *device)
             {
                 sflash_write_reg(device, 0x01,
                     (sr1 & ~mask & ~0x03) << 8 | (sr2v & ~0x41), 2);
+                if(sflash_read_reg(0x05) & mask)
+                {
+                    sflash_write_reg(device, 0x01, sr1 & ~mask & ~0x03, 1);
+                }
                 if(sflash_read_reg(0x35) & 0x41)
                 {
                     sflash_write_reg(device, 0x31, sr2v & ~0x41, 1);
