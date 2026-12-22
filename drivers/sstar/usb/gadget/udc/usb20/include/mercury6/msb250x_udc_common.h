@@ -59,7 +59,9 @@
             .name = ep0name,                                                        \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_CONTROL, USB_EP_CAPS_DIR_ALL),     \
+            .maxpacket_limit = 64,                                                  \
         },                                                                          \
+        .fifo_size = 64,                                                            \
         .dev = _dev,                                                                \
     },                                                                              \
     .ep[1] = {                                                                      \
@@ -67,7 +69,9 @@
             .name = "ep1",                                                          \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_ALL),         \
+            .maxpacket_limit = 1024,                                                \
         },                                                                          \
+        .fifo_size = 8192,                                                          \
         .dev = _dev,                                                                \
     },                                                                              \
     .ep[2] = {                                                                      \
@@ -75,7 +79,9 @@
             .name = "ep2",                                                          \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_ALL),         \
+            .maxpacket_limit = 1024,                                                \
         },                                                                          \
+        .fifo_size = 1024,                                                          \
         .dev = _dev,                                                                \
     },                                                                              \
     .ep[3] = {                                                                      \
@@ -83,7 +89,9 @@
             .name = "ep3",                                                          \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_ALL),         \
+            .maxpacket_limit = 64,                                                  \
         },                                                                          \
+        .fifo_size = 64,                                                            \
         .dev = _dev,                                                                \
     },                                                                              \
     .ep[4] = {                                                                      \
@@ -91,7 +99,9 @@
             .name = "ep4",                                                          \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_ALL),         \
+            .maxpacket_limit = 512,                                                 \
         },                                                                          \
+        .fifo_size = 512,                                                           \
         .dev = _dev,                                                                \
     },                                                                              \
     .ep[5] = {                                                                      \
@@ -99,7 +109,9 @@
             .name = "ep5",                                                          \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_ALL),         \
+            .maxpacket_limit = 512,                                                 \
         },                                                                          \
+        .fifo_size = 512,                                                           \
         .dev = _dev,                                                                \
     },                                                                              \
     .ep[6] = {                                                                      \
@@ -107,7 +119,9 @@
             .name = "ep6",                                                          \
             .ops = _ep_op,                                                          \
             .caps = USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_ALL),         \
+            .maxpacket_limit = 64,                                                  \
         },                                                                          \
+        .fifo_size = 64,                                                            \
         .dev = _dev,                                                                \
     }
 

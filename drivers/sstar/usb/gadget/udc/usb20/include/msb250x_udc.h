@@ -161,6 +161,8 @@ int msb250x_udc_get_status(struct msb250x_udc *dev,
 void msb250x_udc_init_usb_ctrl(void);
 void msb250x_udc_reset_otg(void);
 void msb250x_udc_init_otg(struct msb250x_udc *udc);
-
+void cm_current_set(u8 value);
+void tx_swing_set(u8 value);
+void de_emphasis_current_set(u8 value);
 
 #endif /* __MSB250X_UDC_H */

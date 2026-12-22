@@ -114,28 +114,54 @@ EXPORT_SYMBOL(msb250x_gadget_get_frame);
 
 struct usb_ep*
 msb250x_gadget_match_ep(struct usb_gadget *g,
-		                struct usb_endpoint_descriptor *desc,
-		                struct usb_ss_ep_comp_descriptor *ep_comp)
+                        struct usb_endpoint_descriptor *desc,
+                        struct usb_ss_ep_comp_descriptor *ep_comp)
 {
-	struct msb250x_udc* dev = to_msb250x_udc(g);
-	struct usb_ep* ep = NULL;
+    struct msb250x_udc* dev = to_msb250x_udc(g);
+    struct usb_ep* ep = NULL;
 
-	switch (usb_endpoint_type(desc))
+    int maxpacket = usb_endpoint_maxp(desc) & 0x07FF;
+    int mult = usb_endpoint_maxp_mult(desc);
+    int index, select;
+
+    if (!maxpacket)
     {
-        case USB_ENDPOINT_XFER_ISOC:
-            if (1 < usb_endpoint_maxp_mult(desc))
-            {
-                MSB250X_HIGH_BANDWIDTH_EP(dev, ep);
-            }
-            break;
-        case USB_ENDPOINT_XFER_INT:
-            MSB250X_INTR_EP(dev, ep);
-            break;
-    	default:
-    		/* nothing */ ;
-	}
+        switch (usb_endpoint_type(desc))
+        {
+            case USB_ENDPOINT_XFER_ISOC:
+                maxpacket = 1024;
+                break;
+            case USB_ENDPOINT_XFER_BULK:
+                maxpacket = 512;
+                break;
+            default:
+                maxpacket = 64;
+                break;
+        }
+    }
 
-	return ep;
+    for (index = 1, select = 1; index < MSB250X_MAX_ENDPOINTS; index++)
+    {
+        if ((maxpacket > dev->ep[index].ep.maxpacket_limit) || (maxpacket * mult > dev->ep[index].fifo_size) || dev->ep[index].ep.claimed)
+            continue;
+
+        if (dev->ep[select].ep.maxpacket_limit >= dev->ep[index].ep.maxpacket_limit)
+        {
+            select = index;
+        }
+    }
+
+    if ((maxpacket <= dev->ep[select].ep.maxpacket_limit) && (maxpacket * mult <= dev->ep[select].fifo_size) && !dev->ep[select].ep.claimed)
+    {
+        ep = &dev->ep[select].ep;
+        printk(KERN_DEBUG"<USB>[GADGET] Match EP%d(%d x %d)", select, mult, maxpacket);
+    }
+    else
+    {
+        printk("<USB_ERR>[GADGET] No Match EP(%d x %d)\n", mult, maxpacket);
+    }
+
+    return ep;
 }
 EXPORT_SYMBOL(msb250x_gadget_match_ep);
 
@@ -313,6 +339,7 @@ EXPORT_SYMBOL(msb250x_gadget_udc_start);
 int msb250x_gadget_udc_stop(struct usb_gadget *g)
 {
     struct msb250x_udc *dev = NULL;
+    int i;
 
     if (!g)
     {
@@ -322,6 +349,10 @@ int msb250x_gadget_udc_stop(struct usb_gadget *g)
 
     dev = to_msb250x_udc(g);
 
+    for (i = 0; i < MSB250X_MAX_ENDPOINTS; i++)
+    {
+        dev->ep[i].ep.desc = NULL;
+    }
     dev->driver = NULL;
     dev->gadget.dev.driver = NULL;
 

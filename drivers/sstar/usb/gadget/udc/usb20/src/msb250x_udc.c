@@ -83,6 +83,18 @@
 #define AUTONAK_COUNT   2
 #define MAX_ETHERNET_PACKET_SIZE    1518
 
+static uint tx_swing = 115;
+module_param(tx_swing, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(tx_swing, "main current");
+
+static uint dem_cur = 105;
+module_param(dem_cur, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(dem_cur, "de-emphasis current");
+
+static uint cm_cur = 110;
+module_param(cm_cur, uint, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(cm_cur, "cm current");
+
 /******************************************************************************
  * Variables
  ******************************************************************************/
@@ -803,12 +815,6 @@ static irqreturn_t msb250x_udc_link_isr(struct msb250x_udc *dev)
          * - reset end   -> pwr reg = 0
          **/
         printk(KERN_INFO "<USB>[LINK] Bus reset.\r\n");
-    #ifndef CONFIG_USB_FPGA_VERIFICATION
-        ms_writeb(0x10, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));        //TX-current adjust to 105%=> bit <4> set 1
-        ms_writeb(0x02, (GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16) + 1));  // Pre-emphasis enable=> bit <1> set 1
-        //ms_writeb(0x01, (GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17) + 1));  //HS_TX common mode current enable (100mV)=> bit <7> set 1
-    #endif
-
         if (dev->driver && dev->driver->disconnect && USB_STATE_DEFAULT <= dev->gadget.state)
         {
             spin_unlock(&dev->lock);
@@ -827,17 +833,11 @@ static irqreturn_t msb250x_udc_link_isr(struct msb250x_udc *dev)
         {
             dev->gadget.speed = USB_SPEED_HIGH;
             printk(KERN_INFO "<USB>[LINK] High speed device\r\n");
-        #ifndef CONFIG_USB_FPGA_VERIFICATION
-            ms_writew(0x0230, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));  //B2 analog parameter
-        #endif
         }
         else
         {
             dev->gadget.speed = USB_SPEED_FULL;
             printk(KERN_INFO "<USB>[LINK] Full speed device\r\n");
-        #ifndef CONFIG_USB_FPGA_VERIFICATION
-            ms_writew(0x0030, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));  //B2 analog parameter
-        #endif
         }
 
         msb250x_udc_init_autoNAK_cfg();
@@ -1094,11 +1094,10 @@ static void msb250x_udc_reinit(struct msb250x_udc *dev)
         //ep->dev = dev;
         INIT_LIST_HEAD (&ep->queue);
 
-        usb_ep_set_maxpacket_limit(&ep->ep, 1024);
+        usb_ep_set_maxpacket_limit(&ep->ep, dev->ep[ep_num].ep.maxpacket_limit);
         ep->gadget = &dev->gadget;
     }
 
-    usb_ep_set_maxpacket_limit(&dev->ep[0].ep, 64);
     dev->gadget.ep0 = &dev->ep[0].ep;
     list_del_init(&dev->ep[0].ep.ep_list);
 }
@@ -1167,6 +1166,7 @@ void msb250x_udc_init_utmi(void)
     msb250x_udc_init_MIU_sel();
 #endif
 
+	ms_writew(0x0C2F, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x4));
     // Disable UHC and OTG controllers
     //USBC_REG_WRITE8(0x4, USBC_REG_READ8(0x4)& (~0x3));
 #if !defined(CONFIG_USB_MS_OTG)
@@ -1219,8 +1219,8 @@ void msb250x_udc_init_utmi(void)
     //UTMI_REG_WRITE8(0x2f*2-1, 0x81);
 #else
     //ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16)) | 0x98), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
-    ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16)) | 0x10), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
-    ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16) + 1) | 0x02), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16) + 1);
+    //ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16)) | 0x10), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    // ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16) + 1) | 0x02), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16) + 1);
     //ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17)) | 0x10), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
     //ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17) + 1) | 0x01), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17) + 1);
     //UTMI_REG_WRITE8(0x2c*2,   UTMI_REG_READ8(0x2c*2) |0x98);
@@ -1228,9 +1228,10 @@ void msb250x_udc_init_utmi(void)
     //UTMI_REG_WRITE8(0x2e*2,   UTMI_REG_READ8(0x2e*2) |0x10);
     //UTMI_REG_WRITE8(0x2f*2-1, UTMI_REG_READ8(0x2f*2-1) |0x01)
 #endif
-
-
     ms_writeb((ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x02)) | 0x80), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x02)); //avoid glitch
+    tx_swing_set(tx_swing);
+    de_emphasis_current_set(dem_cur);
+    cm_current_set(cm_cur);
 #endif
 }
 
@@ -1378,6 +1379,297 @@ static void msb250x_utmi_init(void)
 }
 #endif
 
+static ssize_t test_mode_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t n)
+{
+    u8 testmode;
+
+    if (!strncmp(buf, "test_j", 6)) {
+        testmode = TEST_J;
+    }
+    else if (!strncmp(buf, "test_k", 6)) {
+        testmode = TEST_K;
+    }
+    else if (!strncmp(buf, "test_se0_nak", 12)) {
+        testmode = TEST_SE0_NAK;
+    }
+    else if (!strncmp(buf, "test_packet", 11)) {
+        testmode = TEST_PACKET;
+    }
+    else {
+        printk(KERN_ERR "Unsupported test mode %s\n", buf);
+        return n;
+    }
+
+    msb250x_ep0_test_mode(testmode);
+    return n;
+}
+
+static DEVICE_ATTR_WO(test_mode);
+
+void tx_swing_set(u8 value)
+{
+    u8 reg_value;
+
+    reg_value = ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    if (value == 80)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x40, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 85)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x50, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 90)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x60, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 95)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x70, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 100)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x00, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 105)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x10, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 110)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x20, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 115)
+    {
+        ms_writeb((reg_value & 0x8F) | 0x30, GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else
+    {
+        printk(KERN_ERR "unsupport tx swing value\n");
+    }
+}
+
+static ssize_t tx_swing_store(struct device *dev, struct device_attribute *attr,const char *buf, size_t count)
+{
+    u8 value;
+
+    value = simple_strtoul(buf, NULL, 10);
+    tx_swing_set(value);
+
+    return count;
+}
+
+static ssize_t tx_swing_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    u8 value;
+
+    value = (ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16)) & 0x70);
+    value = value >> 4;
+
+    if (value == 0x4)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 80%");
+    }
+    else if (value == 0x5)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 85%");
+    }
+    else if (value == 0x6)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 90%");
+    }
+    else if (value == 0x7)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 95%");
+    }
+    else if (value == 0x0)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 100%");
+    }
+    else if (value == 0x1)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 105%");
+    }
+    else if (value == 0x2)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 110%");
+    }
+    else if (value == 0x3)
+    {
+        return sprintf(buf, "%s\n", "tx swing: 115%");
+    }
+    else
+    {
+        return sprintf(buf, "%s\n", "tx swing: unknown");
+    }
+}
+
+static DEVICE_ATTR(tx_swing, 0644, tx_swing_show, tx_swing_store);
+
+void cm_current_set(u8 value)
+{
+    u8 reg_value;
+
+    reg_value = ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+
+    if (value == 105)
+    {
+        ms_writeb((reg_value & 0xc7) | (0x3 << 3), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+    }
+    else if (value == 110)
+    {
+        ms_writeb((reg_value & 0xc7) | (0x2 << 3), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+    }
+    else if (value == 115)
+    {
+        ms_writeb((reg_value & 0xc7) | (0x1 << 3), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+    }
+    else if (value == 120)
+    {
+        ms_writeb((reg_value & 0xc7) | (0x0 << 3), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+    }
+    else if (value == 125)
+    {
+        ms_writeb((reg_value & 0xc7) | (0x5 << 3), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+    }
+    else if (value == 130)
+    {
+        ms_writeb((reg_value & 0xc7) | (0x4 << 3), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17));
+    }
+    else
+    {
+        printk(KERN_ERR "unsupport cm current value\n");
+    }
+}
+
+
+static ssize_t cm_current_store(struct device *dev, struct device_attribute *attr,const char *buf, size_t count)
+{
+    u8 value;
+
+    value = simple_strtoul(buf, NULL, 10);
+    cm_current_set(value);
+
+    return count;
+}
+
+static ssize_t cm_current_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    u8 value;
+
+    value = (ms_readb(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x17)) & 0x38);
+    value = value >> 3;
+
+    if (value == 0 || value == 0x6)
+    {
+        return sprintf(buf, "%s\n", "cm current: 120%");
+    }
+    else if (value == 0x1 || value == 0x7)
+    {
+        return sprintf(buf, "%s\n", "cm current: 115%");
+    }
+    else if (value == 0x2)
+    {
+        return sprintf(buf, "%s\n", "cm current: 110%");
+    }
+    else if (value == 0x3)
+    {
+        return sprintf(buf, "%s\n", "cm current: 105%");
+    }
+    else if (value == 0x4)
+    {
+        return sprintf(buf, "%s\n", "cm current: 130%");
+    }
+    else if (value == 0x5)
+    {
+        return sprintf(buf, "%s\n", "cm current: 125%");
+    }
+    else
+    {
+        return sprintf(buf, "%s\n", "cm current: unknown");
+    }
+}
+
+static DEVICE_ATTR(cm_current, 0644, cm_current_show, cm_current_store);
+
+void de_emphasis_current_set(u8 value)
+{
+    u16 reg_value;
+
+    reg_value = ms_readw(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+
+    if (value == 100)
+    {
+        ms_writew((reg_value & 0xfc7f) | (0x0 << 7), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 105)
+    {
+        ms_writew((reg_value & 0xfc7f) | (0x4 << 7), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 110)
+    {
+        ms_writew((reg_value & 0xfc7f) | (0x5 << 7), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 115)
+    {
+        ms_writew((reg_value & 0xfc7f) | (0x6 << 7), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else if (value == 120)
+    {
+        ms_writew((reg_value & 0xfc7f) | (0x7 << 7), GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16));
+    }
+    else
+    {
+        printk(KERN_ERR "unsupport de_emphasis_current value\n");
+    }
+
+}
+
+static ssize_t de_emphasis_current_store(struct device *dev, struct device_attribute *attr,const char *buf, size_t count)
+{
+    u8 value;
+
+    value = simple_strtoul(buf, NULL, 10);
+    de_emphasis_current_set(value);
+
+    return count;
+}
+
+static ssize_t de_emphasis_current_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    u16 value;
+
+    value = (ms_readw(GET_REG16_ADDR(UTMI_BASE_ADDR, 0x16)) & 0x0380);
+    value = value >> 7;
+
+    if (value == 0 || value == 0x1 || value == 0x2 || value == 0x3)
+    {
+        return sprintf(buf, "%s\n", "de_emphasis_current: 100%");
+    }
+    else if (value == 0x4)
+    {
+        return sprintf(buf, "%s\n", "de_emphasis_current: 105%");
+    }
+    else if (value == 0x5)
+    {
+        return sprintf(buf, "%s\n", "de_emphasis_current: 110%");
+    }
+    else if (value == 0x6)
+    {
+        return sprintf(buf, "%s\n", "de_emphasis_current: 115%");
+    }
+    else if (value == 0x7)
+    {
+        return sprintf(buf, "%s\n", "de_emphasis_current: 120%");
+    }
+    else
+    {
+        return sprintf(buf, "%s\n", "de_emphasis_current: unknown");
+    }
+}
+
+static DEVICE_ATTR(de_emphasis_current, 0644, de_emphasis_current_show, de_emphasis_current_store);
 
 /*
 +------------------------------------------------------------------------------
@@ -1430,6 +1722,10 @@ static int msb250x_udc_probe(struct platform_device *pdev)
 
     dev->using_dma = (!dma_set_mask(&pdev->dev, DMA_BIT_MASK(64)))? 1 : 0;
 
+    device_create_file(&pdev->dev, &dev_attr_test_mode);
+    device_create_file(&pdev->dev, &dev_attr_tx_swing);
+    device_create_file(&pdev->dev, &dev_attr_cm_current);
+    device_create_file(&pdev->dev, &dev_attr_de_emphasis_current);
     //msb250x_udc_init_otg(udc);
     msb250x_udc_init_utmi();
     usb_gadget_set_state(&dev->gadget, USB_STATE_POWERED);
@@ -1470,6 +1766,10 @@ static int msb250x_udc_remove(struct platform_device *pdev)
         dev->got_irq = 0;
     }
 
+    device_remove_file(&pdev->dev, &dev_attr_test_mode);
+    device_remove_file(&pdev->dev, &dev_attr_tx_swing);
+    device_remove_file(&pdev->dev, &dev_attr_cm_current);
+    device_remove_file(&pdev->dev, &dev_attr_de_emphasis_current);
     platform_set_drvdata(pdev, NULL);
 
     usb_del_gadget_udc(&dev->gadget);
@@ -1499,9 +1799,12 @@ int msb250x_udc_resume(struct platform_device *pdev)
         if (udc->driver)
         {
             // enable udc
+            msb250x_udc_init_utmi();
+            msb250x_udc_init_usb_ctrl();
             msb250x_udc_reset_otg();
             msb250x_udc_init_otg(udc);
             mdelay(1);
+            udc->gadget.ops->pullup(&udc->gadget, 1);
         }
     }
     return 0;
