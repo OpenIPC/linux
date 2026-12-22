@@ -3746,6 +3746,21 @@ static s32 mstar_mci_resume(struct platform_device *pDev_st)
 #endif
 
     mstar_mci_enable();
+#if defined(reg_emmc_4bit_mod)
+    if (Chip_Get_Revision() == 2)
+    {
+        if (g_eMMCDrv.u16_of_buswidth == 4)
+            REG_FCIE_SETBIT(reg_emmc_4bit_mod, BIT_4BIT_MODE_MASK);
+        else
+            REG_FCIE_CLRBIT(reg_emmc_4bit_mod, BIT_4BIT_MODE_MASK);
+    }
+#elif defined(BIT_EMMC_MODE_8X)
+    REG_FCIE_CLRBIT(reg_emmc_config, BIT_EMMC_MODE_MASK);
+    if (g_eMMCDrv.u16_of_buswidth == 1 || g_eMMCDrv.u16_of_buswidth == 4)
+        REG_FCIE_SETBIT(reg_emmc_config, BIT_EMMC_MODE_1);
+    else
+        REG_FCIE_SETBIT(reg_emmc_config, BIT_EMMC_MODE_8X);
+#endif
 
     if(u8_IfLock)
     {

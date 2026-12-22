@@ -188,7 +188,11 @@ extern u32 gRegDrivingCfg, gBitDrivingClk, gBitDrivingCmd, gBitDrivingData;
 #if (SET_BY_DTS)
 // Not yet support
 #else
-#define BIT_SD_MODE_MASK_VALUE          (BIT8|BIT9|BIT10|BIT12|BIT13|BIT14)
+#ifdef CONFIG_SELECT_EMMC0
+#define BIT_SD_MODE_MASK_VALUE          (BIT8|BIT9|BIT10)
+#else
+#define BIT_SD_MODE_MASK_VALUE          (BIT12|BIT13|BIT14)
+#endif
 #define BIT_SD_MODE_SEL_VALUE           (BIT8)
 #endif
 #define BIT_SD_MODE_MASK                (gBitSdModeMask)
@@ -200,8 +204,11 @@ extern u32 gRegDrivingCfg, gBitDrivingClk, gBitDrivingCmd, gBitDrivingData;
 //#define BIT_SD1_MODE                    (BIT12) //[13:12]reg_sd1_mode
 
 #define reg_sdio_config                 GET_REG_ADDR(PAD_CHIPTOP_BASE, 0x68)
+#ifdef CONFIG_SELECT_EMMC0
+#define BIT_SDIO_MODE_MASK              (0)
+#else
 #define BIT_SDIO_MODE_MASK              (BIT12|BIT13|BIT14) //[B9:B8]reg_sd1_cdz_mode
-
+#endif
 #define reg_emmc_config                 GET_REG_ADDR(PAD_CHIPTOP_BASE, 0x61)
 #define BIT_EMMC0_MODE_MASK             (BIT0|BIT1|BIT2|BIT3|BIT4|BIT5) //[1:0]reg_emmc0_4b_mode   [3:2]reg_emmc0_8b_mode [5:4]reg_emmc0_rst_mode
 #define BIT_EMMC1_MODE_MASK             (BIT6|BIT7|BIT8|BIT9|BIT12|BIT13|BIT14) //[7:6]reg_emmc1_4b_mode [9:8]reg_emmc1_8b_mode [14:12]reg_emmc1_rst_mode
