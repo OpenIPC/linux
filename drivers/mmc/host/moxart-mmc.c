@@ -291,13 +291,17 @@ static bool moxart_use_dma(struct moxart_host *host)
 }
 
 /*
- * One configuration serves both directions: a single request line (and so a
- * single channel) may carry reads and writes, and the DMA engine takes the
- * device address from src_addr or dst_addr by the transfer's direction.
+ * Both FIFO addresses are set, so that a single request line (and so a
+ * single channel) may carry reads and writes: pl08x takes the device
+ * address from src_addr or dst_addr by the transfer's direction. A channel
+ * of one direction still gets that direction, which the MOXA ART's own DMA
+ * engine routes its requests by.
  */
-static void moxart_dma_config(struct moxart_host *host, struct dma_chan *chan)
+static void moxart_dma_config(struct moxart_host *host, struct dma_chan *chan,
+			      enum dma_transfer_direction dir)
 {
 	struct dma_slave_config cfg = {
+		.direction = dir,
 		.src_addr = host->reg_phys + REG_DATA_WINDOW,
 		.dst_addr = host->reg_phys + REG_DATA_WINDOW,
 		.src_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES,
@@ -729,9 +733,12 @@ static int moxart_probe(struct platform_device *pdev)
 			 host->dma_chan_tx, host->dma_chan_rx);
 		host->have_dma = true;
 
-		moxart_dma_config(host, host->dma_chan_tx);
-		if (host->dma_chan_rx != host->dma_chan_tx)
-			moxart_dma_config(host, host->dma_chan_rx);
+		if (host->dma_chan_rx == host->dma_chan_tx) {
+			moxart_dma_config(host, host->dma_chan_rx, DMA_TRANS_NONE);
+		} else {
+			moxart_dma_config(host, host->dma_chan_tx, DMA_MEM_TO_DEV);
+			moxart_dma_config(host, host->dma_chan_rx, DMA_DEV_TO_MEM);
+		}
 
 		/* the DMA engine walks a scatterlist; PIO stays at one segment */
 		mmc->max_segs = 128;
