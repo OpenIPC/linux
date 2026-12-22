@@ -300,6 +300,11 @@ static inline void CAM_OS_HLIST_ADD_HEAD(struct CamOsHListNode_t *n, struct CamO
 	     pos;							\
 	     pos = CAM_OS_HLIST_ENTRY_SAFE((pos)->member.pNext, __typeof__(*(pos)), member))
 
+#define CAM_OS_HLIST_FOR_EACH_ENTRY_SAFE(pos, n, head, member) \
+    for (pos = CAM_OS_HLIST_ENTRY_SAFE((head)->pFirst, __typeof__(*(pos)), member); \
+         pos && ({ n = (pos)->member.pNext; 1; }); \
+         pos = CAM_OS_HLIST_ENTRY_SAFE(n, __typeof__(*(pos)), member))
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

@@ -4373,6 +4373,7 @@ void* CamOsMemMap(CamOsPhysAddr_t pPhyPtr, u32 nSize, u8 bCache)
     }
 
     nCpuBusAddr = (unsigned long long)pPhyPtr;
+    nSize       = CAM_OS_ALIGN_UP(nSize + offset_in_page(nCpuBusAddr), PAGE_SIZE);
 
     sg_set_page(pSgTable->sgl, pfn_to_page(__phys_to_pfn(nCpuBusAddr)), PAGE_ALIGN(nSize), 0);
 
@@ -4404,7 +4405,7 @@ void* CamOsMemMap(CamOsPhysAddr_t pPhyPtr, u32 nSize, u8 bCache)
     sg_free_table(pSgTable);
     kfree(pSgTable);
 
-    return pVirtPtr;
+    return (pVirtPtr) ? pVirtPtr + offset_in_page(pPhyPtr) : pVirtPtr;
 #endif
 }
 
@@ -4422,7 +4423,7 @@ void CamOsMemUnmap(void* pVirtPtr, u32 nSize)
                 __FUNCTION__, (u32)pVirtPtr, nSize, nErr, errno, strerror(errno));
     }
 #elif defined(CAM_OS_LINUX_KERNEL)
-    vunmap(pVirtPtr);
+    vunmap(pVirtPtr - offset_in_page(pVirtPtr));
 #endif
 }
 

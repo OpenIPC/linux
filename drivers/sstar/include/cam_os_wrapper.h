@@ -27,7 +27,7 @@
 #ifndef __CAM_OS_WRAPPER_H__
 #define __CAM_OS_WRAPPER_H__
 
-#define CAM_OS_WRAPPER_VERSION "v1.0.40"
+#define CAM_OS_WRAPPER_VERSION "v1.0.42"
 
 #if defined(__aarch64__)
 #define CAM_OS_BITS_PER_LONG 64

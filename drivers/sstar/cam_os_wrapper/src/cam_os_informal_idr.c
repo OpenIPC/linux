@@ -46,18 +46,15 @@ CamOsRet_e _CamOsIdrInit(CamOsIdr_t *ptIdr, u32 nEntryNum)
     {
         pInformalIdr->entry_num = (nEntryNum)? nEntryNum : IDR_ENTRY_NUM;
 
-        if (NULL == (pInformalIdr->ppEntryPtr = CamOsMemAlloc(sizeof(void *)*pInformalIdr->entry_num)))
+        if (NULL == (pInformalIdr->ppEntryPtr = CamOsMemCalloc(sizeof(void *)*pInformalIdr->entry_num, 1)))
             eRet = CAM_OS_ALLOCMEM_FAIL;
 
-        if (NULL == (pInformalIdr->pBitmap = CamOsMemAlloc(sizeof(unsigned long)*CAM_OS_BITS_TO_LONGS(pInformalIdr->entry_num))))
+        if (NULL == (pInformalIdr->pBitmap = CamOsMemCalloc(sizeof(unsigned long)*CAM_OS_BITS_TO_LONGS(pInformalIdr->entry_num), 1)))
         {
             CamOsMemRelease(pInformalIdr->ppEntryPtr);
             pInformalIdr->ppEntryPtr = NULL;
             eRet = CAM_OS_ALLOCMEM_FAIL;
         }
-
-        memset(pInformalIdr->ppEntryPtr, 0, sizeof(void *)*pInformalIdr->entry_num);
-        memset(pInformalIdr->pBitmap, 0, sizeof(unsigned long)*CAM_OS_BITS_TO_LONGS(pInformalIdr->entry_num));
     }
     else
         eRet = CAM_OS_PARAM_ERR;
