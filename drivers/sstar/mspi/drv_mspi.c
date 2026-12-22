@@ -306,6 +306,7 @@ static int sstar_spi_setup(struct spi_device *spi)
         {
             return -EIO;
         }
+        HAL_MSPI_ChipSelect(&sstar_spimst->hal,((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH),0);
         mspi_dbgmsg("setup mode:%d\n", sstar_spimst->mode);
     }
 
@@ -363,7 +364,7 @@ static int sstar_spi_start_transfer(struct spi_device *spi,
     sstar_spimst->rx_buf = tfr->rx_buf;
     sstar_spimst->len = tfr->len;
 
-    HAL_MSPI_ChipSelect(&sstar_spimst->hal,((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH),0);
+    HAL_MSPI_ChipSelect(&sstar_spimst->hal,!((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH),0);
 
     if(sstar_spimst->use_dma)
     {
@@ -439,7 +440,7 @@ static int sstar_spi_finish_transfer(struct spi_device *spi,
     if (cs_change)
     {
         /* Clear TA flag */
-        HAL_MSPI_ChipSelect(&sstar_spimst->hal,!((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH),0);
+        HAL_MSPI_ChipSelect(&sstar_spimst->hal,((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH),0);
     }
     return 0;
 }
