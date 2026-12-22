@@ -1469,6 +1469,8 @@ static const struct flash_info *spi_nor_read_id(struct spi_nor *nor)
 				return &spi_nor_ids[tmp];
 		}
 	}
+	if (spi_nor_generic.id_len && !memcmp(spi_nor_generic.id, id, 3))
+		return &spi_nor_generic;
 	if (memchr_inv(id, 0x00, 3) && memchr_inv(id, 0xff, 3))
 		return spi_nor_generic_info(nor, id);
 	dev_err(nor->dev, "unrecognized JEDEC id bytes: %02x, %02x, %02x\n",
