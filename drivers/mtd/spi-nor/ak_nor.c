@@ -2237,8 +2237,8 @@ static struct ak_flash_info *sfc_nor_generic_info(struct spi_nor *nor, u8 *id)
     info->name = sfc_nor_generic_name;
     info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
     info->sector_size = SZ_64K;
-    info->n_sectors = size / SZ_64K;
-    info->flags = size > SZ_16M ? SFLAG_ADDR_4B : 0;
+    info->n_sectors = min_t(u64, size, SZ_16M) / SZ_64K;
+    info->flags = 0;
     info->rd_status_cmd[0] = 0x05;
     info->wr_status_cmd[0] = 0x01;
     info->wr_status_flag = 1;
@@ -2890,8 +2890,7 @@ static void sfc_nor_unlock(struct spi_nor *nor)
     struct sfc_nor_priv *priv = nor->priv;
     struct ak_flash_info *info = priv->info;
     u8 mfr = SFC_JEDEC_MFR(info), dev = (info->jedec_id >> 8) & 0xff;
-    int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50 ||
-            dev == 0x70);
+    int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50);
     int sr2f = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
             mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
             mfr == 0xe0 || mfr == 0xba || mfr == 0x54 || mfr == 0xd8 ||
