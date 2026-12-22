@@ -667,6 +667,9 @@ static void hisfc300_unlock(struct hisfc_spi *spi, unsigned char *ids)
 		sr[1] &= ~0x41;
 		hisfc300_unlock_cmd(spi, SPI_CMD_WRSR, sr, sr2 ? 2 : 1);
 		if (sr2 && (spi_general_get_flash_register(spi,
+				SPI_CMD_RDSR) & mask))
+			hisfc300_unlock_cmd(spi, SPI_CMD_WRSR, sr, 1);
+		if (sr2 && (spi_general_get_flash_register(spi,
 				SPI_CMD_RDSR2) & 0x41))
 			hisfc300_unlock_cmd(spi, SPI_CMD_WRSR2, &sr[1], 1);
 	}
