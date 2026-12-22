@@ -637,6 +637,8 @@ static void amb_spinor_unlock(struct amb_norflash *flash, u32 jedec)
 					 (sr1 & ~mask & ~0x03) << 8 | (sr2 & ~0x41), 2);
 		else
 			amb_spinor_wrreg(flash, OPCODE_WRSR, sr1 & ~mask & ~0x03, 1);
+		if (sr2f && (amb_spinor_rdreg(flash, OPCODE_RDSR) & mask))
+			amb_spinor_wrreg(flash, OPCODE_WRSR, sr1 & ~mask & ~0x03, 1);
 		if (sr2f && (amb_spinor_rdreg(flash, 0x35) & 0x41))
 			amb_spinor_wrreg(flash, 0x31, sr2 & ~0x41, 1);
 	}
