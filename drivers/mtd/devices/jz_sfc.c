@@ -1158,13 +1158,12 @@ static void jz_spi_norflash_unlock(struct jz_sfc *flash, unsigned int id)
 {
 	const u8 mfr = id >> 16, dev = id >> 8;
 	const int xmc = mfr == 0x20 &&
-			(dev == 0x40 || dev == 0x41 || dev == 0x50 ||
-			 dev == 0x70);
-	const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
+			(dev == 0x40 || dev == 0x41 || dev == 0x50);
+	int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
 			mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 			mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
 			mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
-	const u8 mask = sr2 && (id & 0xffffff) != 0xc84019 ? 0xfc : 0xbc;
+	u8 mask = sr2 && (id & 0xffffff) != 0xc84019 ? 0xfc : 0xbc;
 	u8 sr[2], r = 0;
 
 	if (((mfr == 0xef || xmc) && (r = jz_spi_norflash_read_reg(flash, 0x15)) != 0xff &&
@@ -1179,8 +1178,12 @@ static void jz_spi_norflash_unlock(struct jz_sfc *flash, unsigned int id)
 	}
 	sr[0] = jz_spi_norflash_read_reg(flash, 0x05);
 	sr[1] = sr2 ? jz_spi_norflash_read_reg(flash, 0x35) : 0;
-	if (sr[0] == 0xff || sr[1] == 0xff ||
-	    (!(sr[0] & mask) && !(sr[1] & 0x41)))
+	if (sr[1] == 0xff) {
+		sr2 = 0;
+		mask = 0xbc;
+		sr[1] = 0;
+	}
+	if (sr[0] == 0xff || (!(sr[0] & mask) && !(sr[1] & 0x41)))
 		return;
 	pr_info("jz_sfc: write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
 	sr[0] &= ~mask;
