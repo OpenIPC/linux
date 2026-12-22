@@ -853,7 +853,7 @@ static void hisfc350_unlock_cmd(struct hisfc_spi *spi, u_char cmd,
 int hisfc350_spinor_wps(const unsigned char *ids)
 {
 	return ids[0] == 0xef || (ids[0] == 0x20 && (ids[1] == 0x40 ||
-		ids[1] == 0x41 || ids[1] == 0x50 || ids[1] == 0x70));
+		ids[1] == 0x41 || ids[1] == 0x50));
 }
 
 int hisfc350_spinor_sr2(const unsigned char *ids)
@@ -889,6 +889,9 @@ static void hisfc350_unlock(struct hisfc_spi *spi, unsigned char *ids)
 		sr[0] &= ~mask & ~(SPI_CMD_SR_WIP | SPI_CMD_SR_WEL);
 		sr[1] &= ~0x41;
 		hisfc350_unlock_cmd(spi, SPI_CMD_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (spi_general_get_flash_register(spi,
+				SPI_CMD_RDSR) & mask))
+			hisfc350_unlock_cmd(spi, SPI_CMD_WRSR, sr, 1);
 		if (sr2 && (spi_general_get_flash_register(spi,
 				SPI_CMD_RDSR2) & 0x41))
 			hisfc350_unlock_cmd(spi, SPI_CMD_WRSR2, &sr[1], 1);
