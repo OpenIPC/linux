@@ -1345,6 +1345,44 @@ static ST_WRITE_PROTECT _pstWriteProtectTable_XTX_XT25F128B[] =
     {   BITS(6:2, 0X1F),   0x00000000,     0x00FFFFFF  },
 };
 
+static ST_WRITE_PROTECT _pstWriteProtectTable_FS25Q128F2TFI[] =
+{
+    //   BPX,                    Lower Bound         Upper Bound
+	{   BITS(6:2, 0X00),   0xFFFFFFFF,     0x00FFFFFF  },
+    {   BITS(6:2, 0X01),   0x00FC0000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X02),   0x00F80000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X03),   0x00F00000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X04),   0x00E00000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X05),   0x00C00000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X06),   0x00800000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X07),   0x00000000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X08),   0x00FFFFFF,     0x00FFFFFF  },
+    {   BITS(6:2, 0X09),   0x00000000,     0x0003FFFF  },
+    {   BITS(6:2, 0X0A),   0x00000000,     0x0007FFFF  },
+    {   BITS(6:2, 0X0B),   0x00000000,     0x000FFFFF  },
+    {   BITS(6:2, 0X0C),   0x00000000,     0x001FFFFF  },
+    {   BITS(6:2, 0X0D),   0x00000000,     0x003FFFFF  },
+    {   BITS(6:2, 0X0E),   0x00000000,     0x007FFFFF  },
+    {   BITS(6:2, 0X0F),   0x00000000,     0x00FFFFFF  },
+
+	{   BITS(6:2, 0X10),   0x00000000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X11),   0x00000000,     0x00FBFFFF  },
+    {   BITS(6:2, 0X12),   0x00000000,     0x00F7FFFF  },
+    {   BITS(6:2, 0X13),   0x00000000,     0x00EFFFFF  },
+    {   BITS(6:2, 0X14),   0x00000000,     0x00DFFFFF  },
+    {   BITS(6:2, 0X15),   0x00000000,     0x00BFFFFF  },
+    {   BITS(6:2, 0X16),   0x00000000,     0x007FFFFF  },
+    {   BITS(6:2, 0X17),   0x00FFFFFF,     0x00FFFFFF  },
+    {   BITS(6:2, 0X18),   0x00000000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X19),   0x00040000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X1A),   0x00080000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X1B),   0x00100000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X1C),   0x00200000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X1D),   0x00400000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X1E),   0x00800000,     0x00FFFFFF  },
+    {   BITS(6:2, 0X1F),   0x00FFFFFF,     0x00FFFFFF  },
+
+};
 
 //
 //  Flash Info Table (List)
@@ -1438,6 +1476,7 @@ hal_SERFLASH_t _hal_SERFLASH_table[] =   // Need to Add more sample for robust
     { FLASH_IC_WUHAN_XM25QH128C, MID_WUHAN,   0X40,  0X18,   _pstWriteProtectTable_XM25QH128C,     NULL,                       0x1000000,  256,    SIZE_64KB,  256,    50,     BITS(6:2, 0x0F),    ISP_DEV_PMC,    ISP_SPI_ENDIAN_LITTLE, {E_SPI_54M  , E_FAST_MODE   },  TRUE,   TRUE},
     { FLASH_IC_XTX_XT25F64B,     MID_XTX,     0X40,  0X17,   _pstWriteProtectTable_XTX_XT25F64B,   NULL,                       0x800000,   128,    SIZE_64KB,  256,    50,     BITS(6:2, 0x0F),    ISP_DEV_PMC,    ISP_SPI_ENDIAN_LITTLE, {E_SPI_54M  , E_FAST_MODE   },  TRUE,   TRUE},
     { FLASH_IC_XTX_XT25F128B,    MID_XTX,     0X40,  0X18,   _pstWriteProtectTable_XTX_XT25F128B,  NULL,                       0x1000000,  256,    SIZE_64KB,  256,    50,     BITS(6:2, 0x0F),    ISP_DEV_PMC,    ISP_SPI_ENDIAN_LITTLE, {E_SPI_54M  , E_FAST_MODE   },  TRUE,   TRUE},
+	{ FLASH_IC_FS25Q128F2TFI,	MID_FS, 0x40,	0x18,	_pstWriteProtectTable_FS25Q128F2TFI,  NULL, 					  0x1000000,  256,	  SIZE_64KB,  256,	  50,	 BITS(6:2, 0x1F),	 ISP_DEV_PMC,		 ISP_SPI_ENDIAN_LITTLE, {E_SPI_54M	, E_FAST_MODE},    TRUE,   TRUE},
 
 };
 

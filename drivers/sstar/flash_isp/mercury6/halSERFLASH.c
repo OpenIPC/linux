@@ -1238,7 +1238,7 @@ MS_BOOL HAL_SERFLASH_DetectType(void)
 
         if(_hal_SERFLASH.u32FlashSize >= 0x2000000)
         {
-            if((_hal_SERFLASH.u8MID == MID_MXIC)||(_hal_SERFLASH.u8MID == MID_GD))
+            if((_hal_SERFLASH.u8MID == MID_MXIC)||(_hal_SERFLASH.u8MID == MID_GD)||(_hal_SERFLASH.u8MID == MID_WB))
             {
                 _bHasEAR = TRUE; // support EAR mode
             }
@@ -2033,18 +2033,36 @@ MS_BOOL HAL_SERFLASH_Read(MS_U32 u32Addr, MS_U32 u32Size, MS_U8 *pu8Data)
         }
     }
     Ret = TRUE;
-#elif defined(CONFIG_FSP_READ_RIUOP)
-    Ret = HAL_FSP_Read(u32Addr, u32Size, pu8Data);
-#elif defined(CONFIG_FSP_READ_BDMA)
-    if(SPI_BDMA_QUIRK)
+#elif defined(CONFIG_FSP_READ_RIUOP) || defined(CONFIG_FSP_READ_BDMA)
     {
-        Ret = HAL_FSP_Read(u32Addr, u32Size, pu8Data);
+        MS_U8 u8EAR_min = u32Addr >> 24;
+        MS_U8 u8EAR_max = (u32Addr + u32Size - 1) >> 24;
+        MS_U32 u32ReadSize = 0;
+        while(u8EAR_min <= u8EAR_max)
+        {
+            u32ReadSize = ((u8EAR_min+1) << 24) - u32Addr;
+            u32ReadSize = (u32ReadSize > u32Size) ? u32Size : u32ReadSize;
+            if(u8EAR_min != _u8RegEAR)
+            {
+                HAL_FSP_WriteExtAddrReg(u8EAR_min);
+            }
+            if(u32ReadSize)
+            {
+                if(SPI_BDMA_QUIRK)
+                {
+                    Ret = HAL_FSP_Read(u32Addr, u32ReadSize, pu8Data);
+                }
+                else
+                {
+                    Ret = HAL_SERFLASH_ReadBdma(u32Addr, u32ReadSize, pu8Data);
+                }
+            }
+            u32Addr += u32ReadSize;
+            u32Size -= u32ReadSize;
+            pu8Data += u32ReadSize;
+            u8EAR_min++;
+        }
     }
-    else
-    {
-        Ret = HAL_SERFLASH_ReadBdma(u32Addr, u32Size, pu8Data);
-    }
-
 #else
 #error "FPS READ"
 #endif
