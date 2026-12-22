@@ -203,6 +203,7 @@ static int infinity_wdt_stop(struct watchdog_device *wdd)
 static void __infinity_wdt_start(U32 u32LaunchTim)
 {
     wdtDbg("__infinity_wdt_start \n");
+    OUTREG16(BASE_REG_WDT_PA + WDT_INTR_PERIOD, 0xFFFF);
     OUTREG16(BASE_REG_WDT_PA + WDT_WDT_CLR, CLEAR_WDT);
     OUTREG16(BASE_REG_WDT_PA + WDT_MAX_PRD_H, (((g_u32Clock*u32LaunchTim)>>16) & 0xFFFF));
     OUTREG16(BASE_REG_WDT_PA + WDT_MAX_PRD_L, ((g_u32Clock*u32LaunchTim) & 0xFFFF));
