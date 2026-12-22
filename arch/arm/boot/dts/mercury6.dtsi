@@ -16,6 +16,7 @@
 */
 
 #include <../../../../drivers/sstar/include/mercury6/irqs.h>
+#include <../../../../drivers/sstar/include/mercury6/gpi-irqs.h>
 #include <../../../../drivers/sstar/include/mercury6/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
@@ -210,6 +211,7 @@
             i2smck-padmux = <7>; //
             keep-i2s-clk = <0>;
             i2s-pcm = <0>;
+            adc23-mode = <1>;
 
             //I2S RX TDM
             i2s-rx-tdm-ws-pgm = <0>; // 0: OFF  1: ON
@@ -241,26 +243,30 @@
             interrupts = <GIC_SPI INT_IRQ_VIF IRQ_TYPE_LEVEL_HIGH>;
             /* Config sensor 0 pad mux */
             vif_sr0_par_mode          = <1>;
-            vif_sr0_parallel_rst_mode = <1>;
-            vif_sr0_parallel_pdn_mode = <2>;
+            vif_sr0_par_rst_mode      = <1>;
+            vif_sr0_par_pdn_mode      = <2>;
+            vif_sr0_par_mclk_mode     = <1>;
             vif_sr0_mipi_mode         = <1>;
             vif_sr0_mipi_ctrl_mode    = <1>;
             vif_sr0_mipi_rst_mode     = <0>;
             vif_sr0_mipi_pdn_mode     = <0>;
+            vif_sr0_mipi_mclk_mode    = <0>;
             vif_sr0_bt656_mode        = <8>;
-            vif_sr0_mclk_mode         = <1>;
+            vif_sr0_bt656_mclk_mode   = <0>;
             vif_sr0_bt1120_mode       = <1>;
 
             /* Config sensor 1 pad mux */
             vif_sr1_par_mode          = <1>;
-            vif_sr1_parallel_rst_mode = <1>;
-            vif_sr1_parallel_pdn_mode = <2>;
+            vif_sr1_par_rst_mode      = <1>;
+            vif_sr1_par_pdn_mode      = <1>;
+            vif_sr1_par_mclk_mode     = <1>;
             vif_sr1_mipi_mode         = <1>;
             vif_sr1_mipi_ctrl_mode    = <1>;
             vif_sr1_mipi_rst_mode     = <0>;
             vif_sr1_mipi_pdn_mode     = <0>;
+            vif_sr1_mipi_mclk_mode    = <0>;
             vif_sr1_bt656_mode        = <10>;
-            vif_sr1_mclk_mode         = <1>;
+            vif_sr1_bt656_mclk_mode   = <0>;
             vif_sr1_bt1120_mode       = <9>;
 
             /* Config sensor 2 pad mux */
@@ -268,14 +274,14 @@
             vif_sr2_mipi_ctrl_mode    = <2>;
             vif_sr2_mipi_rst_mode     = <0>;
             vif_sr2_mipi_pdn_mode     = <0>;
-            vif_sr2_mclk_mode         = <0>;
+            vif_sr2_mipi_mclk_mode    = <0>;
 
             /* Config sensor 3 pad mux */
             vif_sr3_mipi_mode         = <1>;
             vif_sr3_mipi_ctrl_mode    = <2>;
             vif_sr3_mipi_rst_mode     = <0>;
             vif_sr3_mipi_pdn_mode     = <0>;
-            vif_sr3_mclk_mode         = <0>;
+            vif_sr3_mipi_mclk_mode    = <0>;
 
             /* Config mclk 37.125MHz supported */
             vif_sr0_mclk_37p125 = <1>;
@@ -540,7 +546,7 @@
         disp: disp {
             compatible = "sstar,disp";
             status = "ok";
-            interrupts = <GIC_SPI INT_IRQ_DISP0 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP4 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP1 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP5 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP7 IRQ_TYPE_LEVEL_HIGH>;
+            interrupts = <GIC_SPI INT_IRQ_DISP0 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP4 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP1 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP5 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP7 IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DISP9 IRQ_TYPE_LEVEL_HIGH>;
             clocks = <&CLK_mop0>, <&CLK_mop1>, <&CLK_disp_432>, <&CLK_disp_216>;
             //Reg = <0x1F224000 0x200>;
         };
@@ -659,6 +665,10 @@
             slot-pwr-on-delay = <1>,<1>,<1>;
             slot-sdio-use-1bit = <0>,<0>,<0>;
             slot-sdio-dis-intr = <0>,<0>,<0>;
+            slot-en-clk-phase = <0>,<0>,<0>; //0/1
+            slot-tx-clk-phase = <0>,<0>,<0>; //0-3
+            slot-rx-clk-phase = <0>,<0>,<0>; //0-3
+            slot-en-pwr-high-valid = <0>,<0>,<0>; //gpio output (1/0), power on.
 
             clocks = <&CLK_sd>,<&CLK_sdio>,<&CLK_sd>,
                      <&CLK_sd>,<&CLK_sdio>,<&CLK_sd>,
@@ -776,7 +786,7 @@
             status = "ok";
         };
 
-        ive0: ive@0x1F2A4000 {
+        ive0: ive@0x1F232000 {
             compatible = "sstar,infinity-ive";
             reg = <0x1F232000 0x100>,<0x1F232200 0x100>;
             interrupts = <GIC_SPI INT_IRQ_IVE IRQ_TYPE_LEVEL_HIGH>;
@@ -819,6 +829,22 @@
         gpio:gpio{
             compatible = "sstar,gpio";
             status = "ok";
+        };
+
+        gpic0:gpic0{
+            compatible = "sstar,gpic";
+            reg = <0x1F207B80 0x10>;
+            interrupt-parent=<&ms_gpi_intc>;
+            interrupts = <INT_GPI_FIQ_GPIC0>;
+            group = <0>;
+        };
+
+        gpic1:gpic1{
+            compatible = "sstar,gpic";
+            reg = <0x1F207B90 0x10>;
+            interrupt-parent=<&ms_gpi_intc>;
+            interrupts = <INT_GPI_FIQ_GPIC1>;
+            group = <1>;
         };
 
         ir: ir@1F007A00 {
