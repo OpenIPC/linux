@@ -48,7 +48,7 @@ void ms_uart_select_pad( u8 select, u8 padmux, u8 pad_mode)
             OUTREGMSK16(REG_UART_SEL4, select << 0, 0xF << 0);    //reg_uart_sel4[3:0]
             break;
         case MUX_UART3:
-            OUTREGMSK16(REG_UART_SEL4, select << 4, 0xF << 0);    //reg_uart_sel4[7:4]
+            OUTREGMSK16(REG_UART_SEL4, select << 4, 0xF << 4);    //reg_uart_sel4[7:4]
             break;
         default:
             // UART_ERR("[%s] Padmux %d not defined\n", __func__, padmux);

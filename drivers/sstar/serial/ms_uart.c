@@ -552,6 +552,11 @@ void ms_force_rx_disable(u8 padmux, BOOL status)
             OUTREGMSK16(REG_FORCE_RX_DISABLE, (~status) << 4, 1 << 4);
             break;
 #endif
+#ifdef CONFIG_MS_SUPPORT_UART3
+        case MUX_UART3:
+            OUTREGMSK16(REG_FORCE_RX_DISABLE, (~status) << 6, 1 << 6);
+            break;
+#endif
         default:
             // UART_ERR("[%s] Padmux %d not defined\n", __func__, padmux);
             break;
