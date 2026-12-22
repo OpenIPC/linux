@@ -4458,6 +4458,13 @@ static MS_BOOL _HAL_FSP_Unlock(void)
     HAL_FSP_ReadStatus(SPI_CMD_RDSR, 1, &sr[0]);
     if (sr2)
         HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+    if (sr2 && (sr[0] & mask))
+    {
+        sr[0] &= ~mask;
+        HAL_FSP_WriteStatus(SPI_CMD_WRSR, 1, sr);
+        HAL_FSP_ReadStatus(SPI_CMD_RDSR, 1, &sr[0]);
+        HAL_FSP_ReadStatus(0x35, 1, &sr[1]);
+    }
     if (sr[1] & 0x41)
     {
         HAL_FSP_WriteStatus(0x31, 1, &r);
