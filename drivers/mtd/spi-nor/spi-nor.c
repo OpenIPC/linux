@@ -2920,6 +2920,12 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		err |= nor->write_reg(nor, SPINOR_OP_WRSR, nor->cmd_buf,
 				      sr2 ? 2 : 1);
 		err |= spi_nor_wait_till_ready(nor);
+		if (sr2 && (read_sr(nor) & mask)) {
+			write_enable(nor);
+			nor->cmd_buf[0] = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
+			err |= nor->write_reg(nor, SPINOR_OP_WRSR, nor->cmd_buf, 1);
+			err |= spi_nor_wait_till_ready(nor);
+		}
 		if (sr2) {
 			sr[1] = read_cr(nor);
 			if (sr[1] > 0 && (sr[1] & (BIT(6) | BIT(0)))) {
