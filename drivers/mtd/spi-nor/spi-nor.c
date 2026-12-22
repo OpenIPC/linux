@@ -1196,7 +1196,7 @@ static const struct flash_info *spi_nor_generic_id(struct spi_nor *nor,
 	u8 cap = id[2];
 	u64 size = 0;
 
-	if (!memchr_inv(id, 0x00, 3) || !memchr_inv(id, 0xff, 3))
+	if (id[0] == 0x00 || id[0] == 0xff)
 		return NULL;
 	if (cap >= 0x14 && cap <= 0x1c)
 		size = 1ULL << cap;
@@ -1671,7 +1671,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	const u8 *id = nor->info->id;
 	const u8 mfr = id[0], dev = id[1];
 	const bool xmc = mfr == 0x20 &&
-			 (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+			 (dev == 0x40 || dev == 0x41 || dev == 0x50);
 	const bool sr2 = xmc || mfr == 0xef || mfr == 0xc8 || mfr == 0x5e ||
 			 mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
 			 mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
