@@ -1030,7 +1030,7 @@ static u32 sflash_Unlock(goke_sflash_dev_s *device)
     const u8 dev = device->device_ID >> 8;
     const u8 cap = device->device_ID & 0xff;
     const int xmc = mfr == 0x20 &&
-                    (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+                    (dev == 0x40 || dev == 0x41 || dev == 0x50);
     const int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
                     mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
                     mfr == 0xe0 || mfr == 0xba || mfr == 0x54 ||
