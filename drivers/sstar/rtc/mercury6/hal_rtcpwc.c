@@ -650,7 +650,7 @@ void hal_rtc_event_init(struct hal_rtcpwc_t *hal)
         reg &= ~RTCPWC_WOS_CLR_BIT;
         reg |= RTCPWC_WOS_HP_EN_BIT;
         reg &= ~RTCPWC_WOS_CMPOUT_SEL_MASK;
-        reg |= (hal->pwc_io2_cmp << RTCPWC_WOS_CMPOUT_SEL_SHIFT);
+        reg |= ((hal->pwc_io2_cmp << RTCPWC_WOS_CMPOUT_SEL_SHIFT) & RTCPWC_WOS_CMPOUT_SEL_MASK);
         RTC_WRITE(RTCPWC_WOS_CTRL_REG, reg);
 
         if(hal->pwc_io2_vlsel > 7)
@@ -806,4 +806,45 @@ void hal_rtc_set_sw3(struct hal_rtcpwc_t *hal, u16 val)
     RTC_WRITE(RTCPWC_DIG2RTC_BASE_WR, reg & ~RTCPWC_DIG2RTC_SW3_WR);
 }
 
+static char *hal_rtc_wakeup_name[RTC_WAKEUP_MAX] =
+{
+    [RTC_IO0_WAKEUP] = "rtc_io0",
+    [RTC_IO1_WAKEUP] = "rtc_io1",
+    [RTC_IO2_WAKEUP] = "rtc_io2",
+    [RTC_IO3_WAKEUP] = "rtc_io3",
+    [RTC_ALARM_WAKEUP] = "rtc_alarm",
+};
 
+char* hal_rtc_get_wakeup_name(struct hal_rtcpwc_t *hal)
+{
+    u16 reg;
+
+    reg = RTC_READ(RTC_PWC_PWC2DIG_FLAG) & RTC_PWC_PWC2DIG_FLAG_MASK;
+    if(reg >= RTC_WAKEUP_MAX)
+        return NULL;
+    else
+        return hal_rtc_wakeup_name[reg];
+}
+
+u16 hal_rtc_get_wakeup_value(struct hal_rtcpwc_t *hal)
+{
+    return RTC_READ(RTC_PWC_PWC2DIG_FLAG) & RTC_PWC_PWC2DIG_FLAG_MASK;
+}
+
+static char *hal_rtc_event_name[RTC_STATE_MAX] =
+{
+    [RTC_IO0_STATE] = "rtc_io0",
+    [RTC_IO1_STATE] = "rtc_io1",
+    [RTC_IO2_STATE] = "rtc_io2",
+    [RTC_IO3_STATE] = "rtc_io3",
+};
+
+u16 hal_rtc_get_event_state(struct hal_rtcpwc_t *hal)
+{
+    return RTC_READ(RTC_PWC_PWC2DIG_STATE) & RTC_PWC_PWC2DIG_STATE_MASK;
+}
+
+char** hal_rtc_get_event_name(struct hal_rtcpwc_t *hal)
+{
+    return &hal_rtc_event_name[0];
+}

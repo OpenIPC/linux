@@ -54,6 +54,57 @@ static ssize_t isoctl_check_show(struct device *dev, struct device_attribute *at
 }
 DEVICE_ATTR(isoctl_check, 0444, isoctl_check_show, NULL);
 
+static ssize_t wakeup_event_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    char *src;
+    char *str = buf;
+    char *end = buf + PAGE_SIZE;
+    unsigned long flags;
+
+    spin_lock_irqsave(&sstar_rtc_point->mutex, flags);
+    src = hal_rtc_get_wakeup_name(&sstar_rtc_point->rtc_hal);
+    spin_unlock_irqrestore(&sstar_rtc_point->mutex, flags);
+
+    str += scnprintf(str, end - str, "wakeup event: %s\n", src);
+    return (str - buf);
+}
+DEVICE_ATTR(wakeup_event, 0444, wakeup_event_show, NULL);
+
+static ssize_t event_state_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    int i;
+    u16 state;
+    char **name;
+    char *str = buf;
+    char *end = buf + PAGE_SIZE;
+    unsigned long flags;
+
+    spin_lock_irqsave(&sstar_rtc_point->mutex, flags);
+    name = hal_rtc_get_event_name(&sstar_rtc_point->rtc_hal);
+    state = hal_rtc_get_event_state(&sstar_rtc_point->rtc_hal);
+    spin_unlock_irqrestore(&sstar_rtc_point->mutex, flags);
+
+    str += scnprintf(str, end - str, "event state:\n");
+
+    for(i = 0; i < RTC_STATE_MAX; i++)
+    {
+        if(name[i])
+        {
+            if(state & (1 << i))
+            {
+                str += scnprintf(str, end - str, "%s : ON\n", name[i]);
+            }
+            else
+            {
+                str += scnprintf(str, end - str, "%s : OFF\n", name[i]);
+            }
+        }
+    }
+
+    return (str - buf);
+}
+DEVICE_ATTR(event_state, 0444, event_state_show, NULL);
+
 static ssize_t alarm_timer_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
 {
     unsigned long flags;
@@ -468,6 +519,8 @@ static int sstar_rtcpwc_probe(struct platform_device *pdev)
         device_create_file(rtc_dev, &dev_attr_alarm_interrupt);
     }
     device_create_file(rtc_dev, &dev_attr_isoctl_check);
+    device_create_file(rtc_dev, &dev_attr_wakeup_event);
+    device_create_file(rtc_dev, &dev_attr_event_state);
 
     pm_power_off = sstar_rtcpwc_poweroff;
 
@@ -491,6 +544,18 @@ static struct platform_driver sstar_rtcpwc_driver = {
 };
 
 module_platform_driver(sstar_rtcpwc_driver);
+
+char* sstar_rtc_get_wakeup_source(void)
+{
+    if (!sstar_rtc_point)
+        return NULL;
+
+    if (!sstar_rtc_point->rtc_inited)
+        return NULL;
+
+    return hal_rtc_get_wakeup_name(&sstar_rtc_point->rtc_hal);
+}
+EXPORT_SYMBOL(sstar_rtc_get_wakeup_source);
 
 int sstar_rtc_get_sw2(u16* val)
 {
