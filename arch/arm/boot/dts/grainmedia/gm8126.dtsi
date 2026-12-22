@@ -80,6 +80,9 @@
 			reg = <0x92800000 0x1000>;
 			interrupts = <15 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&pmu GM8126_CLK_SDC>;
+			/* AHB DMA request 6, both directions (Table 10-4) */
+			dmas = <&dmac 6 1>;
+			dma-names = "rx-tx";
 			pinctrl-names = "default";
 			pinctrl-0 = <&sdc_pins>;
 			status = "disabled";

@@ -290,6 +290,29 @@ static bool moxart_use_dma(struct moxart_host *host)
 	return (host->data_len > host->fifo_width) && host->have_dma;
 }
 
+/*
+ * Both FIFO addresses are set, so that a single request line (and so a
+ * single channel) may carry reads and writes: pl08x takes the device
+ * address from src_addr or dst_addr by the transfer's direction. A channel
+ * of one direction still gets that direction, which the MOXA ART's own DMA
+ * engine routes its requests by.
+ */
+static void moxart_dma_config(struct moxart_host *host, struct dma_chan *chan,
+			      enum dma_transfer_direction dir)
+{
+	struct dma_slave_config cfg = {
+		.direction = dir,
+		.src_addr = host->reg_phys + REG_DATA_WINDOW,
+		.dst_addr = host->reg_phys + REG_DATA_WINDOW,
+		.src_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES,
+		.dst_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES,
+		.src_maxburst = 1,
+		.dst_maxburst = 1,
+	};
+
+	dmaengine_slave_config(chan, &cfg);
+}
+
 static void moxart_transfer_dma(struct mmc_data *data, struct moxart_host *host)
 {
 	u32 len, dir_slave;
@@ -621,7 +644,6 @@ static int moxart_probe(struct platform_device *pdev)
 	struct resource *res_mmc;
 	struct mmc_host *mmc;
 	struct moxart_host *host = NULL;
-	struct dma_slave_config cfg;
 	struct clk *clk;
 	void __iomem *reg_mmc;
 	int irq, ret;
@@ -671,6 +693,12 @@ static int moxart_probe(struct platform_device *pdev)
 	host->fifo_width = (host->fifo_width & 0xff) << 2;
 	host->dma_chan_tx = dma_request_chan(dev, "tx");
 	host->dma_chan_rx = dma_request_chan(dev, "rx");
+	/* one request line for both directions (the GM812x's AHB DMA request 6) */
+	if (PTR_ERR_OR_ZERO(host->dma_chan_tx) == -ENODEV &&
+	    PTR_ERR_OR_ZERO(host->dma_chan_rx) == -ENODEV) {
+		host->dma_chan_rx = dma_request_chan(dev, "rx-tx");
+		host->dma_chan_tx = host->dma_chan_rx;
+	}
 
 	spin_lock_init(&host->lock);
 
@@ -705,19 +733,15 @@ static int moxart_probe(struct platform_device *pdev)
 			 host->dma_chan_tx, host->dma_chan_rx);
 		host->have_dma = true;
 
-		memset(&cfg, 0, sizeof(cfg));
-		cfg.src_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES;
-		cfg.dst_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES;
+		if (host->dma_chan_rx == host->dma_chan_tx) {
+			moxart_dma_config(host, host->dma_chan_rx, DMA_TRANS_NONE);
+		} else {
+			moxart_dma_config(host, host->dma_chan_tx, DMA_MEM_TO_DEV);
+			moxart_dma_config(host, host->dma_chan_rx, DMA_DEV_TO_MEM);
+		}
 
-		cfg.direction = DMA_MEM_TO_DEV;
-		cfg.src_addr = 0;
-		cfg.dst_addr = host->reg_phys + REG_DATA_WINDOW;
-		dmaengine_slave_config(host->dma_chan_tx, &cfg);
-
-		cfg.direction = DMA_DEV_TO_MEM;
-		cfg.src_addr = host->reg_phys + REG_DATA_WINDOW;
-		cfg.dst_addr = 0;
-		dmaengine_slave_config(host->dma_chan_rx, &cfg);
+		/* the DMA engine walks a scatterlist; PIO stays at one segment */
+		mmc->max_segs = 128;
 
 		mmc->max_seg_size = min3(mmc->max_req_size,
 			dma_get_max_seg_size(host->dma_chan_rx->device->dev),
@@ -745,12 +769,14 @@ static int moxart_probe(struct platform_device *pdev)
 	if (ret)
 		goto out;
 
-	dev_info(dev, "IRQ=%d, FIFO is %d bytes\n", irq, host->fifo_width);
+	dev_info(dev, "IRQ=%d, FIFO is %d bytes, %s\n", irq, host->fifo_width,
+		 host->have_dma ? "DMA" : "PIO");
 
 	return 0;
 
 out:
-	if (!IS_ERR_OR_NULL(host->dma_chan_tx))
+	if (!IS_ERR_OR_NULL(host->dma_chan_tx) &&
+	    host->dma_chan_tx != host->dma_chan_rx)
 		dma_release_channel(host->dma_chan_tx);
 	if (!IS_ERR_OR_NULL(host->dma_chan_rx))
 		dma_release_channel(host->dma_chan_rx);
@@ -762,7 +788,8 @@ static void moxart_remove(struct platform_device *pdev)
 	struct mmc_host *mmc = dev_get_drvdata(&pdev->dev);
 	struct moxart_host *host = mmc_priv(mmc);
 
-	if (!IS_ERR_OR_NULL(host->dma_chan_tx))
+	if (!IS_ERR_OR_NULL(host->dma_chan_tx) &&
+	    host->dma_chan_tx != host->dma_chan_rx)
 		dma_release_channel(host->dma_chan_tx);
 	if (!IS_ERR_OR_NULL(host->dma_chan_rx))
 		dma_release_channel(host->dma_chan_rx);

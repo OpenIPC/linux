@@ -14,8 +14,10 @@ Required properties:
 Optional properties:
 
 - dmas :	Should contain two DMA channels, line request number must be 5 for
-		both channels
-- dma-names :	Must be "tx", "rx"
+		both channels; or, where the controller has a single request
+		line for both directions (Grain Media GM812x: AHB DMA request 6),
+		one channel
+- dma-names :	Must be "tx", "rx"; or "rx-tx" for the single channel
 
 Example:
 
