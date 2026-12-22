@@ -183,6 +183,9 @@ extern U32_T gu32_EnClkPhase[3];
 extern U32_T gu32_TXClkPhase[3];
 extern U32_T gu32_RXClkPhase[3];
 extern u32 gu32_SlotEnPwrHighValid[3];
+extern S32_T gs32_ClkDriving[3];
+extern S32_T gs32_CmdDriving[3];
+extern S32_T gs32_DataDriving[3];
 
 #if defined(CONFIG_SUPPORT_SD30)
 extern volatile BusTimingEmType ge_BusTiming[3];
@@ -1161,6 +1164,59 @@ void Hal_CARD_PullPADPin(IpOrder eIP, PadOrder ePAD, PinPullEmType ePinPull)
         }
     }
 #endif
+}
+
+static void _DrvSetSD30(BOOL_T bClkCmd, S32_T s32Drv)
+{
+    U16_T u16Mask = bClkCmd ? (BIT00_T|BIT02_T|BIT04_T) : (BIT01_T|BIT03_T|BIT05_T);
+    U16_T u16Val  = 0;
+
+    if (s32Drv > 7)
+        s32Drv = 7;
+    if (s32Drv & BIT00_T)
+        u16Val |= BIT00_T|BIT01_T;
+    if (s32Drv & BIT01_T)
+        u16Val |= BIT02_T|BIT03_T;
+    if (s32Drv & BIT02_T)
+        u16Val |= BIT04_T|BIT05_T;
+
+    CARD_REG_CLRBIT(GET_CARD_REG_ADDR(A_PADTOP_BANK, 0x7E), u16Mask);
+    CARD_REG_SETBIT(GET_CARD_REG_ADDR(A_PADTOP_BANK, 0x7E), u16Val & u16Mask);
+}
+
+static void _DrvSetPad(U8_T u8Pad, S32_T s32Drv)
+{
+    if (s32Drv >= 0)
+        MDrv_GPIO_Drv_Set(u8Pad, (s32Drv > 3) ? 3 : s32Drv);
+}
+
+void Hal_CARD_DrvCtrlPin(IpOrder eIP, PadOrder ePAD)
+{
+    static const U8_T u8SdioPad[][6] =
+    {
+        {PAD_SD1_CLK,  PAD_SD1_CMD,  PAD_SD1_D0,   PAD_SD1_D1,   PAD_SD1_D2,   PAD_SD1_D3},
+        {PAD_FUART_RX, PAD_FUART_TX, PAD_SPI0_DO,  PAD_SPI0_DI,  PAD_FUART_RTS, PAD_FUART_CTS},
+        {PAD_TX0_IO06, PAD_TX0_IO07, PAD_TX0_IO05, PAD_TX0_IO04, PAD_TX0_IO09, PAD_TX0_IO08},
+        {PAD_TTL11,    PAD_TTL12,    PAD_TTL10,    PAD_TTL9,     PAD_TTL14,    PAD_TTL13},
+        {PAD_GPIO2,    PAD_GPIO3,    PAD_GPIO1,    PAD_GPIO0,    PAD_GPIO5,    PAD_GPIO4},
+    };
+    IpSelect eIpSel = (IpSelect)eIP;
+    int i;
+
+    if (eIpSel == IP_SD)
+    {
+        if (gs32_ClkDriving[eIP] >= 0 && gs32_CmdDriving[eIP] >= 0)
+            _DrvSetSD30(TRUE, min(gs32_ClkDriving[eIP], gs32_CmdDriving[eIP]));
+        if (gs32_DataDriving[eIP] >= 0)
+            _DrvSetSD30(FALSE, gs32_DataDriving[eIP]);
+    }
+    else if (eIpSel == IP_SDIO && ePAD < ARRAY_SIZE(u8SdioPad))
+    {
+        _DrvSetPad(u8SdioPad[ePAD][0], gs32_ClkDriving[eIP]);
+        _DrvSetPad(u8SdioPad[ePAD][1], gs32_CmdDriving[eIP]);
+        for (i = 2; i < 6; i++)
+            _DrvSetPad(u8SdioPad[ePAD][i], gs32_DataDriving[eIP]);
+    }
 }
 
 //***********************************************************************************************************

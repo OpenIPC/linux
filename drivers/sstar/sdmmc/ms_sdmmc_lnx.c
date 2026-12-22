@@ -123,6 +123,9 @@ U32_T gu32_SdmmcClk[3]                      = {0};
 U32_T gu32_EnClkPhase[3]                    = {0};
 U32_T gu32_TXClkPhase[3]                    = {0};
 U32_T gu32_RXClkPhase[3]                    = {0};
+S32_T gs32_ClkDriving[3]                    = {-1, -1, -1};
+S32_T gs32_CmdDriving[3]                    = {-1, -1, -1};
+S32_T gs32_DataDriving[3]                   = {-1, -1, -1};
 BOOL_T gb_Sdio_Dis_Intr_By_IP[3]            = {FALSE, FALSE, FALSE};
 static U32_T    gu32_SupportSD30[3]         = {0};
 static U32_T    gu32_SdmmcStatus[3]         = {EV_OTHER_ERR, EV_OTHER_ERR, EV_OTHER_ERR};
@@ -323,6 +326,9 @@ static void _SetPower(SlotEmType eSlot, U8_T u8PowerMode)
 
         Hal_Timer_uDelay(10); // For power-up waveform looks fine.
         Hal_CARD_PullPADPin(eIP, ePAD, EV_PULLUP);
+#if defined(CONFIG_ARCH_MERCURY6)
+        Hal_CARD_DrvCtrlPin(eIP, ePAD);
+#endif
 
 #if defined(CONFIG_SUPPORT_SD30)
         //Add this for some linux version (Non 3.3V enable flow)
@@ -1462,6 +1468,9 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
     U32_T u32_TXClkPhase[3] = {0};
     U32_T u32_RXClkPhase[3] = {0};
     U32_T u32_EnPwrHighValid[3] = {0};
+    U32_T u32_ClkDriving[3] = {-1, -1, -1};
+    U32_T u32_CmdDriving[3] = {-1, -1, -1};
+    U32_T u32_DataDriving[3] = {-1, -1, -1};
 #ifdef CONFIG_CAM_CLK
     U32_T SdmmcClk = 0;
 #endif
@@ -1582,6 +1591,10 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
     if (of_property_read_u32_array(p_dev->dev.of_node, "slot-en-pwr-high-valid", (U32_T *)u32_EnPwrHighValid, u32_SlotNums))
         pr_err(">> [sdmmc] Warn: Could not get dts [slot-en-pwr-high-valid] option!\n");
 
+    of_property_read_u32_array(p_dev->dev.of_node, "slot-clk-driving", (U32_T *)u32_ClkDriving, u32_SlotNums);
+    of_property_read_u32_array(p_dev->dev.of_node, "slot-cmd-driving", (U32_T *)u32_CmdDriving, u32_SlotNums);
+    of_property_read_u32_array(p_dev->dev.of_node, "slot-data-driving", (U32_T *)u32_DataDriving, u32_SlotNums);
+
     //
     gu8_SlotNums = (U8_T)u32_SlotNums;
     gb_ReverseCDZ = (BOOL_T)u32_ReverseCDZ;
@@ -1636,6 +1649,9 @@ static int ms_sdmmc_dts_init(struct platform_device *p_dev)
         gu32_TXClkPhase[ge_IPOrderSlot[eSlot]] = u32_TXClkPhase[eSlot] & 0x3;
         gu32_RXClkPhase[ge_IPOrderSlot[eSlot]] = u32_RXClkPhase[eSlot] & 0x3;
         gu32_SlotEnPwrHighValid[ge_IPOrderSlot[eSlot]] = u32_EnPwrHighValid[eSlot];
+        gs32_ClkDriving[ge_IPOrderSlot[eSlot]] = (S32_T)u32_ClkDriving[eSlot];
+        gs32_CmdDriving[ge_IPOrderSlot[eSlot]] = (S32_T)u32_CmdDriving[eSlot];
+        gs32_DataDriving[ge_IPOrderSlot[eSlot]] = (S32_T)u32_DataDriving[eSlot];
 
         // MIE irq depend on which IP
         gu16_MieIntNoSlot[eSlot] = of_irq_get_byname(p_dev->dev.of_node, gu8_mie_irq_name[u32_IPOrderSlot[eSlot]]);
