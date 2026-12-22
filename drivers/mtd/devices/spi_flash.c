@@ -426,6 +426,11 @@ static void spi_flash_unlock(struct common_spi_flash *flash, u32 jedec)
         write_enable(flash);
         write_reg(flash, OPCODE_WRSR, sr, sr2f ? 2 : 1);
         wait_till_ready(flash, 3);
+        if (sr2f && (read_sr(flash, OPCODE_RDSR) & mask)) {
+            write_enable(flash);
+            write_reg(flash, OPCODE_WRSR, sr, 1);
+            wait_till_ready(flash, 3);
+        }
         if (sr2f && (read_sr(flash, OPCODE_RDSR2) & 0x41)) {
             write_enable(flash);
             write_reg(flash, 0x31, &sr[1], 1);
