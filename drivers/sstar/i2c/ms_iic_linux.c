@@ -202,7 +202,7 @@ void *MDrv_HWI2C_DMA_Alloc(I2C_DMA *dma, int i2cgroup)
 
 void MDrv_HWI2C_DMA_DeAlloc(I2C_DMA *dma, int i2cgroup)
 {
-    dma_free_coherent(NULL, 4096, dma[i2cgroup].i2c_virt_addr, dma[i2cgroup].i2c_dma_addr);
+    dma_free_coherent(NULL, 4096, dma->i2c_virt_addr, dma->i2c_dma_addr);
 }
 
 /*

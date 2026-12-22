@@ -46,7 +46,7 @@ extern void MDrv_GPIO_Set_High(u8 u8IndexGPIO);
 #endif
 
 #define HWI2C_DMA_CMD_DATA_LEN      7
-#define HWI2C_DMA_WAIT_TIMEOUT      (30000)
+#define HWI2C_DMA_WAIT_TIMEOUT      (100000)
 #define HWI2C_DMA_WRITE             0
 #define HWI2C_DMA_READ              1
 #define _PA2VA(x) (u32)MsOS_PA2KSEG1((x))
@@ -931,7 +931,7 @@ static bool HAL_HWI2C_DMA_GetMiuData(u16 u16PortOffset, u32 u32Length, u8* pu8Ds
 
 static bool HAL_HWI2C_DMA_WaitDone(u16 u16PortOffset, u8 u8ReadWrite)
 {
-    u16 volatile u16Timeout = HWI2C_DMA_WAIT_TIMEOUT;
+    u32 volatile u32Timeout = HWI2C_DMA_WAIT_TIMEOUT;
     u8 u8Port;
 
     HWI2C_HAL_FUNC();
@@ -963,7 +963,7 @@ static bool HAL_HWI2C_DMA_WaitDone(u16 u16PortOffset, u8 u8ReadWrite)
     //issue write trigger
     HAL_HWI2C_DMA_Trigger(u16PortOffset);
     //check transfer done
-    while(u16Timeout--)
+    while(u32Timeout--)
     {
         udelay(20);
         if(HAL_HWI2C_DMA_IsTxfrDone(u16PortOffset,u8Port))
