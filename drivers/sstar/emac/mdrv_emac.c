@@ -383,9 +383,6 @@ static unsigned int tx_bytes_per_timer=0;
 
 
 int rx_packet_cnt = 0;
-#if MSTAR_EMAC_NAPI
-int napi_enable_flag = 0;
-#endif
 
 #if SCATTER_DMA
 #define SC_IDX_MAX      512
@@ -1493,8 +1490,9 @@ static int MDev_EMAC_open (struct net_device *dev)
     // unsigned long flags;
 
 #if MSTAR_EMAC_NAPI
-    napi_enable(&hemac->napi);
-    napi_enable_flag = 1;
+    if (!hemac->napi_on)
+        napi_enable(&hemac->napi);
+    hemac->napi_on = 1;
 #endif
 
     spin_lock(&hemac->mutexPhy);
@@ -1572,9 +1570,9 @@ static int MDev_EMAC_close (struct net_device *dev)
     unsigned long flags;
 
 #if MSTAR_EMAC_NAPI
-    if(napi_enable_flag == 1)
+    if (hemac->napi_on)
         napi_disable(&hemac->napi);
-    napi_enable_flag = 0;
+    hemac->napi_on = 0;
 #endif
 
     spin_lock(&hemac->mutexPhy);
@@ -5654,9 +5652,9 @@ static int mstar_emac_drv_suspend(struct platform_device *dev, pm_message_t stat
 
     //corresponds with resume call MDev_EMAC_open
 #if MSTAR_EMAC_NAPI
-    if(napi_enable_flag == 1)
+    if (hemac->napi_on)
         napi_disable(&hemac->napi);
-    napi_enable_flag = 0;
+    hemac->napi_on = 0;
 #endif
 
     //Disable Receiver and Transmitter //
@@ -5729,6 +5727,8 @@ static int mstar_emac_drv_resume(struct platform_device *dev)
 
     // hemac->ThisUVE.initedEMAC = 0;
     MDev_EMAC_HW_init(netdev);
+
+    phy_init_hw(netdev->phydev);
 
     spin_lock_irqsave(&hemac->mutexPhy, flags);
     MDev_EMAC_update_mac_address (netdev); // Program ethernet address into MAC //
