@@ -278,6 +278,8 @@ static void xmsfc_unlock(unsigned int jedec)
 					   (sr1 & ~mask & ~0x03), 2);
 		else
 			xmsfc_unlock_write(0x01, sr1 & ~mask & ~0x03, 1);
+		if (sr2f && (xmsfc_unlock_read(0x05) & mask))
+			xmsfc_unlock_write(0x01, sr1 & ~mask & ~0x03, 1);
 		if (sr2f && (xmsfc_unlock_read(0x35) & 0x41))
 			xmsfc_unlock_write(0x31, sr2 & ~0x41, 1);
 	}
