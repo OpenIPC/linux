@@ -28,6 +28,7 @@
 #include <linux/slab.h>
 #include <linux/reset.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/mtd/nand.h>
 #include <linux/sizes.h>
 #include <linux/log2.h>
@@ -3365,7 +3366,9 @@ static int sfc_nor_register(struct device_node *np, struct ak_sfc *c)
 
     mtd = &nor->mtd;
     mtd->name = SFC_NOR_MTD_NAME;
-    ret = mtd_device_register(mtd, NULL, 0);
+    ret = mtd_split_layout_register(mtd);
+    if (ret && ret != -EBUSY)
+        ret = mtd_device_register(mtd, NULL, 0);
     if (ret) {
         sfc_trace(SFC_ERR, "add root MTD device failed, return %d\n", ret);
         return ret;
