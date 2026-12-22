@@ -853,7 +853,7 @@ static void hisfc350_unlock_cmd(struct hisfc_spi *spi, u_char cmd,
 int hisfc350_spinor_wps(const unsigned char *ids)
 {
 	return ids[0] == 0xef || (ids[0] == 0x20 && (ids[1] == 0x40 ||
-		ids[1] == 0x41 || ids[1] == 0x50 || ids[1] == 0x70));
+		ids[1] == 0x41 || ids[1] == 0x50));
 }
 
 int hisfc350_spinor_sr2(const unsigned char *ids)

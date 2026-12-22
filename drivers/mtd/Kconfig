@@ -24,6 +24,7 @@ config OPENIPC_FLASH_WIDTH
 
 config OPENIPC_FLASH_READ_HZ
 	int "Highest SPI flash clock for reads, in Hz"
+	default 56000000 if ARCH_HI3518
 	default 50000000
 	help
 	  OpenIPC's OPENIPC_FLASH_READ_HZ in its U-Boot: no SPI NOR or NAND
