@@ -18,20 +18,10 @@
 #ifndef _USB_PHY_H_
 #define _USB_PHY_H_
 
-
-#define MAX_TX_VOL_OPT          9
-
-struct tx_voltage_settings {
-    u16 reg_biasi;
-    u16 reg_drv;
-    u16 reg_dem;
-    char *descript;
-};
-
 void sstar_usb_phy_utmi_deinit(struct phy *phy);
 void sstar_usb_phy_switch_owner(int owner);
 void sstar_usb_phy_power_on(struct phy *phy);
-void sstar_usb_phy_setting(struct phy *phy, struct tx_voltage_settings *tx_voltage_array, u8 tx_voltage_idx);
+void sstar_usb_phy_setting(struct phy *phy, uint vcm_cur, uint drv_cur, uint dem_cur);
 void sstar_usb_phy_reset(void);
 void sstar_usb_disable_emphasis(void);
 void sstar_usb_disable_slew_rate(void);

@@ -20,5 +20,6 @@
 
 void usb_phy_disable_emphasis(void);
 void usb_phy_disable_slew_rate(void);
+void sstar_usb_phy_utmi_reset(void);
 
 #endif
