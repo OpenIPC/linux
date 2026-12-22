@@ -207,7 +207,6 @@ uint8_t	spi_nand_read_byte(struct mtd_info *mtd)
     u8 u8_word;
     SPI_NAND_DRIVER_t *pSpiNandDrv = (SPI_NAND_DRIVER_t*)drvSPINAND_get_DrvContext_address();
     spi_nand_debug("");
-    u8_word = pSpiNandDrv->pu8_sparebuf[pSpiNandDrv->u32_column];
 
     if (pSpiNandDrv->u8_statusRequest)
     {
@@ -215,7 +214,10 @@ uint8_t	spi_nand_read_byte(struct mtd_info *mtd)
         /*See function nand_check_wp in nand_base.c */
         u8_word = ~(*(pSpiNandDrv->pu8_statusbuf));
     }
-    pSpiNandDrv->u32_column++;
+    else {
+        u8_word = pSpiNandDrv->pu8_sparebuf[pSpiNandDrv->u32_column];
+        pSpiNandDrv->u32_column++;
+    }
     return u8_word;
 }
 
@@ -285,7 +287,7 @@ void spi_nand_cmdfunc(struct mtd_info *mtd, unsigned command, int column, int pa
         spi_nand_debug("NAND_CMD_READOOB");
         ret = MDrv_SPINAND_Read(page_addr, (U8 *)gtSpiNandDrv.pu8_pagebuf, (U8 *)gtSpiNandDrv.pu8_sparebuf);
 
-        if ((ret != ERR_SPINAND_SUCCESS) && (ret != ERR_SPINAND_ECC_BITFLIP))
+        if (ret == ERR_SPINAND_ECC_ERROR)
         {
             spi_nand_err("MDrv_SPINAND_Read=%lx, P: %d", ret, page_addr);
         }

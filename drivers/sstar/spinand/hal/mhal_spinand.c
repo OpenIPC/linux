@@ -913,7 +913,7 @@ U32 HAL_SPINAND_PROGRAM_BY_BDMA4(U16 u16ColumnAddr, U16 u16DataSize)
     //set FSP Outside replace
     //0 : wbf0 = reg_fsp_wbf_size_outside + reg_fsp_wbf_size0
     //trigger
-    QSPI_WRITE(REG_SPI_BURST_WRITE, REG_SPI_ENABLE_BURST);
+    QSPI_WRITE(REG_SPI_BURST_WRITE, 0);
     FSP_WRITE(REG_FSP_TRIGGER, TRIGGER_FSP);
     if(_HAL_FSP_ChkWaitDone() == FALSE)
     {
@@ -925,7 +925,7 @@ U32 HAL_SPINAND_PROGRAM_BY_BDMA4(U16 u16ColumnAddr, U16 u16DataSize)
 
     FSP_WRITE(REG_FSP_WBF_SIZE_OUTSIDE, (u16DataSize+1) & 0x0FFF);
     FSP_WRITE(REG_FSP_WBF_OUTSIDE, 0x1000);//reg_fsp_wbf_outside_en = 1, reg_fsp_wbf_mode = 0, reg_fsp_wbf_replaced = 3.
-
+    QSPI_WRITE(REG_SPI_BURST_WRITE,REG_SPI_ENABLE_BURST);
     FSP_WRITE(REG_FSP_WRITE_SIZE, 0x0);
     FSP_WRITE(REG_FSP_READ_SIZE, 0x0);
     FSP_WRITE_BYTE(REG_FSP_QUAD_MODE, ENABLE_FSP_QUAD);
@@ -948,8 +948,6 @@ U32 HAL_SPINAND_PROGRAM_BY_BDMA4(U16 u16ColumnAddr, U16 u16DataSize)
             cond_resched();
         udelay(1);
     } while (u32Timer < CHK_NUM_WAITDONE);
-
-    QSPI_WRITE(REG_SPI_BURST_WRITE,0);
     if(u32Ret != ERR_SPINAND_SUCCESS)
     {
         DEBUG_SPINAND(E_SPINAND_DBGLV_ERR, printk(KERN_ERR"BDMA Time Out !!!!\r\n"));

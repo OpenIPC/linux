@@ -104,7 +104,7 @@ static BOOL _MDrv_SPINAND_GET_INFO(void)
 
         //read data to cache first
         u32Ret = HAL_SPINAND_RFC(u16PageIndex, &u8Status);
-       if (u32Ret != ERR_SPINAND_SUCCESS || (u8Status == ERR_SPINAND_ECC_ERROR))
+       if (u32Ret != ERR_SPINAND_SUCCESS || (u8Status & 0x30) == ECC_STATUS_ERR)
             continue;
 
         // Read SPINand Data
@@ -319,12 +319,12 @@ U32 MDrv_SPINAND_Read(U32 u32_PageIdx, U8 *u8Data, U8 *pu8_SpareBuf)
 
     if (u32Ret == ERR_SPINAND_SUCCESS)
     {
-        if (u8Status & ECC_STATUS_ERR)
+        if ((u8Status & 0x30) == ECC_STATUS_ERR)
         {
             u32Ret = ERR_SPINAND_ECC_ERROR;
             printk("ecc error P: %lx\r\n", u32_PageIdx);
         }
-        else if (u8Status & ECC_STATUS_BITFLIP)
+        else if (u8Status & 0x30)
         {
             u32Ret = ERR_SPINAND_ECC_BITFLIP;
         }
@@ -378,12 +378,12 @@ U32 MDrv_SPINAND_Read_RandomIn(U32 u32_PageIdx, U32 u32_Column, U32 u32_Byte, U8
 
     if (u32Ret == ERR_SPINAND_SUCCESS)
     {
-        if (u8Status & ECC_STATUS_ERR)
+        if ((u8Status & 0x30) == ECC_STATUS_ERR)
         {
             u32Ret = ERR_SPINAND_ECC_ERROR;
             printk("ecc error P: %lx\r\n", u32_PageIdx);
         }
-        else if (u8Status & ECC_STATUS_BITFLIP)
+        else if (u8Status & 0x30)
         {
             u32Ret = ERR_SPINAND_ECC_BITFLIP;
         }
