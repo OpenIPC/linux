@@ -337,6 +337,13 @@ HalBdmaErr_e HalBdma_DoTransfer(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam)
             g_ptKeBdma->reg_ch0_src_dw  = REG_BDMA_DATA_DEPTH_16BYTE;
             g_ptKeBdma->reg_ch0_dst_dw  = REG_BDMA_DATA_DEPTH_4BYTE;
             break;
+        case HAL_BDMA_MIU0_CRC:
+            g_ptKeBdma->reg_ch0_src_sel = REG_BDMA_SRC_MIU_IMI_CH0;
+            g_ptKeBdma->reg_ch0_src_dw  = REG_BDMA_DATA_DEPTH_16BYTE;
+            g_ptKeBdma->reg_ch0_dst_sel = REG_BDMA_DST_MIU_CRC;
+            g_ptKeBdma->reg_ch0_dst_dw  = REG_BDMA_DATA_DEPTH_1BYTE;
+            g_ptKeBdma->reg_ch0_cfg     = 0x1;
+            break;
         default:
             return HAL_BDMA_PROC_DONE;
             break;
@@ -356,8 +363,20 @@ HalBdmaErr_e HalBdma_DoTransfer(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam)
         g_ptKeBdma->reg_ch0_src_a1 = (U16)(_HalBdmaVA2MiuA(ptBdmaParam->pSrcAddr) >> 16);
     }
 
-    g_ptKeBdma->reg_ch0_dst_a0 = (U16)(_HalBdmaVA2MiuA(ptBdmaParam->pDstAddr) & 0xFFFF);
-    g_ptKeBdma->reg_ch0_dst_a1 = (U16)(_HalBdmaVA2MiuA(ptBdmaParam->pDstAddr) >> 16);
+    if (HAL_BDMA_MIU0_CRC == ptBdmaParam->ePathSel)
+    {
+        g_ptKeBdma->reg_ch0_dst_a0 = 0x0;
+        g_ptKeBdma->reg_ch0_dst_a1 = 0x0;
+        g_ptKeBdma->reg_ch0_cmd0_low  = 0x1DB7;
+        g_ptKeBdma->reg_ch0_cmd0_high = 0x04C1;
+        g_ptKeBdma->reg_ch0_cmd1_low  = 0xFFFF;
+        g_ptKeBdma->reg_ch0_cmd1_high = 0xFFFF;
+    }
+    else
+    {
+        g_ptKeBdma->reg_ch0_dst_a0 = (U16)(_HalBdmaVA2MiuA(ptBdmaParam->pDstAddr) & 0xFFFF);
+        g_ptKeBdma->reg_ch0_dst_a1 = (U16)(_HalBdmaVA2MiuA(ptBdmaParam->pDstAddr) >> 16);
+    }
 
     // Set Transfer Size
     g_ptKeBdma->reg_ch0_size0 = (U16)(ptBdmaParam->u32TxCount & 0xFFFF);
@@ -393,6 +412,9 @@ HalBdmaErr_e HalBdma_DoTransfer(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam)
     // Polling mode
     if (!ptBdmaParam->bIntMode) {
         HalBdma_WaitTransferDone(u8DmaCh, ptBdmaParam);
+
+        if (HAL_BDMA_MIU0_CRC == ptBdmaParam->ePathSel)
+            ptBdmaParam->u32Pattern = (g_ptKeBdma->reg_ch0_cmd1_high << 16) | (g_ptKeBdma->reg_ch0_cmd1_low);
     }
 
     return HAL_BDMA_PROC_DONE;
