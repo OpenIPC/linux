@@ -1685,8 +1685,7 @@ static int ak_spiflash_generic_info(struct spi_device *spi,
     u8 cap = id[2];
     u64 size;
 
-    if ((!id[0] && !id[1] && !id[2]) ||
-        (id[0] == 0xff && id[1] == 0xff && id[2] == 0xff))
+    if (id[0] == 0x00 || id[0] == 0xff)
         return -ENODEV;
     size = ak_spiflash_sfdp_size(spi);
     if (size < SZ_1M || size > SZ_256M || !is_power_of_2(size)) {
@@ -1993,8 +1992,7 @@ static void ak_spiflash_unlock(struct ak_spiflash *flash)
     struct flash_status_reg *fsr = &flash->stat_reg;
     u32 jedec = flash->info.jedec_id;
     u8 mfr = jedec >> 16, dev = jedec >> 8;
-    int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50 ||
-            dev == 0x70);
+    int xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50);
     int sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e ||
             mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1 ||
             mfr == 0xe0 || mfr == 0xba || mfr == 0x54 || mfr == 0xd8 ||
