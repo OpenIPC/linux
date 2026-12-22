@@ -2016,7 +2016,7 @@ void spinor_global_unlock(struct drv_nand_dev_info *info)
 	mx = mid == UNLOCK_MID_MXIC;
 	/* XMC's memory types; ST's M25P (0x20) and Micron's (0xba, 0xbb) differ */
 	xmc = mid == UNLOCK_MID_XMC && (id[1] == 0x40 || id[1] == 0x41 ||
-					id[1] == 0x50 || id[1] == 0x70);
+					id[1] == 0x50);
 	/* SR2 (35h/31h): QE, CMP, SRP1; SR1 bit 6 is BP4 or SEC */
 	sr2f = mid == UNLOCK_MID_WINBOND || mid == UNLOCK_MID_GD || xmc ||
 	       mid == UNLOCK_MID_ZBIT || mid == UNLOCK_MID_BOYA ||
