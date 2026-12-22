@@ -400,6 +400,7 @@ U32 eMMC_pads_switch(U32 u32_FCIE_IF_Type)
 #if !(SDIO_SETTING_ONLY)
     #if defined(BIT_EMMC_MODE_8X)
     REG_FCIE_CLRBIT(reg_sdio_config, BIT_SDIO_MODE_MASK);
+    REG_FCIE_SETBIT(reg_emmc_config, BIT_EMMC_MODE_1);
     //Move pad switch to mstar_mci_probe() in mstar_mci_v5.c
     #else
     REG_FCIE_CLRBIT(reg_nand_config, BIT_NAND_MODE_MASK);
