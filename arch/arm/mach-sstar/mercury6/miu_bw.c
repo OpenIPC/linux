@@ -132,9 +132,17 @@ static struct miu_client miu_clients[MIU_CLIENT_NUM] =
 static char miu_devname[MIU_NUM][5];
 static struct miu_client_bw miu_clients_bw[MIU_NUM][MIU_CLIENT_NUM];
 static struct miu_device miu[MIU_NUM];
+#ifdef CONFIG_PM_SLEEP
+int miu_subsys_suspend(struct device *dev);
+int miu_subsys_resume(struct device *dev);
+static SIMPLE_DEV_PM_OPS(miu_pm_ops, miu_subsys_suspend, miu_subsys_resume);
+#endif
 static struct bus_type miu_subsys = {
     .name = "miu",
     .dev_name = "miu",
+#ifdef CONFIG_PM_SLEEP
+    .pm = &miu_pm_ops,
+#endif
 };
 
 static int gmonitor_duration[MIU_NUM] = {600};//{2000};
@@ -520,6 +528,33 @@ DEVICE_ATTR(monitor_client_disable, 0644, monitor_client_disable_show, monitor_c
 DEVICE_ATTR(monitor_set_duration_ms, 0644, monitor_set_counts_avg_show, monitor_set_counts_avg_store);
 DEVICE_ATTR(measure_all, 0644, measure_all_show, measure_all_store);
 DEVICE_ATTR(dram_info, 0444, dram_info_show, NULL);
+
+#ifdef CONFIG_PM_SLEEP
+int miu_subsys_suspend(struct device *dev)
+{
+    if (dev == &miu[0].dev) {
+        // keep dram size setting
+        miu[0].reg_dram_size = INREGMSK16(BASE_REG_MIU_PA + REG_ID_69, 0xF000);
+    }
+
+    pr_debug("miu subsys suspend %s\n", dev->kobj.name);
+    return 0;
+}
+
+int miu_subsys_resume(struct device *dev)
+{
+    if (dev == &miu[0].dev) {
+        // restore dram size setting
+        OUTREGMSK16(BASE_REG_MIU_PA + REG_ID_69, miu[0].reg_dram_size, 0xF000);
+    }
+    else if (strncmp(dev->kobj.name, "miu_arb", 7) == 0) {
+        miu_arb_resume();
+    }
+
+    pr_debug("miu subsys resume %s\n", dev->kobj.name);
+    return 0;
+}
+#endif
 
 void mstar_create_MIU_node(void)
 {

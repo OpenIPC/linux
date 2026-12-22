@@ -69,6 +69,7 @@
 struct miu_device {
     struct device dev;
     int index;
+    int reg_dram_size;  // register setting for dram size
 };
 
 // common for all MIU
@@ -90,4 +91,7 @@ struct miu_client_bw {
 extern const char* miu_client_id_to_name(U16 id);
 extern short miu_client_reserved(U16 id);
 extern void create_miu_arb_node(struct bus_type *miu_subsys);
+#ifdef CONFIG_PM_SLEEP
+extern void miu_arb_resume(void);
+#endif
 

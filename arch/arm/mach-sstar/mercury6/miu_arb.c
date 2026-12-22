@@ -124,7 +124,7 @@ struct miu_arb_grp_reg_e {
 
 struct miu_arb_reg {
     struct miu_arb_grp_reg grp[MIU_GRP_NUM];
-    struct miu_arb_grp_reg_e grp_e[MIU_GRP_NUM];	
+    struct miu_arb_grp_reg_e grp_e[MIU_GRP_NUM];
     u16 cfg;                // outer groups arbitration config
         #define REG_OGRP_CFG            (REG_ID_7F)
         #define OGCFG_GRP_PRIO_SHIRT(p) (p << 1)
@@ -143,9 +143,9 @@ static struct miu_arb_handle arb_handle[MIU_NUM];
 static struct miu_arb_reg arb_policy_def = {
     {
         {   // group 0
-            .cfg = 0x801D,
+            .cfg = 0x811D,
             .burst = 0x1008,
-            .flowctrl0 = 0x0000,
+            .flowctrl0 = 0xff22,
             .flowctrl1 = 0x0000,
             .mbr_priority = 0x1000,
             .mbr_nolimit = 0x0000
@@ -159,9 +159,9 @@ static struct miu_arb_reg arb_policy_def = {
             .mbr_nolimit = 0x0000
         },
         {   // group 2
-            .cfg = 0x801D,
+            .cfg = 0x811D,
             .burst = 0x4020,
-            .flowctrl0 = 0x0000,
+            .flowctrl0 = 0xff88,
             .flowctrl1 = 0x0000,
             .mbr_priority = 0xfffc,
             .mbr_nolimit = 0x0000
@@ -171,7 +171,7 @@ static struct miu_arb_reg arb_policy_def = {
             .burst = 0x2010,
             .flowctrl0 = 0x0000,
             .flowctrl1 = 0x0000,
-            .mbr_priority = 0x0000,
+            .mbr_priority = 0xfffd,
             .mbr_nolimit = 0x0000
         },
     },
@@ -255,15 +255,15 @@ static int _get_client_max_mbr_serv_idx(struct miu_arb_grp_reg_e *greg, int mbr,
 
 		if (mbr <=7)
 		{
-			sel = ((greg->mbr_sel0 & IGMBR_SEL0_MASK(mbr)) >> IGMBR_SEL0_SHIFT(mbr)); 
+			sel = ((greg->mbr_sel0 & IGMBR_SEL0_MASK(mbr)) >> IGMBR_SEL0_SHIFT(mbr));
 		}
 		else if (mbr >=8 && mbr <=15)
 		{
-			sel = ((greg->mbr_sel1 & IGMBR_SEL1_MASK(mbr)) >> IGMBR_SEL1_SHIFT(mbr)); 
+			sel = ((greg->mbr_sel1 & IGMBR_SEL1_MASK(mbr)) >> IGMBR_SEL1_SHIFT(mbr));
 		}
 		else
 		{
-			sel = 0;			
+			sel = 0;
 			printk(KERN_ERR "Invalid mbr %d\n", mbr);
 		}
     }
@@ -286,10 +286,10 @@ static int _get_client_burst(struct miu_arb_grp_reg *greg, struct miu_arb_grp_re
 	{
 		burst = (greg_e->burst_23 & IGBURST_MBR3_MASK) >> IGBURST_MBR3_SHIFT;
 	}
-	else 
+	else
 	{
 		burst = (greg_e->burst_4 & IGBURST_MBR4_MASK) >> IGBURST_MBR4_SHIFT;
-	}	
+	}
 	return burst;
 }
 
@@ -419,7 +419,7 @@ static void _load_policy(int miu, int idx)
         OUTREG16(base+REG_IGRP_FCTL1(g), reg->grp[g].flowctrl1);
         OUTREG16(base+REG_IGRP_MBR_PRIO(g), reg->grp[g].mbr_priority);
         OUTREG16(base+REG_IGRP_MBR_NOLIMIT(g), reg->grp[g].mbr_nolimit);
-	
+
 		OUTREG16(base_e+REG_IGRP_BURST_EX23(g), reg->grp_e[g].burst_23);
         OUTREG16(base_e+REG_IGRP_BURST_EX4(g), reg->grp_e[g].burst_4);
         OUTREG16(base_e+REG_IGRP_MBR_SEL0(g), reg->grp_e[g].mbr_sel0);
@@ -507,8 +507,8 @@ static char *_dump_as_text(char *str, char *end, unsigned char miu)
             c = (g * MIU_GRP_CLIENT_NUM) + mbr;
             if (!miu_client_reserved(c)) {
                 if ((greg.cfg & IGCFG_MBR_LIMIT_EN_BIT) && !(greg.mbr_nolimit & IGMBR_NOLIMIT_EN(mbr))) {
-                    
-					mbr_burst = _get_client_burst(&greg, &greg_e, mbr, g);	
+
+					mbr_burst = _get_client_burst(&greg, &greg_e, mbr, g);
                 }
                 else {
                     mbr_burst = 0; // not limit
@@ -566,7 +566,7 @@ static char *_dump_as_reg(char *str, char *end, unsigned char miu)
         str += scnprintf(str, end - str, "            .mbr_sel0 = 0x%04X,\n", greg_e.mbr_sel0);
         str += scnprintf(str, end - str, "            .mbr_sel1 = 0x%04X,\n", greg_e.mbr_sel1);
         str += scnprintf(str, end - str, "        },\n");
-    }	
+    }
     str += scnprintf(str, end - str, "    },\n");
     str += scnprintf(str, end - str, "    .cfg = 0x%04X,\n", INREG16(base+REG_OGRP_CFG));
 
@@ -785,7 +785,7 @@ static ssize_t group_member_burst_store(struct device *dev, struct device_attrib
 		cnt++;
     }
     kfree(pt);
-	
+
     g = arb_handle[m].group_selected;
 
     printk(KERN_ERR "Set group %d ,max member service index %d, member burst %d\n", g, max_serv_idx, burst);
@@ -799,7 +799,7 @@ static ssize_t group_member_burst_store(struct device *dev, struct device_attrib
 
         _load_group_settings(&greg, base, g);
         _load_group_settings_e(&greg_e, base_e, g);
-		
+
         if (burst==0) {
             greg.cfg &= ~(IGCFG_MBR_LIMIT_EN_BIT);
         }
@@ -822,15 +822,15 @@ static ssize_t group_member_burst_store(struct device *dev, struct device_attrib
 				greg_e.burst_23 = (greg_e.burst_23 & ~(IGBURST_MBR3_MASK)) | (burst << IGBURST_MBR3_SHIFT);
 				OUTREG16(base+REG_IGRP_CFG(g), greg.cfg);
 				OUTREG16(base_e+REG_IGRP_BURST_EX23(g), greg_e.burst_23);
-			}	
+			}
 			else if(max_serv_idx==3)
 			{
 				greg_e.burst_4 = (greg_e.burst_4 & ~(IGBURST_MBR4_MASK)) | (burst << IGBURST_MBR4_SHIFT);
 				OUTREG16(base+REG_IGRP_CFG(g), greg.cfg);
 				OUTREG16(base_e+REG_IGRP_BURST_EX4(g), greg_e.burst_4);
-			}	
+			}
         }
-		
+
 		OUTREG16(base+REG_IGRP_CFG(g), greg.cfg);
     }
 
@@ -865,7 +865,7 @@ static ssize_t group_member_burst_show(struct device *dev, struct device_attribu
                                                          (greg_e.burst_23 & IGBURST_MBR2_MASK) >> IGBURST_MBR2_SHIFT,
                                                          (greg_e.burst_23 & IGBURST_MBR3_MASK) >> IGBURST_MBR3_SHIFT,
                                                          (greg_e.burst_4 & IGBURST_MBR4_MASK) >> IGBURST_MBR4_SHIFT
-                                                         ); 
+                                                         );
         }
         else
         {
@@ -935,16 +935,16 @@ static ssize_t client_nolimit_show(struct device *dev, struct device_attribute *
             return (str - buf);
         }
 		base_e = _get_reg_base_e();
-		
+
         _load_group_settings(&greg, base, g);
 	    _load_group_settings_e(&greg_e, base_e, g);
-		
+
         if (!(greg.cfg & IGCFG_MBR_LIMIT_EN_BIT) || (greg.mbr_nolimit & IGMBR_NOLIMIT_EN(mbr))) {
             // group member burst is no-limited or the specified member has limit mask to 1
             burst = 0;
         }
         else {
-            burst = _get_client_burst(&greg, &greg_e, mbr, g);		
+            burst = _get_client_burst(&greg, &greg_e, mbr, g);
         }
         str += scnprintf(str, end - str, "Client %d burst length: %d, (0: no-limited)\n", c, burst);
     }
@@ -977,7 +977,7 @@ static ssize_t client_max_mbr_serv_idx_store(struct device *dev, struct device_a
 
         _load_group_settings(&greg, base, g);
 		_load_group_settings_e(&greg_e, base_e, g);
-		
+
         if (max_serv_idx) {
 
 			if (mbr <=7)
@@ -989,7 +989,7 @@ static ssize_t client_max_mbr_serv_idx_store(struct device *dev, struct device_a
 			{
 				greg_e.mbr_sel1 = (greg_e.mbr_sel1 & ~(IGMBR_SEL1_MASK(mbr))) | (max_serv_idx << IGMBR_SEL1_SHIFT(mbr));
 				OUTREG16(base_e+REG_IGRP_MBR_SEL1(g), greg_e.mbr_sel1);
-			}			
+			}
         }
 
     }
@@ -1016,12 +1016,12 @@ static ssize_t client_max_mbr_serv_idx_show(struct device *dev, struct device_at
             return (str - buf);
         }
 		base_e = _get_reg_base_e();
-		
+
         _load_group_settings(&greg, base, g);
 	    _load_group_settings_e(&greg_e, base_e, g);
-		
+
 		max_serv_idx = _get_client_max_mbr_serv_idx(&greg_e, mbr, g);
-			   
+
         str += scnprintf(str, end - str, "Client %d max member service index: %d\n", c, max_serv_idx);
     }
 
@@ -1264,6 +1264,19 @@ static ssize_t dump_show(struct device *dev, struct device_attribute *attr, char
 
 DEVICE_ATTR(dump, 0644, dump_show, dump_store);
 
+#ifdef CONFIG_PM_SLEEP
+void miu_arb_resume(void)
+{
+    int i;
+
+    for(i = 0; i < MIU_NUM; i++)
+    {
+        _load_policy(i, MIU_ARB_POLICY_DEF);
+    }
+    pr_debug("miu arb resume\n");
+}
+#endif
+
 void create_miu_arb_node(struct bus_type *miu_subsys)
 {
     int ret = 0, i;
@@ -1292,13 +1305,13 @@ void create_miu_arb_node(struct bus_type *miu_subsys)
         device_create_file(&arb_dev[i].dev, &dev_attr_group_burst);
         device_create_file(&arb_dev[i].dev, &dev_attr_group_member_burst);
         device_create_file(&arb_dev[i].dev, &dev_attr_client_nolimit);
-        device_create_file(&arb_dev[i].dev, &dev_attr_client_max_mbr_serv_idx);		
+        device_create_file(&arb_dev[i].dev, &dev_attr_client_max_mbr_serv_idx);
         device_create_file(&arb_dev[i].dev, &dev_attr_client_priority);
         device_create_file(&arb_dev[i].dev, &dev_attr_client_flowctrl);
         device_create_file(&arb_dev[i].dev, &dev_attr_dump);
 
 
         _load_policy(i, MIU_ARB_POLICY_DEF);
-        
+
     }
 }
