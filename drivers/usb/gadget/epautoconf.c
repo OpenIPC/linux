@@ -73,6 +73,18 @@ struct usb_ep *usb_ep_autoconfig_ss(
 	struct usb_ep	*ep;
 	u8		type;
 
+#if defined(CONFIG_SS_GADGET) ||defined(CONFIG_SS_GADGET_MODULE)
+	/* Fix sencondary config bulk function cause EP match fail */
+	if (usb_endpoint_xfer_bulk(desc)) {
+		if (desc->wMaxPacketSize & USB_EP_MAXP_MULT_MASK) {
+			desc->wMaxPacketSize &= ~USB_EP_MAXP_MULT_MASK;
+			printk(KERN_DEBUG "force set wMaxPacketSize to %d\n",
+				   desc->wMaxPacketSize);
+		} else
+			desc->wMaxPacketSize = 0;
+	}
+#endif
+
 	type = desc->bmAttributes & USB_ENDPOINT_XFERTYPE_MASK;
 
 	if (gadget->ops->match_ep) {

@@ -23,42 +23,94 @@
 #define PRD_SIZE_MAX	PAGE_SIZE
 #define MIN_PERIODS	4
 
-static int snd_uac_pcm_vol_info(struct snd_kcontrol *kcontrol,
+static int snd_uac_pcm_p_srate_info(struct snd_kcontrol *kcontrol,
 				   struct snd_ctl_elem_info *uinfo)
 {
 	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	uinfo->count = 1;
-	uinfo->value.integer.min = CAPTURE_VOLUME_MIN;
-	uinfo->value.integer.max = CAPTURE_VOLUME_MAX;
-	uinfo->value.integer.step = CAPTURE_VOLUME_STEP;
+	uinfo->value.integer.min = 0;
+	uinfo->value.integer.max = MI_AI_SRATE_SUPPORT_LIST[MI_AI_SRATE_SUPPORT_NUM - 1];
+	uinfo->value.integer.step = 1;
 	return 0;
 }
 
-static int snd_uac_pcm_vol_get(struct snd_kcontrol *kcontrol,
+static int snd_uac_pcm_p_srate_get(struct snd_kcontrol *kcontrol,
 				  struct snd_ctl_elem_value *ucontrol)
 {
 	struct g_audio *g_audio= (struct g_audio *)kcontrol->private_data;
-	int value = g_audio->volume;
+	int value = g_audio->p_srate;
 	ucontrol->value.integer.value[0] = value;
 	return 0;
 }
 
-static int snd_uac_pcm_vol_put(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
+static struct snd_kcontrol_new snd_uac_pcm_p_srate = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Playback Rate Control",
+	.access = SNDRV_CTL_ELEM_ACCESS_READ | SNDRV_CTL_ELEM_ACCESS_TLV_READ,
+	.index = E_UAC_CONTROL_TYPE_PLAYBACK_SAMPLE_RATE,
+	.info = snd_uac_pcm_p_srate_info,
+	.get = snd_uac_pcm_p_srate_get,
+	.put = NULL,
+};
+
+static int snd_uac_pcm_p_mute_info(struct snd_kcontrol *kcontrol,
+				   struct snd_ctl_elem_info *uinfo)
 {
-	int value;
-	value = ucontrol->value.integer.value[0];
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_BOOLEAN;
+	uinfo->count = 1;
+	uinfo->value.integer.min = 0;
+	uinfo->value.integer.max = 1;
+	uinfo->value.integer.step = 1;
 	return 0;
 }
 
-static struct snd_kcontrol_new snd_uac_pcm_volume = {
+static int snd_uac_pcm_p_mute_get(struct snd_kcontrol *kcontrol,
+				  struct snd_ctl_elem_value *ucontrol)
+{
+	struct g_audio *g_audio= (struct g_audio *)kcontrol->private_data;
+	int value = g_audio->p_mute;
+	ucontrol->value.integer.value[0] = value;
+	return 0;
+}
+
+static struct snd_kcontrol_new snd_uac_pcm_p_mute = {
 	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-	.name = "Capture Volume Control",
-	.access = SNDRV_CTL_ELEM_ACCESS_READWRITE | SNDRV_CTL_ELEM_ACCESS_TLV_READ,
-	.index = 0,
-	.info = snd_uac_pcm_vol_info,
-	.get = snd_uac_pcm_vol_get,
-	.put = snd_uac_pcm_vol_put,
+	.name = "Playback Mute Control",
+	.access = SNDRV_CTL_ELEM_ACCESS_READ | SNDRV_CTL_ELEM_ACCESS_TLV_READ,
+	.index = E_UAC_CONTROL_TYPE_PLAYBACK_MUTE,
+	.info = snd_uac_pcm_p_mute_info,
+	.get = snd_uac_pcm_p_mute_get,
+	.put = NULL,
+};
+
+static int snd_uac_pcm_p_vol_info(struct snd_kcontrol *kcontrol,
+				   struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = 1;
+	uinfo->value.integer.min = PLAYBACK_VOLUME_MIN;
+	uinfo->value.integer.max = PLAYBACK_VOLUME_MAX;
+	uinfo->value.integer.step = PLAYBACK_VOLUME_STEP;
+	return 0;
+}
+
+static int snd_uac_pcm_p_vol_get(struct snd_kcontrol *kcontrol,
+				  struct snd_ctl_elem_value *ucontrol)
+{
+	struct g_audio *g_audio= (struct g_audio *)kcontrol->private_data;
+	int value = g_audio->p_volume;
+	ucontrol->value.integer.value[0] = value;
+	return 0;
+}
+
+static struct snd_kcontrol_new snd_uac_pcm_p_volume = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Playback Volume Control",
+	.access = SNDRV_CTL_ELEM_ACCESS_READ | SNDRV_CTL_ELEM_ACCESS_TLV_READ,
+	.index = E_UAC_CONTROL_TYPE_PLAYBACK_VOLUME,
+	.info = snd_uac_pcm_p_vol_info,
+	.get = snd_uac_pcm_p_vol_get,
+	.put = NULL,
 };
 
 struct uac_req {
@@ -102,14 +154,33 @@ struct snd_uac_chip {
 	unsigned int p_pktsize_residue;
 	unsigned int p_framesize;
 
-	struct snd_kcontrol *volume_ctl;
+	struct snd_kcontrol *p_srate_ctl;
+	struct snd_kcontrol *p_volume_ctl;
+	struct snd_kcontrol *p_mute_ctl;
 };
 
-void g_audio_notify(struct g_audio *g_audio)
+void g_audio_notify(struct g_audio *g_audio, int index)
 {
 	struct snd_card *card = g_audio->uac->card;
-	struct snd_kcontrol *ctl = g_audio->uac->volume_ctl;
-	snd_ctl_notify(card, SNDRV_CTL_EVENT_MASK_VALUE, &ctl->id);
+	struct snd_kcontrol *ctl;
+
+	switch(index) {
+	case E_UAC_CONTROL_TYPE_PLAYBACK_SAMPLE_RATE:
+		ctl = g_audio->uac->p_srate_ctl;
+		snd_ctl_notify(card, SNDRV_CTL_EVENT_MASK_VALUE, &ctl->id);
+		break;
+	case E_UAC_CONTROL_TYPE_PLAYBACK_MUTE:
+		ctl = g_audio->uac->p_mute_ctl;
+		snd_ctl_notify(card, SNDRV_CTL_EVENT_MASK_VALUE, &ctl->id);
+		break;
+	case E_UAC_CONTROL_TYPE_PLAYBACK_VOLUME:
+		ctl = g_audio->uac->p_volume_ctl;
+		snd_ctl_notify(card, SNDRV_CTL_EVENT_MASK_VALUE, &ctl->id);
+		break;
+	default:
+		dev_err(g_audio->uac->card->dev, "%d Error!\n", __LINE__);
+		break;
+	}
 }
 EXPORT_SYMBOL_GPL(g_audio_notify);
 
@@ -323,7 +394,7 @@ static int uac_pcm_open(struct snd_pcm_substream *substream)
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		spin_lock_init(&uac->p_prm.lock);
-		runtime->hw.rate_min = p_srate;
+		runtime->hw.rate_min = MI_AI_SRATE_SUPPORT_LIST[0];
 		switch (p_ssize) {
 		case 3:
 			runtime->hw.formats = SNDRV_PCM_FMTBIT_S24_3LE;
@@ -357,7 +428,7 @@ static int uac_pcm_open(struct snd_pcm_substream *substream)
 						/ runtime->hw.periods_min;
 	}
 
-	runtime->hw.rate_max = runtime->hw.rate_min;
+	runtime->hw.rate_max = MI_AI_SRATE_SUPPORT_LIST[MI_AI_SRATE_SUPPORT_NUM - 1];
 	runtime->hw.channels_max = runtime->hw.channels_min;
 
 	snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
@@ -476,7 +547,6 @@ int u_audio_start_playback(struct g_audio *audio_dev)
 
 	ep = audio_dev->in_ep;
 	prm = &uac->p_prm;
-	config_ep_by_speed(gadget, &audio_dev->func, ep);
 
 	ep_desc = ep->desc;
 
@@ -489,12 +559,12 @@ int u_audio_start_playback(struct g_audio *audio_dev)
 	/* pre-compute some values for iso_complete() */
 	uac->p_framesize = params->p_ssize *
 			    num_channels(params->p_chmask);
-	rate = params->p_srate * uac->p_framesize;
+	rate = audio_dev->p_srate * uac->p_framesize;
 	uac->p_interval = factor / (1 << (ep_desc->bInterval - 1));
 	uac->p_pktsize = min_t(unsigned int, rate / uac->p_interval,
-				prm->max_psize);
+				ep->maxpacket);
 
-	if (uac->p_pktsize < prm->max_psize)
+	if (uac->p_pktsize < ep->maxpacket)
 		uac->p_pktsize_residue = rate % uac->p_interval;
 	else
 		uac->p_pktsize_residue = 0;
@@ -518,7 +588,7 @@ int u_audio_start_playback(struct g_audio *audio_dev)
 			req->context = &prm->ureq[i];
 			req->length = req_len;
 			req->complete = u_audio_iso_complete;
-			req->buf = prm->rbuf + i * prm->max_psize;
+			req->buf = prm->rbuf + i * ep->maxpacket;
 		}
 
 		if (usb_ep_queue(ep, prm->ureq[i].req, GFP_ATOMIC))
@@ -635,8 +705,16 @@ int g_audio_setup(struct g_audio *g_audio, const char *pcm_name,
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_CONTINUOUS,
 		snd_dma_continuous_data(GFP_KERNEL), 0, BUFF_SIZE_MAX);
 
-	uac->volume_ctl = snd_ctl_new1(&snd_uac_pcm_volume, g_audio);
-	if ((err = snd_ctl_add(card, uac->volume_ctl)) < 0)
+	uac->p_srate_ctl = snd_ctl_new1(&snd_uac_pcm_p_srate, g_audio);
+	if ((err = snd_ctl_add(card, uac->p_srate_ctl)) < 0)
+		return err;
+
+	uac->p_mute_ctl = snd_ctl_new1(&snd_uac_pcm_p_mute, g_audio);
+	if ((err = snd_ctl_add(card, uac->p_mute_ctl)) < 0)
+		return err;
+
+	uac->p_volume_ctl = snd_ctl_new1(&snd_uac_pcm_p_volume, g_audio);
+	if ((err = snd_ctl_add(card, uac->p_volume_ctl)) < 0)
 		return err;
 
 	err = snd_card_register(card);

@@ -135,6 +135,8 @@ static void uvc_buffer_queue(struct vb2_buffer *vb)
 #ifdef CONFIG_USB_WEBCAM_UVC_SUPPORT_SG_TABLE
 		if (gadget->sg_supported)
 		{
+			queue->cur_sg = NULL;
+			queue->buf_used = 0;
 			sg_free_table(&buf->sgt);
 		}
 #endif
@@ -294,6 +296,8 @@ void uvcg_queue_cancel(struct uvc_video_queue *queue, int disconnect)
 #ifdef CONFIG_USB_WEBCAM_UVC_SUPPORT_SG_TABLE
 		if (gadget->sg_supported)
 		{
+			queue->cur_sg = NULL;
+			queue->buf_used = 0;
 			sg_free_table(&buf->sgt);
 		}
 #endif
@@ -337,6 +341,16 @@ int uvcg_queue_enable(struct uvc_video_queue *queue, int enable)
 	unsigned long flags;
 	int ret = 0;
 
+#ifdef CONFIG_USB_WEBCAM_UVC_SUPPORT_SG_TABLE
+	if (gadget->sg_supported)
+	{
+		spin_lock_irqsave(&queue->irqlock, flags);
+		queue->cur_sg = NULL;
+		queue->buf_used = 0;
+		spin_unlock_irqrestore(&queue->irqlock, flags);
+	}
+#endif
+
 	if (enable) {
 		ret = vb2_streamon(&queue->queue, queue->queue.type);
 		if (ret < 0)
@@ -344,12 +358,6 @@ int uvcg_queue_enable(struct uvc_video_queue *queue, int enable)
 
 		queue->sequence = 0;
 		queue->buf_used = 0;
-#ifdef CONFIG_USB_WEBCAM_UVC_SUPPORT_SG_TABLE
-		if (gadget->sg_supported)
-		{
-			queue->cur_sg = NULL;
-		}
-#endif
 	} else {
 		ret = vb2_streamoff(&queue->queue, queue->queue.type);
 		if (ret < 0)

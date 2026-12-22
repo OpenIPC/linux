@@ -19,6 +19,32 @@
 #include <linux/usb/composite.h>
 #include <linux/usb/video.h>
 
+/* --------------------------------------------------------------------------
+ * Customer Define Start
+ */
+#include "uvc_ait_xu.h"
+
+#ifdef USE_AIT_XU
+#define UVC_EU1_GUID UVC_AIT_EU1_GUID
+#define UVC_EU2_GUID UVC_CUS_EU2_GUID
+#else
+#define UVC_EU1_GUID UVC_AIT_EU1_GUID
+#define UVC_EU2_GUID UVC_CUS_EU2_GUID
+#endif
+// termail link:
+//	 UVC_IT_ID -> UVC_PU_ID -> UVC_EU1_ID -> UVC_EU2_ID -> UVC_OT_ID;
+
+#define UVC_EU1_ID	(0x6) //for Isp use
+#define UVC_EU2_ID	(0x2) //for customer to use
+#define UVC_PU_ID	(0x3)
+#define UVC_IT_ID	(0x1)
+#define UVC_OT_ID	(0x7)
+
+DECLARE_UVC_EXTENSION_UNIT_DESCRIPTOR(1, 2);
+/* --------------------------------------------------------------------------
+ * Customer Define End
+ */
+
 #ifndef CONFIG_MULTI_STREAM_FUNC_NUM
 #define CONFIG_MULTI_STREAM_FUNC_NUM 1
 #endif
@@ -52,7 +78,7 @@ struct f_uvc_opts {
 	unsigned int					streaming_interval;
 	unsigned int					streaming_maxpacket;
 	unsigned int					streaming_maxburst;
-	const char *					streaming_name;
+	char *					streaming_name;
 #endif
 
 #if defined(CONFIG_SS_GADGET) || defined(CONFIG_SS_GADGET_MODULE)
@@ -80,6 +106,8 @@ struct f_uvc_opts {
 	/* Default control descriptors for configfs-based gadgets. */
 	struct uvc_camera_terminal_descriptor		uvc_camera_terminal;
 	struct uvc_processing_unit_descriptor		uvc_processing;
+	struct UVC_EXTENSION_UNIT_DESCRIPTOR(1,2)	uvc_extension1;
+	struct UVC_EXTENSION_UNIT_DESCRIPTOR(1,2)	uvc_extension2;
 	struct uvc_output_terminal_descriptor		uvc_output_terminal;
 	struct uvc_color_matching_descriptor		uvc_color_matching;
 
@@ -90,8 +118,8 @@ struct f_uvc_opts {
 	 * descriptors. Used by configfs only, must not be touched by legacy
 	 * gadgets.
 	 */
-	struct uvc_descriptor_header			*uvc_fs_control_cls[5];
-	struct uvc_descriptor_header			*uvc_ss_control_cls[5];
+	struct uvc_descriptor_header			*uvc_fs_control_cls[7];
+	struct uvc_descriptor_header			*uvc_ss_control_cls[7];
 
 	/*
 	 * Streaming descriptors for full-speed, high-speed and super-speed.

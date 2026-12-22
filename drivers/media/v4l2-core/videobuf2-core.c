@@ -2126,6 +2126,17 @@ unsigned int vb2_core_poll(struct vb2_queue *q, struct file *file,
 	if (!list_empty(&q->done_list))
 		vb = list_first_entry(&q->done_list, struct vb2_buffer,
 					done_entry);
+
+#if defined(CONFIG_SS_GADGET) || defined(CONFIG_SS_GADGET_MODULE)
+	if (vb && (vb->state == VB2_BUF_STATE_DONE
+			|| vb->state == VB2_BUF_STATE_ERROR)) {
+		spin_unlock_irqrestore(&q->done_lock, flags);
+		return (q->is_output) ?
+				POLLOUT | POLLWRNORM :
+				POLLIN | POLLRDNORM;
+	}
+	spin_unlock_irqrestore(&q->done_lock, flags);
+#else
 	spin_unlock_irqrestore(&q->done_lock, flags);
 
 	if (vb && (vb->state == VB2_BUF_STATE_DONE
@@ -2134,6 +2145,8 @@ unsigned int vb2_core_poll(struct vb2_queue *q, struct file *file,
 				POLLOUT | POLLWRNORM :
 				POLLIN | POLLRDNORM;
 	}
+#endif
+
 	return 0;
 }
 EXPORT_SYMBOL_GPL(vb2_core_poll);
