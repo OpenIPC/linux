@@ -47,6 +47,10 @@ static bool assume_high_speed = false;
 module_param(assume_high_speed, bool, S_IRUGO|S_IWUSR);
 MODULE_PARM_DESC(assume_high_speed, "1: Force DWC3 run under high speed mode");
 
+static bool sg_enable = true;
+module_param(sg_enable, bool, S_IRUGO|S_IWUSR);
+MODULE_PARM_DESC(sg_enable, "0: Disable DWC3 run sg mode");
+
 #define MS_IO_OFFSET 0xDE000000
 /* macro to get at MMIO space when running virtually */
 #define IO_ADDRESS(x)           ( (u32)(x) + MS_IO_OFFSET )
@@ -737,8 +741,11 @@ static int __dwc3_gadget_ep_enable(struct dwc3_ep *dep,
 		trb_link->ctrl |= DWC3_TRBCTL_LINK_TRB;
 		trb_link->ctrl |= DWC3_TRB_CTRL_HWO;
 #ifdef DWC3_EP0_SCHEDULING
-		// FIXME: we only care about (ep1 isoc IN) here, which able to send long burst data
-		if (dep->direction && usb_endpoint_xfer_isoc(desc) && (dep->number == 3)) {
+		// FIXME: we only care about (isoc IN) here, which able to send long burst data
+		if (dep->direction && usb_endpoint_xfer_isoc(desc) &&
+			(dwc->gadget.speed >= USB_SPEED_SUPER) &&
+			dep->comp_desc && (dep->comp_desc->bMaxBurst > 8))
+		{
 			dwc->isoc_in_ep = dep->number;
 			dwc->isoc_in_ep_stopxfer = 0;
 		}
@@ -1291,6 +1298,15 @@ static void __dwc3_gadget_start_isoc(struct dwc3 *dwc,
 	 * event.
 	 */
 	if (ret == -EAGAIN) {
+#ifndef DWC3_EP0_SCHEDULING
+		struct dwc3_gadget_ep_cmd_params params;
+		u32 cmd;
+#endif
+		if (!dep->resource_index) {
+			// due to no StartXfer, we don't have the resource index for later EndXfer.
+			// here we use hw ep number as the resource index, it's dirty but it works.
+			dep->resource_index = dep->number;
+		}
 #ifdef DWC3_EP0_SCHEDULING
 		if (dwc->isoc_in_ep == dep->number) {
 			dwc->isoc_in_ep_stopxfer = dep->number;
@@ -1302,9 +1318,6 @@ static void __dwc3_gadget_start_isoc(struct dwc3 *dwc,
 			dep->flags = DWC3_EP_ENABLED;
 		}
 #else
-		struct dwc3_gadget_ep_cmd_params params;
-		u32 cmd;
-
 		cmd = DWC3_DEPCMD_ENDTRANSFER |
 			DWC3_DEPCMD_CMDIOC |
 			DWC3_DEPCMD_PARAM(dep->resource_index);
@@ -1314,7 +1327,7 @@ static void __dwc3_gadget_start_isoc(struct dwc3 *dwc,
 
 		ret = dwc3_send_gadget_ep_cmd(dep, cmd, &params);
 #endif
-		printk(KERN_DEBUG"ISOC ep%d over max retry", dep->number);
+		printk(KERN_DEBUG"ISOC ep%d(%d) over max retry", dep->number, dep->resource_index);
 	}
 }
 
@@ -2018,8 +2031,7 @@ static int dwc3_gadget_start(struct usb_gadget *g,
 #ifdef DWC3_IRQ_THREAD_HP
 	dwc->irq_thread_hp = 0;
 #ifdef CONFIG_SMP
-	if (cpu_online(1))
-		irq_set_affinity_hint(irq, cpumask_of(1));
+	irq_set_affinity_hint(irq, cpu_online_mask);
 #endif
 #endif
 	ret = request_threaded_irq(irq, dwc3_interrupt, dwc3_thread_interrupt,
@@ -2095,7 +2107,6 @@ dwc3_gadget_match_ep(struct usb_gadget *g,
 {
 	struct dwc3		*dwc = gadget_to_dwc(g);
 	struct dwc3_ep		*dep = NULL;
-	static bool ep_occupied[8] = {};
 	int maxpacket = usb_endpoint_maxp(desc);
 	int dir_in = usb_endpoint_dir_in(desc);
 
@@ -2117,46 +2128,44 @@ dwc3_gadget_match_ep(struct usb_gadget *g,
 		int i;
 		for (i = 4;i < 8;i++)
 		{
-			if (!ep_occupied[i])
+			if (!dwc->eps[2*i+1]->endpoint.claimed && !dwc->eps[2*i]->endpoint.claimed)
 			{
 				if (dir_in)
 					dep = dwc->eps[2*i+1];
 				else
 					dep = dwc->eps[2*i];
-
-				ep_occupied[i] = true;
 				break;
 			}
 		}
 	}
 
-	if (!dep && maxpacket <= 192 && !ep_occupied[3])//ep3
+	if (!dep && maxpacket <= 192)//ep3
 	{
-		if (dir_in)
-			dep = dwc->eps[7];
-		else
-			dep = dwc->eps[6];
-
-		ep_occupied[3] = true;
+		if (!dwc->eps[7]->endpoint.claimed && !dwc->eps[6]->endpoint.claimed)
+		{
+			if (dir_in)
+				dep = dwc->eps[7];
+			else
+				dep = dwc->eps[6];
+		}
 	}
 
-	if (!dep && maxpacket >= 192)//ep1-2
+	if (!dep)//ep1-2
 	{
 		int i;
-		for (i=1; i< 3;i++)
+		for (i = 1; i < 3; i++)
 		{
-			if (!ep_occupied[i])
+			if (!dwc->eps[2*i+1]->endpoint.claimed && !dwc->eps[2*i]->endpoint.claimed)
 			{
 				if (dir_in)
 					dep = dwc->eps[2*i+1];
 				else
 					dep = dwc->eps[2*i];
-
-				ep_occupied[i] = true;
 				break;
 			}
 		}
 	}
+
 	if (dep && usb_endpoint_type(desc)==USB_ENDPOINT_XFER_BULK && maxpacket < 512)
 	{
 		if (assume_high_speed)
@@ -2164,6 +2173,8 @@ dwc3_gadget_match_ep(struct usb_gadget *g,
 			g->max_speed = USB_SPEED_HIGH;
 		}
 	}
+
+	printk(KERN_DEBUG"%d Match %s", maxpacket, dep ? dep->endpoint.name : "FAILED");
 	return dep?&dep->endpoint:NULL;
 }
 EXPORT_SYMBOL(dwc3_gadget_match_ep);
@@ -2399,7 +2410,7 @@ static int __dwc3_cleanup_done_trbs(struct dwc3 *dwc, struct dwc3_ep *dep,
 				 * request in the pending_list.
 				 */
 				dep->flags |= DWC3_EP_MISSED_ISOC;
-				//printk(KERN_DEBUG"\t*M%d*", dep->number);
+				printk(KERN_DEBUG"\t*M%d*", dep->number);
 			} else {
 				printk(KERN_DEBUG"%s incomplete IN %x", dep->name, count);
 			}
@@ -3006,6 +3017,7 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 		dwc3_gadget_ep0_desc.wMaxPacketSize = cpu_to_le16(512);
 		dwc->gadget.ep0->maxpacket = 512;
 		dwc->gadget.speed = USB_SPEED_SUPER;
+		sstar_usb_phy_utmi_reset();
 		break;
 	case DWC3_DSTS_HIGHSPEED:
 		dwc3_gadget_ep0_desc.wMaxPacketSize = cpu_to_le16(64);
@@ -3202,6 +3214,7 @@ static void dwc3_gadget_linksts_change_interrupt(struct dwc3 *dwc,
 		printk("SS INACT\n");
 		break;
 	case DWC3_LINK_STATE_SS_DIS:
+		phy_reset(dwc->usb3_generic_phy);
 		printk("SS DIS\n");
 		break;
 	default:
@@ -4250,7 +4263,7 @@ int dwc3_gadget_init(struct dwc3 *dwc)
 
 	dwc->gadget.ops			= &dwc3_gadget_ops;
 	dwc->gadget.speed		= USB_SPEED_UNKNOWN;
-	dwc->gadget.sg_supported	= false;
+	dwc->gadget.sg_supported	= sg_enable;
 	dwc->gadget.name		= "dwc3-gadget";
 	dwc->gadget.is_otg		= dwc->dr_mode == USB_DR_MODE_OTG;
 

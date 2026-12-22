@@ -1251,7 +1251,7 @@ static int dwc3_probe(struct platform_device *pdev)
 	}
 
 	if (dwc3_has_imod(dwc))
-		dwc->imod_interval = 500; // 125us, in unit of 250ns
+		dwc->imod_interval = 0;//500; // 125us, in unit of 250ns
 	else
 		dwc->imod_interval = 0;
 
@@ -1505,6 +1505,7 @@ static int dwc3_suspend(struct device *dev)
 	if (ret)
 		return ret;
 
+	dwc3_enable_clk(dev, false);
 	pinctrl_pm_select_sleep_state(dev);
 
 	return 0;
@@ -1515,18 +1516,18 @@ static int dwc3_resume(struct device *dev)
 	struct dwc3	*dwc = dev_get_drvdata(dev);
 	int		ret;
 
-    pinctrl_pm_select_default_state(dev);
-
-    if (dwc->is_hibernated) {
-        dwc3_gadget_exit_hibernation(dwc);
-    }
-    else
-    {
-        ret = dwc3_resume_common(dwc);
-        if (ret) {
-            return ret;
-        }
-    }
+	pinctrl_pm_select_default_state(dev);
+	dwc3_enable_clk(dev, true);
+	if (dwc->is_hibernated) {
+		dwc3_gadget_exit_hibernation(dwc);
+	}
+	else
+	{
+		ret = dwc3_resume_common(dwc);
+		if (ret) {
+			return ret;
+		}
+	}
 	pm_runtime_disable(dev);
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);

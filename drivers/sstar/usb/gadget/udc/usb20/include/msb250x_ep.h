@@ -77,5 +77,6 @@ void msb250x_ep0_isr_handler(struct msb250x_udc *dev);
 
 void msb250x_ep_isr_handler(struct msb250x_udc* dev,
                             struct msb250x_ep *ep);
+void msb250x_ep0_test_mode(u8 mode);
 
 #endif

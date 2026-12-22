@@ -411,6 +411,8 @@ int msb250x_ep_disable(struct usb_ep *_ep)
 
     msb250x_request_nuke(ep->dev, ep, -ESHUTDOWN);
 
+    _ep->desc = NULL;
+
     spin_unlock_irqrestore(&dev->lock,flags);//local_irq_restore(flags);
 #if 0
     DMA_DUMP();
@@ -734,6 +736,39 @@ int msb250x_ep_set_halt(struct usb_ep *_ep,
 }
 EXPORT_SYMBOL(msb250x_ep_set_halt);
 
+void msb250x_ep0_test_mode(u8 mode)
+{
+    u8 testPacket[53] = {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xAA,
+                             0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xEE,0xEE,0xEE,
+                             0xEE,0xEE,0xEE,0xEE,0xEE,0xFE,0xFF,0xFF,0xFF,0xFF,
+                             0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,0xBF,0xDF,
+                             0xEF,0xF7,0xFB,0xFD,0xFC,0x7E,0xBF,0xDF,0xEF,0xF7,
+                             0xFB,0xFD,0x7E};
+    switch (mode) {
+    case TEST_J:
+        printk("TEST_J mode\n");
+        ms_writeb(MSB250X_OTG0_TESTMODE_TEST_J, MSB250X_OTG0_TESTMODE_REG);
+        break;
+    case TEST_K:
+        printk("TEST_K mode\n");
+        ms_writeb(MSB250X_OTG0_TESTMODE_TEST_K, MSB250X_OTG0_TESTMODE_REG);
+        break;
+    case TEST_SE0_NAK:
+        printk("TEST_SE0_NAK mode\n");
+        ms_writeb(MSB250X_OTG0_TESTMODE_TEST_SE0_NAK, MSB250X_OTG0_TESTMODE_REG);
+        break;
+    case TEST_PACKET:
+        printk("TEST_PACKET mode\n");
+        ms_writeb(MSB250X_OTG0_TESTMODE_TEST_PACKET, MSB250X_OTG0_TESTMODE_REG);
+        ms_writesb(testPacket, OTG0_EP_FIFO_ACCESS_L(0), 53);
+        msb250x_ep0_set_de_in();
+        break;
+    default:
+        printk("UNKNOWN TEST mode\n");
+        break;
+    }
+}
+
 /*
 +------------------------------------------------------------------------------
 | FUNCTION    : msb250x_ep0_handle_idle
@@ -759,12 +794,6 @@ static void msb250x_ep0_handle_idle(struct msb250x_udc *dev,
     u8 address = 0;
     int len = 0, ret = 0;
     struct usb_ctrlrequest ctrl_req;
-    u8 testPacket[53] = {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xAA,
-                         0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xEE,0xEE,0xEE,
-                         0xEE,0xEE,0xEE,0xEE,0xEE,0xFE,0xFF,0xFF,0xFF,0xFF,
-                         0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,0xBF,0xDF,
-                         0xEF,0xF7,0xFB,0xFD,0xFC,0x7E,0xBF,0xDF,0xEF,0xF7,
-                         0xFB,0xFD,0x7E};
 
     len =  ms_readb(MSB250X_OTG0_EP0_COUNT0_REG);
 
@@ -858,30 +887,7 @@ static void msb250x_ep0_handle_idle(struct msb250x_udc *dev,
                 {
                     if(ctrl_req.wValue == USB_DEVICE_TEST_MODE) //USB20_TEST_MODE
                     {
-                        switch (ctrl_req.wIndex >> 8) {
-                        case TEST_J:
-                            printk("TEST_J mode\n");
-                            ms_writeb(MSB250X_OTG0_TESTMODE_TEST_J, MSB250X_OTG0_TESTMODE_REG);
-                            break;
-                        case TEST_K:
-                            printk("TEST_K mode\n");
-                            ms_writeb(MSB250X_OTG0_TESTMODE_TEST_K, MSB250X_OTG0_TESTMODE_REG);
-                            break;
-                        case TEST_SE0_NAK:
-                            printk("TEST_SE0_NAK mode\n");
-                            ms_writeb(MSB250X_OTG0_TESTMODE_TEST_SE0_NAK, MSB250X_OTG0_TESTMODE_REG);
-                            break;
-                        case TEST_PACKET:
-                            printk("TEST_PACKET mode\n");
-                            ms_writeb(MSB250X_OTG0_TESTMODE_TEST_PACKET, MSB250X_OTG0_TESTMODE_REG);
-                            ms_writesb(testPacket, OTG0_EP_FIFO_ACCESS_L(0), 53);
-                            msb250x_ep0_set_de_in();
-                            break;
-                        default:
-                            printk("UNKNOWN TEST mode\n");
-                            break;
-                        }
-                        return;
+                        msb250x_ep0_test_mode(ctrl_req.wIndex >> 8);
                     }
                 }
                 if (ctrl_req.bRequestType != USB_RECIP_ENDPOINT)
