@@ -287,6 +287,7 @@ unsigned char MDrv_MIU_Get_IDEnables_Value(unsigned char u8MiuDev, unsigned char
 unsigned int MDrv_MIU_ProtectDramSize(void);
 int MDrv_MIU_ClientIdToName(unsigned short clientId, char *clientName);
 int MDrv_MIU_Info(MIU_DramInfo *pDramInfo);
+phy_addr MDrv_MIU_GetMmuBaseAddr(void);
 
 #ifdef CONFIG_MIU_HW_MMU
 int MDrv_MMU_SetPageSize(unsigned char u8PgszMode);
