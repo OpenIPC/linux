@@ -1074,6 +1074,8 @@ static void m25p80_unlock(struct m25p *flash, u32 jedec_id)
 		sr[0] &= ~mask;
 		sr[1] &= ~0x41;
 		m25p80_write_reg(flash, OPCODE_WRSR, sr, sr2 ? 2 : 1);
+		if (sr2 && (m25p80_read_reg(flash, OPCODE_RDSR) & mask))
+			m25p80_write_reg(flash, OPCODE_WRSR, sr, 1);
 		if (sr2 && (m25p80_read_reg(flash, 0x35) & 0x41))
 			m25p80_write_reg(flash, 0x31, &sr[1], 1);
 	}
