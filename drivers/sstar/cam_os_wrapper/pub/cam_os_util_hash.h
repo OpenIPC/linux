@@ -35,10 +35,10 @@ s32 _CAM_OS_ILOG2_U64(u64 n)
     return CAM_OS_FLS64(n) - 1;
 }
 
-#define CAM_OS_ILOG2(n)                \
-(                        \
-    __builtin_constant_p(n) ? (        \
-        (n) < 1 ? 0 :    \
+#define CAM_OS_ILOG2(n) \
+( \
+    __builtin_constant_p(n) ? ( \
+        (n) < 1 ? 0 : \
         (n) & (1ULL << 63) ? 63 : (n) & (1ULL << 62) ? 62 : (n) & (1ULL << 61) ? 61 : (n) & (1ULL << 60) ? 60 : \
         (n) & (1ULL << 59) ? 59 : (n) & (1ULL << 58) ? 58 : (n) & (1ULL << 57) ? 57 : (n) & (1ULL << 56) ? 56 : \
         (n) & (1ULL << 55) ? 55 : (n) & (1ULL << 54) ? 54 : (n) & (1ULL << 53) ? 53 : (n) & (1ULL << 52) ? 52 : \
@@ -55,18 +55,18 @@ s32 _CAM_OS_ILOG2_U64(u64 n)
         (n) & (1ULL << 11) ? 11 : (n) & (1ULL << 10) ? 10 : (n) & (1ULL <<  9) ?  9 : (n) & (1ULL <<  8) ?  8 : \
         (n) & (1ULL <<  7) ?  7 : (n) & (1ULL <<  6) ?  6 : (n) & (1ULL <<  5) ?  5 : (n) & (1ULL <<  4) ?  4 : \
         (n) & (1ULL <<  3) ?  3 : (n) & (1ULL <<  2) ?  2 : (n) & (1ULL <<  1) ?  1 : (n) & (1ULL <<  0) ?  0 : \
-        0) :    \
-    (sizeof(n) <= 4) ?      \
-    _CAM_OS_ILOG2_U32(n) :  \
-    _CAM_OS_ILOG2_U64(n)    \
+        0) : \
+    (sizeof(n) <= 4) ? \
+    _CAM_OS_ILOG2_U32(n) : \
+    _CAM_OS_ILOG2_U64(n) \
  )
 
 #define CAM_OS_HASH_SIZE(name) (CAM_OS_ARRAY_SIZE(name))
 
 #define CAM_OS_HASH_BITS(name) CAM_OS_ILOG2(CAM_OS_HASH_SIZE(name))
 
-#define CAM_OS_DEFINE_HASHTABLE(name, bits)                        \
-    struct CamOsHListHead_t name[1 << (bits)] =                    \
+#define CAM_OS_DEFINE_HASHTABLE(name, bits) \
+    struct CamOsHListHead_t name[1 << (bits)] = \
             { [0 ... ((1 << (bits)) - 1)] = CAM_OS_HLIST_HEAD_INIT }
 
 static inline void _CAM_OS_HASH_INIT(struct CamOsHListHead_t *ht, unsigned int sz)
@@ -79,11 +79,14 @@ static inline void _CAM_OS_HASH_INIT(struct CamOsHListHead_t *ht, unsigned int s
 
 #define CAM_OS_HASH_INIT(hashtable) _CAM_OS_HASH_INIT(hashtable, CAM_OS_HASH_SIZE(hashtable))
 
-#define CAM_OS_HASH_ADD(hashtable, node, key)                        \
+#define CAM_OS_HASH_ADD(hashtable, node, key) \
     CAM_OS_HLIST_ADD_HEAD(node, &hashtable[CAM_OS_HASH_MIN(key, CAM_OS_HASH_BITS(hashtable))])
 
-#define CAM_OS_HASH_FOR_EACH_POSSIBLE(name, obj, member, key)            \
+#define CAM_OS_HASH_FOR_EACH_POSSIBLE(name, obj, member, key) \
     CAM_OS_HLIST_FOR_EACH_ENTRY(obj, &name[CAM_OS_HASH_MIN(key, CAM_OS_HASH_BITS(name))], member)
+
+#define CAM_OS_HASH_FOR_EACH_POSSIBLE_SAFE(name, obj, tmp, member, key) \
+    CAM_OS_HLIST_FOR_EACH_ENTRY_SAFE(obj, tmp, &name[CAM_OS_HASH_MIN(key, CAM_OS_HASH_BITS(name))], member)
 
 static inline void CAM_OS_HASH_DEL(struct CamOsHListNode_t *node)
 {
