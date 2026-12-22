@@ -415,6 +415,7 @@ static int
 uvc_function_setup(struct usb_function *f, const struct usb_ctrlrequest *ctrl)
 {
 	struct uvc_device *uvc = to_uvc(f);
+	struct f_uvc_opts *opts = fi_to_f_uvc_opts(f->fi);
 	struct v4l2_event v4l2_event;
 	struct uvc_event *uvc_event = (void *)&v4l2_event.u.data;
 #ifdef CONFIG_SS_GADGET_UVC_MULTI_STREAM
@@ -465,6 +466,37 @@ uvc_function_setup(struct usb_function *f, const struct usb_ctrlrequest *ctrl)
 	v4l2_event_queue(&uvc->vdev, &v4l2_event);
 #endif
 
+	/* for bulk device, stream on/off all trigger by UVC_VS_COMMIT_CONTROL */
+#ifdef CONFIG_SS_GADGET_UVC_MULTI_STREAM
+	list_for_each_entry(stream, &uvc->streams, list) {
+		if ((le16_to_cpu(ctrl->wValue) >> 8) == UVC_VS_COMMIT_CONTROL
+				&& ctrl->bRequest == UVC_SET_CUR
+				&& (le16_to_cpu(ctrl->wIndex) & 0xff) == stream->streaming_intf
+				&& opts->bulk_streaming_ep) {
+			uvcg_info(f, "reset UVC\n");
+			if (stream->state == UVC_STATE_STREAMING)
+				uvcg_queue_cancel(&stream->video.queue, 1);
+			usb_ep_disable(stream->video.ep);
+			config_ep_by_speed(f->config->cdev->gadget,
+							&(uvc->func), stream->video.ep);
+			usb_ep_enable(stream->video.ep);
+		}
+	}
+#else
+	if ((le16_to_cpu(ctrl->wValue) >> 8) == UVC_VS_COMMIT_CONTROL
+			&& ctrl->bRequest == UVC_SET_CUR
+			&& (le16_to_cpu(ctrl->wIndex) & 0xff) == uvc->streaming_intf
+			&& opts->bulk_streaming_ep) {
+		uvcg_info(f, "reset UVC\n");
+		if (uvc->state == UVC_STATE_STREAMING)
+			uvcg_queue_cancel(&uvc->video.queue, 1);
+		usb_ep_disable(uvc->video.ep);
+		config_ep_by_speed(f->config->cdev->gadget,
+						&(uvc->func), uvc->video.ep);
+		usb_ep_enable(uvc->video.ep);
+	}
+#endif
+
 	return 0;
 }
 
@@ -496,7 +528,7 @@ uvc_function_get_alt(struct usb_function *f, unsigned interface)
 		{
 			if (opts->bulk_streaming_ep)
 				return 0;
-			return stream->video.ep->enabled ? 1 : 0;
+			return stream->video.altsetting;
 		}
 	}
 	return -EINVAL;
@@ -507,7 +539,7 @@ uvc_function_get_alt(struct usb_function *f, unsigned interface)
 	{
 		if (opts->bulk_streaming_ep)
 			return 0;
-		return uvc->video.ep->enabled ? 1 : 0;
+		return uvc->video.altsetting;
 	}
 #endif //CONFIG_SS_GADGET_UVC_MULTI_STREAM
 }
@@ -567,6 +599,7 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 
 		if (opts->bulk_streaming_ep)
 		{
+#if 0
 			switch (stream->state) {
 			case UVC_STATE_CONNECTED:
 				if (stream->video.ep) {
@@ -597,9 +630,14 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 			default:
 				return -EINVAL;
 			}
+#else
+			return alt ? -EINVAL : 0;
+#endif
 		}
 		else
 		{
+			stream->video.altsetting = alt;
+
 			switch (alt) {
 			case 0:
 				if (stream->state != UVC_STATE_STREAMING)
@@ -718,6 +756,7 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 
 	if (opts->bulk_streaming_ep)
 	{
+#if 0
 		switch (uvc->state) {
 		case UVC_STATE_CONNECTED:
 			if (uvc->video.ep) {
@@ -748,9 +787,14 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 		default:
 			return -EINVAL;
 		}
+#else
+		return alt ? -EINVAL : 0;
+#endif
 	}
 	else
 	{
+		uvc->video.altsetting = alt;
+
 		switch (alt) {
 		case 0:
 			if (uvc->state != UVC_STATE_STREAMING)
@@ -1379,6 +1423,7 @@ uvc_copy_descriptors(struct uvc_device *uvc, enum usb_device_speed speed)
 }
 #endif
 
+#if 0
 int uvc_function_stop(struct usb_function *f,bool streamoff)
 {
 	struct uvc_device *uvc = to_uvc(f);
@@ -1475,6 +1520,7 @@ uvc_function_resume(struct usb_function *f)
 {
 	uvc_function_start(f,true);
 }
+#endif
 
 static inline int config_streaming_desc(struct usb_interface_descriptor *intf,
 		struct usb_endpoint_descriptor *fs_desc, struct usb_endpoint_descriptor *hs_desc,
@@ -1735,6 +1781,7 @@ uvc_function_bind(struct usb_configuration *c, struct usb_function *f)
 			mutex_init(&stream->video.mutex);
 			if (opts->bulk_streaming_ep)
 			{
+				uvc_fs_bulk_streaming_ep.wMaxPacketSize = opts->streaming_maxpacket[index - 1];
 				ep = usb_ep_autoconfig(cdev->gadget,
 				&uvc_fs_bulk_streaming_ep);
 			}
@@ -2228,6 +2275,9 @@ static void uvc_free_inst(struct usb_function_instance *f)
 	struct f_uvc_opts *opts = fi_to_f_uvc_opts(f);
 
 	mutex_destroy(&opts->lock);
+#ifndef CONFIG_SS_GADGET_UVC_MULTI_STREAM
+	kfree(opts->streaming_name);
+#endif
 	kfree(opts);
 }
 
@@ -2235,14 +2285,19 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 {
 	struct f_uvc_opts *opts;
 	struct uvc_camera_terminal_descriptor *cd;
+	struct UVC_EXTENSION_UNIT_DESCRIPTOR(1,2) *xd1;
+	struct UVC_EXTENSION_UNIT_DESCRIPTOR(1,2) *xd2;
 	struct uvc_processing_unit_descriptor *pd;
 	struct uvc_output_terminal_descriptor *od;
 	struct uvc_color_matching_descriptor *md;
 	struct uvc_descriptor_header **ctl_cls;
+	u8 guid_xu1[16] = UVC_EU1_GUID;
+	u8 guid_xu2[16] = UVC_EU2_GUID;
 
 	opts = kzalloc(sizeof(*opts), GFP_KERNEL);
 	if (!opts)
 		return ERR_PTR(-ENOMEM);
+
 	opts->func_inst.free_func_inst = uvc_free_inst;
 	mutex_init(&opts->lock);
 
@@ -2250,7 +2305,7 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 	cd->bLength			= UVC_DT_CAMERA_TERMINAL_SIZE(3);
 	cd->bDescriptorType		= USB_DT_CS_INTERFACE;
 	cd->bDescriptorSubType		= UVC_VC_INPUT_TERMINAL;
-	cd->bTerminalID			= 1;
+	cd->bTerminalID			= UVC_IT_ID;
 	cd->wTerminalType		= cpu_to_le16(0x0201);
 	cd->bAssocTerminal		= 0;
 	cd->iTerminal			= 0;
@@ -2262,26 +2317,57 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 	cd->bmControls[1]		= 0;
 	cd->bmControls[2]		= 0;
 
+	xd1 = &opts->uvc_extension1;
+	xd1->bLength			= UVC_DT_EXTENSION_UNIT_SIZE(1,2);
+	xd1->bDescriptorType		= USB_DT_CS_INTERFACE;
+	xd1->bDescriptorSubType		= UVC_VC_EXTENSION_UNIT;
+	xd1->bUnitID			= UVC_EU1_ID;
+	memcpy(xd1->guidExtensionCode, guid_xu1, 16);
+	xd1->bNumControls		= 0x0E;
+	xd1->bNrInPins			= 0x01;
+	xd1->baSourceID[0]	= UVC_PU_ID;
+	xd1->bControlSize		= 0x02;
+	xd1->bmControls[0]		= 0xFF;
+	xd1->bmControls[1]		= 0x6F;
+	xd1->iExtension		= 0x00;
+
+	xd2 = &opts->uvc_extension2;
+	xd2->bLength			= UVC_DT_EXTENSION_UNIT_SIZE(1,2);
+	xd2->bDescriptorType		= USB_DT_CS_INTERFACE;
+	xd2->bDescriptorSubType		= UVC_VC_EXTENSION_UNIT;
+	xd2->bUnitID			= UVC_EU2_ID;
+	memcpy(xd2->guidExtensionCode, guid_xu2, 16);
+	xd2->bNumControls		= 0x06;
+	xd2->bNrInPins			= 0x01;
+	xd2->baSourceID[0]		= UVC_EU1_ID;
+	xd2->bControlSize		= 0x02;
+	xd2->bmControls[0]		= 0x3F;
+	xd2->bmControls[1]		= 0x00;
+	xd2->iExtension		= 0x00;
+
 	pd = &opts->uvc_processing;
 	pd->bLength			= UVC_DT_PROCESSING_UNIT_SIZE(2);
 	pd->bDescriptorType		= USB_DT_CS_INTERFACE;
 	pd->bDescriptorSubType		= UVC_VC_PROCESSING_UNIT;
-	pd->bUnitID			= 2;
-	pd->bSourceID			= 1;
+	pd->bUnitID			= UVC_PU_ID;
+	pd->bSourceID			= UVC_IT_ID;
 	pd->wMaxMultiplier		= cpu_to_le16(16*1024);
 	pd->bControlSize		= 2;
 	pd->bmControls[0]		= 1;
 	pd->bmControls[1]		= 0;
+#if (USB_VIDEO_CLASS_VERSION==0x150)
+	pd->bmControls[2]		= 0,
+#endif
 	pd->iProcessing			= 0;
 
 	od = &opts->uvc_output_terminal;
 	od->bLength			= UVC_DT_OUTPUT_TERMINAL_SIZE;
 	od->bDescriptorType		= USB_DT_CS_INTERFACE;
 	od->bDescriptorSubType		= UVC_VC_OUTPUT_TERMINAL;
-	od->bTerminalID			= 3;
+	od->bTerminalID			= UVC_OT_ID;
 	od->wTerminalType		= cpu_to_le16(0x0101);
 	od->bAssocTerminal		= 0;
-	od->bSourceID			= 2;
+	od->bSourceID			= UVC_EU2_ID;
 	od->iTerminal			= 0;
 
 	md = &opts->uvc_color_matching;
@@ -2297,8 +2383,10 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 	ctl_cls[0] = NULL;	/* assigned elsewhere by configfs */
 	ctl_cls[1] = (struct uvc_descriptor_header *)cd;
 	ctl_cls[2] = (struct uvc_descriptor_header *)pd;
-	ctl_cls[3] = (struct uvc_descriptor_header *)od;
-	ctl_cls[4] = NULL;	/* NULL-terminate */
+	ctl_cls[3] = (struct uvc_descriptor_header *)xd1;
+	ctl_cls[4] = (struct uvc_descriptor_header *)xd2;
+	ctl_cls[5] = (struct uvc_descriptor_header *)od;
+	ctl_cls[6] = NULL;	/* NULL-terminate */
 	opts->fs_control =
 		(const struct uvc_descriptor_header * const *)ctl_cls;
 
@@ -2307,15 +2395,24 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 	ctl_cls[0] = NULL;	/* assigned elsewhere by configfs */
 	ctl_cls[1] = (struct uvc_descriptor_header *)cd;
 	ctl_cls[2] = (struct uvc_descriptor_header *)pd;
-	ctl_cls[3] = (struct uvc_descriptor_header *)od;
-	ctl_cls[4] = NULL;	/* NULL-terminate */
+	ctl_cls[3] = (struct uvc_descriptor_header *)xd1;
+	ctl_cls[4] = (struct uvc_descriptor_header *)xd2;
+	ctl_cls[5] = (struct uvc_descriptor_header *)od;
+	ctl_cls[6] = NULL;	/* NULL-terminate */
 	opts->ss_control =
 		(const struct uvc_descriptor_header * const *)ctl_cls;
 
 #ifndef CONFIG_SS_GADGET_UVC_MULTI_STREAM
 	opts->streaming_interval = 1;
-	opts->streaming_maxpacket = 1024;
+	opts->streaming_maxpacket = 3072;
+	opts->streaming_maxburst = 13;
+
+	opts->streaming_name = kzalloc(32, GFP_KERNEL);
+	if(!opts->streaming_name)
+		return ERR_PTR(-ENOMEM);
+	memcpy(opts->streaming_name, uvc_en_us_strings[UVC_STRING_CONTROL_IDX].s, strlen(uvc_en_us_strings[UVC_STRING_CONTROL_IDX].s));
 #endif
+
 	uvcg_attach_configfs(opts);
 	return &opts->func_inst;
 }
@@ -2340,9 +2437,13 @@ static void uvc_unbind(struct usb_configuration *c, struct usb_function *f)
 
 	list_for_each_safe(p, n, &uvc->streams) {
 		stream = list_entry(p, struct uvc_streaming, list);
+		device_remove_file(&stream->vdev.dev, &dev_attr_function_name);
 		video_unregister_device(&stream->vdev);
 		v4l2_device_unregister(&stream->v4l2_dev);
 
+#if defined(CONFIG_SS_GADGET) ||defined(CONFIG_SS_GADGET_MODULE)
+		memset(&stream->vdev, 0x0, sizeof(stream->vdev));
+#endif
 		kfree(stream->fs_streaming_buf);
 		if (gadget_is_dualspeed(cdev->gadget))
 			kfree(stream->hs_streaming_buf);
@@ -2352,8 +2453,13 @@ static void uvc_unbind(struct usb_configuration *c, struct usb_function *f)
 		kfree(stream);
 	}
 #else
+	device_remove_file(&uvc->vdev.dev, &dev_attr_function_name);
 	video_unregister_device(&uvc->vdev);
 	v4l2_device_unregister(&uvc->v4l2_dev);
+
+#if defined(CONFIG_SS_GADGET) ||defined(CONFIG_SS_GADGET_MODULE)
+	memset(&uvc->vdev, 0x0, sizeof(uvc->vdev));
+#endif
 #endif
 
 	usb_ep_free_request(cdev->gadget->ep0, uvc->control_req);
@@ -2415,11 +2521,13 @@ static struct usb_function *uvc_alloc(struct usb_function_instance *fi)
 	uvc->func.disable = uvc_function_disable;
 	uvc->func.setup = uvc_function_setup;
 	uvc->func.free_func = uvc_free;
+#if 0
 	if (opts->bulk_streaming_ep)
 	{
 		uvc->func.suspend = uvc_function_suspend;
 		uvc->func.resume = uvc_function_resume;
 	}
+#endif
 	uvc->func.bind_deactivated = true;
 
 	return &uvc->func;

@@ -751,11 +751,13 @@ rndis_bind(struct usb_configuration *c, struct usb_function *f)
 
 	status = -ENODEV;
 
-	if (bulk_maxpacket)
-	{
-		fs_in_desc.wMaxPacketSize = bulk_maxpacket;
-		fs_out_desc.wMaxPacketSize = bulk_maxpacket;
+	if (bulk_maxpacket) {
+		fs_in_desc.wMaxPacketSize =
+			bulk_maxpacket | USB_EP_MAXP_MULT_MASK;
+		fs_out_desc.wMaxPacketSize =
+			bulk_maxpacket | USB_EP_MAXP_MULT_MASK;
 	}
+
 	/* allocate instance-specific endpoints */
 	ep = usb_ep_autoconfig(cdev->gadget, &fs_in_desc);
 	if (!ep)

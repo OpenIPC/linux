@@ -46,7 +46,9 @@ struct g_audio {
 
 	struct uac_params params;
 
-	int volume ;
+	unsigned int p_srate;
+	int p_volume;
+	int p_mute;
 };
 
 static inline struct g_audio *func_to_g_audio(struct usb_function *f)
@@ -79,7 +81,7 @@ static inline uint num_channels(uint chanmask)
  *
  * Returns zero on success, or a negative error on failure.
  */
-void g_audio_notify(struct g_audio *g_audio);
+void g_audio_notify(struct g_audio *g_audio, int index);
 int g_audio_setup(struct g_audio *g_audio, const char *pcm_name,
 					const char *card_name);
 void g_audio_cleanup(struct g_audio *g_audio);
@@ -89,15 +91,24 @@ void u_audio_stop_capture(struct g_audio *g_audio);
 int u_audio_start_playback(struct g_audio *g_audio);
 void u_audio_stop_playback(struct g_audio *g_audio);
 
+typedef enum {
+	E_UAC_CONTROL_TYPE_PLAYBACK_SAMPLE_RATE,
+	E_UAC_CONTROL_TYPE_PLAYBACK_MUTE,
+	E_UAC_CONTROL_TYPE_PLAYBACK_VOLUME,
+	E_UAC_CONTROL_TYPE_MAX,
+} ST_UAC_ControlType_e;
 
-#define UAC_VOLUME_STEP		256
-#define CAPTURE_VOLUME_ID 		0
-#define CAPTURE_VOLUME_MAX	100
-#define CAPTURE_VOLUME_MIN	0
-#define CAPTURE_VOLUME_STEP	1
-#define CAPTURE_VOLUME_CUR	0
+#define MI_AI_SRATE_SUPPORT_NUM	4
+unsigned int MI_AI_SRATE_SUPPORT_LIST[MI_AI_SRATE_SUPPORT_NUM] = {8000, 16000, 32000, 48000};
 
-#define UAC_VOLUME_ATTR_TO_DB(attr) ((s8)((attr / UAC_VOLUME_STEP)))
-#define DB_TO_UAC_VOLUME_ATTR(db) ((u16)(db * UAC_VOLUME_STEP))
+#define UAC_VOLUME_STEP		(256)
+#define PLAYBACK_VOLUME_ID 	(0)
+#define PLAYBACK_VOLUME_MAX	(10)
+#define PLAYBACK_VOLUME_MIN	(-10)
+#define PLAYBACK_VOLUME_STEP	(1)
+#define PLAYBACK_VOLUME_CUR	(PLAYBACK_VOLUME_MAX)
+
+#define UAC_VOLUME_ATTR_TO_DB(attr)	(s8)((short)attr / UAC_VOLUME_STEP)
+#define DB_TO_UAC_VOLUME_ATTR(db)	(short)(db * UAC_VOLUME_STEP)
 
 #endif /* __U_AUDIO_H */

@@ -18,11 +18,14 @@
 #include <linux/usb/video.h>
 
 #include <media/v4l2-dev.h>
+#include <media/v4l2-event.h>
 
 #include "uvc.h"
 #include "uvc_queue.h"
 #include "uvc_video.h"
 #include "u_uvc.h"
+
+#define UVC_HEADER_LEN 12
 
 /* --------------------------------------------------------------------------
  * Video codecs
@@ -33,8 +36,6 @@ static int
 uvc_video_encode_header_sgt(struct uvc_video *video, struct uvc_buffer *buf,
 		struct usb_request *req, int len)
 {
-#define UVC_HEADER_LEN 12
-
 	char *data = req->buf;
 #if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
 	struct uvc_video_queue *queue = &video->queue;
@@ -60,9 +61,21 @@ uvc_video_encode_header_sgt(struct uvc_video *video, struct uvc_buffer *buf,
 	{
 		data[1] |= UVC_STREAM_EOF;
 #if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
-		if (queue->bFrameErr) {
-			queue->bFrameErr = false;
-			data[1] |= UVC_STREAM_ERR;
+		if (queue->bXferFlag & FLAG_UVC_XFER_ERR) {
+			data[1] |= UVC_STREAM_ERR;  // inform host to drop the outgoing frame
+			queue->bXferFlag = FLAG_UVC_XFER_OK;
+			if ((video->fcc == V4L2_PIX_FMT_H264) || (video->fcc == V4L2_PIX_FMT_H265)) {
+				// flag to send forceIDR event and wait key frame to xfer
+				queue->bXferFlag = FLAG_UVC_EVENT_KEYFRAME | FLAG_UVC_WAIT_KEYFRAME;
+			}
+		}
+		else if (queue->bXferFlag & FLAG_UVC_WAIT_KEYFRAME) {
+			if (buf->buf.flags & V4L2_BUF_FLAG_KEYFRAME) {
+				queue->bXferFlag = FLAG_UVC_XFER_OK;
+			}
+			else {
+				data[1] |= UVC_STREAM_ERR; // keep inform host to drop the outgoing frame until key frame
+			}
 		}
 #endif
 	}
@@ -138,7 +151,7 @@ uvc_video_encode_header(struct uvc_video *video, struct uvc_buffer *buf,
 	struct uvc_video_queue *queue = &video->queue;
 #endif
 
-	data[0] = 12;
+	data[0] = UVC_HEADER_LEN;
 	data[1] = UVC_STREAM_EOH | video->fid;
 	if (buf->reserved & UVC_BUFFER_FLAGS_STILL_IMAGE)
 		data[1] |= UVC_STREAM_STI;
@@ -154,30 +167,34 @@ uvc_video_encode_header(struct uvc_video *video, struct uvc_buffer *buf,
 	data[11] = 0;
 
 #if defined(CONFIG_SS_GADGET) ||defined(CONFIG_SS_GADGET_MODULE)
-	if ((buf->bytesused - video->queue.buf_used <= len - 12) &&
+	if ((buf->bytesused - video->queue.buf_used <= len - UVC_HEADER_LEN) &&
 		UVC_BUFFER_FLAGS_FRAME_END(buf->reserved))
+#else
+	if (buf->bytesused - video->queue.buf_used <= len - UVC_HEADER_LEN)
+#endif
 	{
 		data[1] |= UVC_STREAM_EOF;
 #if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
-		if (queue->bFrameErr) {
-			queue->bFrameErr = false;
-			data[1] |= UVC_STREAM_ERR;
+		if (queue->bXferFlag & FLAG_UVC_XFER_ERR) {
+			data[1] |= UVC_STREAM_ERR;  // inform host to drop the outgoing frame
+			queue->bXferFlag = FLAG_UVC_XFER_OK;
+			if ((video->fcc == V4L2_PIX_FMT_H264) || (video->fcc == V4L2_PIX_FMT_H265)) {
+				// flag to send forceIDR event and wait key frame to xfer
+				queue->bXferFlag = FLAG_UVC_EVENT_KEYFRAME | FLAG_UVC_WAIT_KEYFRAME;
+			}
+		}
+		else if (queue->bXferFlag & FLAG_UVC_WAIT_KEYFRAME) {
+			if (buf->buf.flags & V4L2_BUF_FLAG_KEYFRAME) {
+				queue->bXferFlag = FLAG_UVC_XFER_OK;
+			}
+			else {
+				data[1] |= UVC_STREAM_ERR; // keep inform host to drop the outgoing frame until key frame
+			}
 		}
 #endif
 	}
-#else
-	if (buf->bytesused - video->queue.buf_used <= len - 12) {
-		data[1] |= UVC_STREAM_EOF;
-#if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
-		if (queue->bFrameErr) {
-			queue->bFrameErr = false;
-			data[1] |= UVC_STREAM_ERR;
-		}
-#endif
-	}
-#endif
 
-	return 12;
+	return UVC_HEADER_LEN;
 }
 
 static int
@@ -215,15 +232,27 @@ uvc_video_encode_bulk(struct usb_request *req, struct uvc_video *video,
 		len -= ret;
 	}
 
+#if defined(CONFIG_SS_GADGET) || defined(CONFIG_SS_GADGET_MODULE)
+	if ((buf->bytesused - video->queue.buf_used + UVC_HEADER_LEN) <= video->max_payload_size
+			&& (buf->bytesused - video->queue.buf_used + UVC_HEADER_LEN) % video->ep->maxpacket == 0) {
+		char *data = req->buf;
+		len = buf->bytesused - video->queue.buf_used - 32;
+		ret = uvc_video_encode_data(video, buf, mem, len);
+		req->length = ret + UVC_HEADER_LEN;
+		video->payload_size = 0;
+		data[1] &= ~UVC_STREAM_EOF;
+		return;
+	}
+#endif
+
 	/* Process video data. */
 	len = min((int)(video->max_payload_size - video->payload_size), len);
 	ret = uvc_video_encode_data(video, buf, mem, len);
-
 	video->payload_size += ret;
 	len -= ret;
 
 	req->length = video->req_size - len;
-	req->zero = video->payload_size == video->max_payload_size;
+	//req->zero = video->payload_size == video->max_payload_size;
 
 	if (buf->bytesused == video->queue.buf_used) {
 		video->queue.buf_used = 0;
@@ -373,7 +402,9 @@ uvc_video_complete(struct usb_ep *ep, struct usb_request *req)
 		if (gadget->sg_supported && req->last_req == 1)
 		{
 			req->last_req = 0;
+			spin_lock_irqsave(&queue->irqlock, flags);
 			uvcg_complete_sg(queue);
+			spin_unlock_irqrestore(&queue->irqlock, flags);
 		}
 #endif
 		break;
@@ -384,9 +415,20 @@ uvc_video_complete(struct usb_ep *ep, struct usb_request *req)
 		break;
 
 	case -ENOSR:    /* uncompleted request */
+#ifdef CONFIG_USB_WEBCAM_UVC_SUPPORT_SG_TABLE
+		if (gadget->sg_supported && req->last_req == 1)
+		{
+			req->last_req = 0;
+			spin_lock_irqsave(&queue->irqlock, flags);
+			uvcg_complete_sg(queue);
+			spin_unlock_irqrestore(&queue->irqlock, flags);
+		}
+#endif
 #if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
-		if (video->fcc == V4L2_PIX_FMT_MJPEG)
-			queue->bFrameErr = true;
+		spin_lock_irqsave(&queue->irqlock, flags);
+		if (queue->bXferFlag == FLAG_UVC_XFER_OK)
+			queue->bXferFlag = FLAG_UVC_XFER_ERR;
+		spin_unlock_irqrestore(&queue->irqlock, flags);
 #endif
 		req->status = 0;
 		break;
@@ -457,7 +499,8 @@ uvc_video_alloc_requests(struct uvc_video *video)
 #if defined(CONFIG_SS_GADGET) ||defined(CONFIG_SS_GADGET_MODULE)
 	if (opts->bulk_streaming_ep)
 	{
-		req_size = video->imagesize;
+		req_size = 16 * 1024;
+		video->max_payload_size = req_size;
 	}
 	else
 #endif
@@ -550,6 +593,22 @@ static void uvcg_video_pump(struct work_struct *work)
 		 * request, protected by the video queue irqlock.
 		 */
 		spin_lock_irqsave(&queue->irqlock, flags);
+
+#if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
+		// send event to force encoding a key frame
+		if (queue->bXferFlag & FLAG_UVC_EVENT_KEYFRAME) {
+			struct v4l2_event v4l2_event;
+
+			queue->bXferFlag &= ~(FLAG_UVC_EVENT_KEYFRAME);
+			memset(&v4l2_event, 0, sizeof(v4l2_event));
+			v4l2_event.type = UVC_EVENT_FORCEIDR;
+#ifdef CONFIG_SS_GADGET_UVC_MULTI_STREAM
+			v4l2_event_queue(&((video_to_stream(video))->vdev), &v4l2_event);
+#else
+			v4l2_event_queue(&uvc->vdev, &v4l2_event);
+#endif
+		}
+#endif
 #ifdef CONFIG_USB_WEBCAM_UVC_SUPPORT_SG_TABLE
 		if (gadget->sg_supported)
 			buf = uvcg_prepare_sg(queue);
@@ -616,9 +675,6 @@ int uvcg_video_enable(struct uvc_video *video, int enable)
 	if ((ret = uvcg_queue_enable(&video->queue, 1)) < 0)
 		return ret;
 
-	if ((ret = uvc_video_alloc_requests(video)) < 0)
-		return ret;
-
 #if defined(CONFIG_SS_GADGET) ||defined(CONFIG_SS_GADGET_MODULE)
 	if (opts->bulk_streaming_ep)
 	{
@@ -635,6 +691,12 @@ int uvcg_video_enable(struct uvc_video *video, int enable)
 		video->encode = uvc_video_encode_isoc_sgt;
 	}
 #endif
+	}
+
+	if ((ret = uvc_video_alloc_requests(video)) < 0)
+	{
+		video->encode = NULL;
+		return ret;
 	}
 
 	schedule_work(&video->pump);

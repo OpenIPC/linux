@@ -464,6 +464,33 @@ config USB_CONFIGFS_F_UVC
 	  device. It provides a userspace API to process UVC control requests
 	  and stream video data to the host.
 
+config MULTI_STREAM_FUNC_NUM
+	int "Multi Stream Under One Function"
+	depends on USB_CONFIGFS_F_UVC
+	default 1
+	help
+	  Support Multi Stream Under One Function
+
+config USB_WEBCAM_UVC_SUPPORT_SG_TABLE
+	bool "Support Sgtable for webcam uvc"
+	depends on USB_CONFIGFS
+	depends on USB_CONFIGFS_F_UVC
+	depends on VIDEO_DEV
+	select VIDEOBUF2_DMA_SG
+	default 0
+	help
+	  Support Sgtable for webcam uvc
+
+config UVC_STREAM_ERR_SUPPORT
+	bool "Set UVC_STREAM_ERR bit in header to indicate an error frame"
+	depends on USB_CONFIGFS_F_UVC
+	default n
+	help
+	  If udc controller reports NOSNR (Out of streams resources) error, it means
+	  there are data lost during frame data transmission.
+	  Indicate host that the sending frame might be corrupted and should be drop by
+	  set UVC_STREAM_ERR bit in payload header.
+
 config USB_CONFIGFS_F_PRINTER
 	bool "Printer function"
 	select USB_F_PRINTER

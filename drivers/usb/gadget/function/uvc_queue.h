@@ -64,9 +64,12 @@ struct uvc_video_queue {
 	__u32 reserved;
 #endif
 #if defined(CONFIG_UVC_STREAM_ERR_SUPPORT)
-	/* Use to inform host to drop the receiving frame
-	 * now it is only suitable for MJPEG format */
-	bool bFrameErr;
+	/* Use to inform host to drop the receiving frame(s) */
+	__u8 bXferFlag;
+	#define FLAG_UVC_XFER_OK		0x00
+	#define FLAG_UVC_XFER_ERR		0x01 // flag to indicate data loss in xfer
+	#define FLAG_UVC_EVENT_KEYFRAME	0x40 // flag to send forceIDR event
+	#define FLAG_UVC_WAIT_KEYFRAME	0x80 // flag to keep drop frames unitl I-frame queue
 #endif
 	spinlock_t irqlock;	/* Protects flags and irqqueue */
 	struct list_head irqqueue;

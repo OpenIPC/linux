@@ -20,7 +20,6 @@ USB_GADGET_COMPOSITE_OPTIONS();
 /*-------------------------------------------------------------------------*/
 #if defined(CONFIG_USB_WEBCAM_UVC)
 #include "u_uvc.h"
-#include "uvc_ait_xu.h"
 
 /* module parameters specific to the Video streaming endpoint */
 static unsigned int nr_name;
@@ -195,25 +194,6 @@ MODULE_PARM_DESC(dfu_function_enable, "0: Disable 1: Enable");
 #endif
 
 /* --------------------------------------------------------------------------
- * Customer Define
- */
-#ifdef USE_AIT_XU
-#define UVC_EU1_GUID UVC_AIT_EU1_GUID
-#define UVC_EU2_GUID UVC_CUS_EU2_GUID
-#else
-#define UVC_EU1_GUID UVC_AIT_EU1_GUID
-#define UVC_EU2_GUID UVC_CUS_EU2_GUID
-#endif
-// termail link:
-//	 UVC_IT_ID -> UVC_PU_ID -> UVC_EU1_ID -> UVC_EU2_ID -> UVC_OT_ID;
-
-#define UVC_EU1_ID	(0x6) //for Isp use
-#define UVC_EU2_ID	(0x2) //for customer to use
-#define UVC_PU_ID	(0x3)
-#define UVC_IT_ID	(0x1)
-#define UVC_OT_ID	(0x7)
-
-/* --------------------------------------------------------------------------
  * Device descriptor
  */
 #define WEBCAM_VENDOR_ID		0x1d6b	/* Linux Foundation */
@@ -316,12 +296,10 @@ static struct uvc_camera_terminal_descriptor uvc_camera_terminal = {
 	.wObjectiveFocalLengthMax	= cpu_to_le16(0),
 	.wOcularFocalLength		= cpu_to_le16(0),
 	.bControlSize		= 3,
-	.bmControls[0]		= 2,
+	.bmControls[0]		= 1,
 	.bmControls[1]		= 0,
 	.bmControls[2]		= 0,
 };
-
-DECLARE_UVC_EXTENSION_UNIT_DESCRIPTOR(1, 2);
 
 static struct UVC_EXTENSION_UNIT_DESCRIPTOR(1,2) uvc_extension_unit1 = {
 	.bLength = UVC_DT_EXTENSION_UNIT_SIZE(1,2),
@@ -708,7 +686,7 @@ static struct uvc_format_mjpeg uvc_format_mjpg = {
 	.bDescriptorType	= USB_DT_CS_INTERFACE,
 	.bDescriptorSubType = UVC_VS_FORMAT_MJPEG,
 	.bFormatIndex		= 3,
-	.bNumFrameDescriptors	= 6,
+	.bNumFrameDescriptors	= 7,
 	.bmFlags		= 0,
 	.bDefaultFrameIndex = 1,
 	.bAspectRatioX		= 0,
@@ -822,6 +800,23 @@ static struct UVC_FRAME_MJPEG(3) uvc_frame_mjpg_4kp = {
 	.dwFrameInterval[1] = cpu_to_le32(666666),
 	.dwFrameInterval[2] = cpu_to_le32(1000000),
 };
+static struct UVC_FRAME_MJPEG(3) uvc_frame_mjpg_424x240p = {
+	.bLength		= UVC_DT_FRAME_MJPEG_SIZE(3),
+	.bDescriptorType	= USB_DT_CS_INTERFACE,
+	.bDescriptorSubType = UVC_VS_FRAME_MJPEG,
+	.bFrameIndex		= 7,
+	.bmCapabilities		= 0,
+	.wWidth			= cpu_to_le16(424),
+	.wHeight		= cpu_to_le16(240),
+	.dwMinBitRate		= cpu_to_le32(424*240*2*8*10),
+	.dwMaxBitRate		= cpu_to_le32(424*240*2*8*10), //overflow
+	.dwMaxVideoFrameBufferSize	= cpu_to_le32(424*240*2),
+	.dwDefaultFrameInterval = cpu_to_le32(333333),
+	.bFrameIntervalType = 3,
+	.dwFrameInterval[0] = cpu_to_le32(333333),
+	.dwFrameInterval[1] = cpu_to_le32(666666),
+	.dwFrameInterval[2] = cpu_to_le32(1000000),
+};
 
 static struct UVC_STILL_IMAGE_FRAME_DESCRIPTOR(1, 1) uvc_frame_mjpg_still_image = {
 	.bLength = UVC_DT_STILL_IMAGE_FRAME_SIZE(1,1),
@@ -842,6 +837,7 @@ static struct UVC_STILL_IMAGE_FRAME_DESCRIPTOR(1, 1) uvc_frame_mjpg_still_image 
 	(struct uvc_descriptor_header *) &uvc_frame_mjpg_1080p, \
 	(struct uvc_descriptor_header *) &uvc_frame_mjpg_2kp,	\
 	(struct uvc_descriptor_header *) &uvc_frame_mjpg_4kp,	\
+	(struct uvc_descriptor_header *) &uvc_frame_mjpg_424x240p,	\
 	(struct uvc_descriptor_header *) &uvc_frame_mjpg_still_image,
 #else
 #define UVC_DESCRIPTOR_HEADERS_OF_MJPG_FRAME
@@ -920,7 +916,7 @@ static struct uvc_format_framebase uvc_format_h264 = {
 	.bDescriptorType	= USB_DT_CS_INTERFACE,
 	.bDescriptorSubType = UVC_VS_FORMAT_FRAME_BASED,
 	.bFormatIndex		= 4,
-	.bNumFrameDescriptors	= 6,
+	.bNumFrameDescriptors	= 7,
 	.guidFormat		=
 		{ 'H',	'2',  '6',	'4', 0x00, 0x00, 0x10, 0x00,
 		 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
@@ -1029,6 +1025,23 @@ static struct UVC_FRAME_FRAMEBASE(3) uvc_frame_h264_4kp = {
 	.dwFrameInterval[1] = cpu_to_le32(666666),
 	.dwFrameInterval[2] = cpu_to_le32(1000000),
 };
+static struct UVC_FRAME_FRAMEBASE(3) uvc_frame_h264_424x240p = {
+	.bLength		= UVC_DT_FRAME_MJPEG_SIZE(3),
+	.bDescriptorType	= USB_DT_CS_INTERFACE,
+	.bDescriptorSubType = UVC_VS_FRAME_FRAME_BASED,
+	.bFrameIndex		= 7,
+	.bmCapabilities		= 0,
+	.wWidth			= cpu_to_le16(424),
+	.wHeight		= cpu_to_le16(240),
+	.dwMinBitRate		= cpu_to_le32(424*240*2*8*10),
+	.dwMaxBitRate		= cpu_to_le32(424*240*2*8*10),
+	.dwDefaultFrameInterval = cpu_to_le32(333333),
+	.bFrameIntervalType = 3,
+	.dwFrameInterval[0] = cpu_to_le32(333333),
+	.dwFrameInterval[1] = cpu_to_le32(666666),
+	.dwFrameInterval[2] = cpu_to_le32(1000000),
+};
+
 #endif
 
 static struct UVC_STILL_IMAGE_FRAME_DESCRIPTOR(1, 1) uvc_frame_h264_still_image = {
@@ -1050,6 +1063,7 @@ static struct UVC_STILL_IMAGE_FRAME_DESCRIPTOR(1, 1) uvc_frame_h264_still_image 
 	(struct uvc_descriptor_header *) &uvc_frame_h264_1080p, \
 	(struct uvc_descriptor_header *) &uvc_frame_h264_2kp,	\
 	(struct uvc_descriptor_header *) &uvc_frame_h264_4kp,	\
+	(struct uvc_descriptor_header *) &uvc_frame_h264_424x240p,	\
 	(struct uvc_descriptor_header *) &uvc_frame_h264_still_image,
 #else
 #define UVC_DESCRIPTOR_HEADERS_OF_H264_FRAME
@@ -1061,7 +1075,7 @@ static struct uvc_format_framebase uvc_format_h265 = {
 	.bDescriptorType	= USB_DT_CS_INTERFACE,
 	.bDescriptorSubType = UVC_VS_FORMAT_FRAME_BASED,
 	.bFormatIndex		= 5,
-	.bNumFrameDescriptors	= 6,
+	.bNumFrameDescriptors	= 7,
 	.guidFormat		=
 		{ 'H',	'2',  '6',	'5', 0x00, 0x00, 0x10, 0x00,
 		 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
@@ -1169,6 +1183,22 @@ static struct UVC_FRAME_FRAMEBASE(3) uvc_frame_h265_4kp = {
 	.dwFrameInterval[1] = cpu_to_le32(666666),
 	.dwFrameInterval[2] = cpu_to_le32(1000000),
 };
+static struct UVC_FRAME_FRAMEBASE(3) uvc_frame_h265_424x240p = {
+	.bLength		= UVC_DT_FRAME_MJPEG_SIZE(3),
+	.bDescriptorType	= USB_DT_CS_INTERFACE,
+	.bDescriptorSubType = UVC_VS_FRAME_FRAME_BASED,
+	.bFrameIndex		= 7,
+	.bmCapabilities		= 0,
+	.wWidth			= cpu_to_le16(424),
+	.wHeight		= cpu_to_le16(240),
+	.dwMinBitRate		= cpu_to_le32(424*240*2*8*10),
+	.dwMaxBitRate		= cpu_to_le32(424*240*2*8*10),
+	.dwDefaultFrameInterval = cpu_to_le32(333333),
+	.bFrameIntervalType = 3,
+	.dwFrameInterval[0] = cpu_to_le32(333333),
+	.dwFrameInterval[1] = cpu_to_le32(666666),
+	.dwFrameInterval[2] = cpu_to_le32(1000000),
+};
 
 static struct UVC_STILL_IMAGE_FRAME_DESCRIPTOR(1, 1) uvc_frame_h265_still_image = {
 	.bLength = UVC_DT_STILL_IMAGE_FRAME_SIZE(1,1),
@@ -1189,6 +1219,7 @@ static struct UVC_STILL_IMAGE_FRAME_DESCRIPTOR(1, 1) uvc_frame_h265_still_image 
 	(struct uvc_descriptor_header *) &uvc_frame_h265_1080p,\
 	(struct uvc_descriptor_header *) &uvc_frame_h265_2kp,  \
 	(struct uvc_descriptor_header *) &uvc_frame_h265_4kp,  \
+	(struct uvc_descriptor_header *) &uvc_frame_h265_424x240p,  \
 	(struct uvc_descriptor_header *) &uvc_frame_h265_still_image,	\
 	(struct uvc_descriptor_header *) &uvc_color_matching,
 #else
@@ -1391,7 +1422,7 @@ static int __init video_bind(struct usb_composite_dev *cdev)
 		uvc_opts->streaming_interval = streaming_interval[i];
 		uvc_opts->streaming_maxpacket = streaming_maxpacket[i];
 		uvc_opts->streaming_maxburst = streaming_maxburst[i];
-		uvc_opts->streaming_name = streaming_name[i];
+		strlcpy(uvc_opts->streaming_name, streaming_name[i], 32);
 #endif
 		uvc_opts->bulk_streaming_ep   = bulk_streaming_ep;
 
