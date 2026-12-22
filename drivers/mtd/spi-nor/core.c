@@ -3392,7 +3392,7 @@ static int spi_nor_wp_reg(struct spi_nor *nor, u8 opcode, u8 *buf,
 static bool spi_nor_wp_xmc_sr2(u8 mfr, u8 dev)
 {
 	return mfr == 0x20 &&
-	       (dev == 0x40 || dev == 0x41 || dev == 0x50 || dev == 0x70);
+	       (dev == 0x40 || dev == 0x41 || dev == 0x50);
 }
 
 static bool spi_nor_wp_sr2(u8 mfr, u8 dev)
