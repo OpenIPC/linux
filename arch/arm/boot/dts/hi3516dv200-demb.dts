@@ -113,6 +113,7 @@
 		   compatible = "jedec,spi-nor";
 		   reg = <0>;
 		   spi-max-frequency = <160000000>;
+		   m25p,fast-read;
 
 		/*
 		 * The OpenIPC NOR layout, whatever the bootloader passes: U-Boot,
