@@ -2325,6 +2325,8 @@ struct spi_info *hisfc350_generic_info(struct hisfc_host *host, int cs,
 	memcpy(spi_info_generic.id, ids, 3);
 	spi_info_generic.chipsize = size;
 	spi_info_generic.addrcycle = size > SZ_16M ? 4 : 3;
+	spi_info_generic.driver = hisfc350_sr2_part(ids) ?
+		&spi_driver_general : &spi_driver_no_qe;
 	printk(KERN_INFO "Spi(cs%d): JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
 		cs, ids[0], ids[1], ids[2], (unsigned long long)(size >> 10), how);
 	return &spi_info_generic;
