@@ -497,7 +497,9 @@ static int serflash_probe(struct platform_device *pdev)
     flash->mtd._erase       = serflash_erase;
     flash->mtd._read        = serflash_read;
     flash->mtd._write       = serflash_write;
-    flash->mtd.erasesize    = st_flash_nor_info.u32_sectorSize;
+    flash->mtd.erasesize    = mdrv_spinor_erase_size();
+    if (!flash->mtd.erasesize)
+        flash->mtd.erasesize = st_flash_nor_info.u32_sectorSize;
     flash->mtd._reboot      = serflash_shutdown;
     flash->sni_buf          = sni_buf;
     spi_nor_msg(KERN_DEBUG
