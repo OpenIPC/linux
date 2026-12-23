@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Hi3519DV500 demo board with an SDIO Wi-Fi card in the SD slot (SDIO0)
+ * instead of a memory card. A whole tree, not an overlay: it has to remove
+ * no-sdio, which keeps the kernel from probing for SDIO functions, and the
+ * 1.8 V UHS modes.
+ */
+#include "../vendor/hi3519dv500-demb-flash.dts"
+
+&mmc1 {
+	/delete-property/ no-sdio;
+	/delete-property/ sd-uhs-sdr12;
+	/delete-property/ sd-uhs-sdr25;
+	/delete-property/ sd-uhs-sdr50;
+	/delete-property/ sd-uhs-sdr104;
+	no-1-8-v;
+	max-frequency = <50000000>;
+};
