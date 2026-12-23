@@ -999,7 +999,17 @@ static void arasan_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
 	{
 		//ctrl_reg |= ARASAN_HOST_CTRL_HIGH_SPEED;
 	}
-    ctrl_reg |= ARASAN_HOST_CTRL_HIGH_SPEED;
+#ifdef CONFIG_XM530_V200
+	/*
+	 * The V200 vendor kernel never sets it, on either controller, even
+	 * with a high speed card at 50 MHz; this one set it from the first
+	 * command (builder#316, an X2S-WR-BL whose SDIO Wi-Fi and SD card
+	 * both fail with -84).
+	 */
+	ctrl_reg &= ~ARASAN_HOST_CTRL_HIGH_SPEED;
+#else
+	ctrl_reg |= ARASAN_HOST_CTRL_HIGH_SPEED;
+#endif
 	/* Clear the current bus width configuration */
 	ctrl_reg &= ~ARASAN_HOST_CTRL_SD_MASK;
 
