@@ -73,6 +73,38 @@
 };
 
 /*
+ * The two visible status LEDs sit on GPIO 2 (red) and GPIO 3 (blue), both
+ * active-high; the vendor U-Boot drives them as red_led/blue_led.  The EVB
+ * describes its irled/state_led pair through the vendor's "anyka,ak3918av100-
+ * leds" binding, for which the OpenIPC kernel has no driver and which the
+ * stock DTB ships disabled: keep it off and describe the board's LEDs as
+ * standard gpio-leds instead.  The blue LED heartbeats out of boot until
+ * the userspace status script takes the pair over.
+ */
+&leds {
+	status = "disable";
+};
+
+/ {
+	status-leds {
+		compatible = "gpio-leds";
+
+		led-red {
+			gpios = <&gpio XGPIO_002 GPIO_ACTIVE_HIGH>;
+			label = "red";
+			default-state = "off";
+		};
+
+		led-blue {
+			gpios = <&gpio XGPIO_003 GPIO_ACTIVE_HIGH>;
+			label = "blue";
+			default-state = "off";
+			linux,default-trigger = "heartbeat";
+		};
+	};
+};
+
+/*
  * 35 MiB: 2560x1440 main + sub stream, or 1920x1080 main + sub with JPEG
  * snapshots (both measured). 2560x1440 main + sub with JPEG at the main size
  * still fails a VENC pool allocation (1,892,352 bytes) at 35 MiB; that case
