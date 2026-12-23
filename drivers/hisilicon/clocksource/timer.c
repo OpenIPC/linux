@@ -207,6 +207,9 @@ static int hisi_local_timer_setup(struct clock_event_device *clk)
 	clk->irq = hisi_timer_irqs[cpu];
 	clk->mode = CLOCK_EVT_MODE_UNUSED;
 
+	writel(0, hisi_evt->base + TIMER_CTRL);
+	writel(1, hisi_evt->base + TIMER_INTCLR);
+
 	action->name = clk->name;
 	action->dev_id = hisi_evt;
 	action->irq = clk->irq;
