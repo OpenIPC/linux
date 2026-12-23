@@ -1678,6 +1678,13 @@ static void drv_spinor_unlock(void)
         drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR, &au8_sr[0], 1);
         if (u8_sr2)
             drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1);
+        if (u8_sr2 && (au8_sr[0] & u8_mask))
+        {
+            au8_sr[0] &= ~u8_mask;
+            drv_spinor_write_status(SPI_NOR_CMD_WRSR, au8_sr, 1);
+            drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR, &au8_sr[0], 1);
+            drv_spinor_complete_read_status(SPI_NOR_CMD_RDSR2, &au8_sr[1], 1);
+        }
         if (au8_sr[1] & 0x41)
         {
             drv_spinor_write_status(SPI_NOR_CMD_WRSR2, &u8_r, 1);
