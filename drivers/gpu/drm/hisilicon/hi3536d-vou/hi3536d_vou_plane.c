@@ -114,12 +114,14 @@ void hi3536d_vou_planes_hw_init(struct hi3536d_vou *vou)
 		   FIELD_PREP(VOU_GDC_CORRESP_G2, VOU_GDC_CORRESP_DHD1));
 	hi3536d_vou_gfx_hw_init(vou, VOU_G4_BASE);
 	hi3536d_vou_gfx_hw_init(vou, VOU_G2_BASE);
+	hi3536d_vou_video_hw_init(vou);
 }
 
 void hi3536d_vou_planes_hw_disable(struct hi3536d_vou *vou)
 {
 	hi3536d_vou_gfx_off(vou, VOU_G4_BASE);
 	hi3536d_vou_gfx_off(vou, VOU_G2_BASE);
+	hi3536d_vou_video_off(vou);
 }
 
 /*
@@ -312,9 +314,15 @@ static int hi3536d_vou_gfx_init(struct hi3536d_vou *vou, struct hi3536d_vou_plan
 	if (ret)
 		return ret;
 
-	/* the stacking is fixed: the cursor is above the graphics layer */
-	return drm_plane_create_zpos_immutable_property(&p->base,
-							type == DRM_PLANE_TYPE_CURSOR ? 1 : 0);
+	/*
+	 * The stacking: the cursor is always on top. The graphics layer and the
+	 * video layer swap places as the mixer allows, the graphics layer is
+	 * above the video layer by default.
+	 */
+	if (type == DRM_PLANE_TYPE_CURSOR)
+		return drm_plane_create_zpos_immutable_property(&p->base, 2);
+
+	return drm_plane_create_zpos_property(&p->base, 1, 0, 1);
 }
 
 int hi3536d_vou_planes_init(struct hi3536d_vou *vou)
@@ -328,5 +336,5 @@ int hi3536d_vou_planes_init(struct hi3536d_vou *vou)
 	if (ret)
 		return ret;
 
-	return 0;
+	return hi3536d_vou_video_init(vou);
 }

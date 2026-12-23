@@ -51,6 +51,20 @@ struct hi3536d_vou_plane {
 };
 
 /**
+ * struct hi3536d_vou_frame - the lines of one frame of the display channel
+ * @vtotal: lines per frame
+ * @vfp: lines of the vertical front porch
+ * @vbb: lines from the vertical sync to the first active line (sync and back porch)
+ * @line_ns: duration of one line in nanoseconds
+ *
+ * The timing line counter (DHD1_STATE) counts from the vertical sync, so the
+ * active lines are @vbb to @vtotal - @vfp - 1.
+ */
+struct hi3536d_vou_frame {
+	unsigned int vtotal, vfp, vbb, line_ns;
+};
+
+/**
  * struct hi3536d_vou - the video output unit
  * @drm: the DRM device
  * @base: the register window
@@ -63,6 +77,7 @@ struct hi3536d_vou_plane {
  * @dac_gain: DACGC of the three VGA DACs
  * @g4: graphics layer G4, the primary plane
  * @g2: the cursor layer G2
+ * @v3: the video layer V3, an overlay plane (the register offset is not used)
  * @crtc: the display channel DHD1
  * @vga_encoder: the encoder of the VGA DACs
  * @has_vga: the VGA output is described in the DT
@@ -71,8 +86,13 @@ struct hi3536d_vou_plane {
  * @hd_on: the HD domain is on (HD0 and DAC clocks, pixel clock rate held) and
  *	the CRTC holds a runtime PM reference; written by the CRTC enable and
  *	disable only, the register accesses that need the HD clocks check it
+ * @v3_held_fb: the framebuffer the video layer may still read after a switch-off or a
+ *	change that could not be confirmed (the import did not complete), kept until the
+ *	layer is confirmed off or the block is powered down; only touched with the
+ *	plane commit, which is serialized
  * @vblank_on: the vblank interrupt is wanted
  * @colorbar: show the color bar of the channel at the next mode set (debugfs)
+ * @frame: the lines of the current mode, written by the CRTC enable
  */
 struct hi3536d_vou {
 	struct drm_device drm;
@@ -87,6 +107,7 @@ struct hi3536d_vou {
 
 	struct hi3536d_vou_plane g4;
 	struct hi3536d_vou_plane g2;
+	struct hi3536d_vou_plane v3;
 	struct drm_crtc crtc;
 	struct drm_encoder vga_encoder;
 	bool has_vga;
@@ -94,8 +115,10 @@ struct hi3536d_vou {
 
 	spinlock_t lock;	/* protects vblank_on and the interrupt mask register */
 	bool hd_on;
+	struct drm_framebuffer *v3_held_fb;
 	bool vblank_on;
 	bool colorbar;
+	struct hi3536d_vou_frame frame;
 };
 
 #define to_vou(d)	container_of(d, struct hi3536d_vou, drm)
@@ -124,12 +147,21 @@ void hi3536d_vou_csc_program(struct hi3536d_vou *vou, u32 reg, const s16 *coef,
 
 /* hi3536d_vou_crtc.c */
 int hi3536d_vou_crtc_init(struct hi3536d_vou *vou);
+void hi3536d_vou_in_blanking(struct hi3536d_vou *vou, bool sensitive,
+			     void (*write)(struct hi3536d_vou *vou, const void *arg),
+			     const void *arg, const char *what);
 irqreturn_t hi3536d_vou_irq(int irq, void *data);
 
 /* hi3536d_vou_plane.c */
 int hi3536d_vou_planes_init(struct hi3536d_vou *vou);
 void hi3536d_vou_planes_hw_init(struct hi3536d_vou *vou);
 void hi3536d_vou_planes_hw_disable(struct hi3536d_vou *vou);
+
+/* hi3536d_vou_video.c */
+int hi3536d_vou_video_init(struct hi3536d_vou *vou);
+void hi3536d_vou_video_hw_init(struct hi3536d_vou *vou);
+void hi3536d_vou_video_off(struct hi3536d_vou *vou);
+void hi3536d_vou_video_release_fb(struct hi3536d_vou *vou);
 
 /* hi3536d_vou_vga.c */
 int hi3536d_vou_vga_init(struct hi3536d_vou *vou);
