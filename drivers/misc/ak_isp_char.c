@@ -1328,7 +1328,7 @@ static bool akisp_osd_pending(int out)
 				       ak_isp_vpp_subchn_osdmem_useok();
 }
 
-static int akisp_osd_set_mem(int out, int chn, struct akisp_osd_mem *m)
+static void akisp_osd_set_mem(int out, int chn, struct akisp_osd_mem *m)
 {
 	AK_ISP_OSD_MEM_ATTR mem = {
 		.chn = chn,
@@ -1337,60 +1337,35 @@ static int akisp_osd_set_mem(int out, int chn, struct akisp_osd_mem *m)
 		.size = m->size,
 	};
 
-	return out == AKISP_OSD_MAIN ?
-		ak_isp_vpp_set_main_channel_osd_mem_attr(&mem) :
+	if (out == AKISP_OSD_MAIN)
+		ak_isp_vpp_set_main_channel_osd_mem_attr(&mem);
+	else
 		ak_isp_vpp_set_sub_channel_osd_mem_attr(&mem);
 }
 
-/*
- * Room for a region of `bytes` in each half. Memory is only ever grown: a
- * region that shrinks keeps what it had. Called with priv->lock held.
- */
-static int akisp_osd_reserve(int out, int chn, size_t bytes)
+static int akisp_osd_set(int out, AK_ISP_OSD_CONTEXT_ATTR *k)
 {
-	struct akisp_osd_mem *m = &priv->osd[out][chn];
-	size_t size = PAGE_ALIGN(2 * bytes);
-	dma_addr_t pa;
-	void *va;
-
-	if (m->retired_va && !akisp_osd_pending(out)) {
-		dma_free_coherent(NULL, m->retired_size, m->retired_va,
-				  m->retired_pa);
-		m->retired_va = NULL;
-	}
-	if (m->size >= size)
-		return 0;
-	/* Still read by the hardware, and nowhere to keep a second one. */
-	if (m->retired_va)
-		return -EBUSY;
-
-	va = dma_alloc_coherent(NULL, size, &pa, GFP_KERNEL);
-	if (!va)
-		return -ENOMEM;
-	if (m->va) {
-		m->retired_va = m->va;
-		m->retired_pa = m->pa;
-		m->retired_size = m->size;
-	}
-	m->va = va;
-	m->pa = pa;
-	m->size = size;
-	return akisp_osd_set_mem(out, chn, m) ? -EIO : 0;
+	return out == AKISP_OSD_MAIN ?
+		ak_isp_vpp_set_main_channel_osd_context_attr(k) :
+		ak_isp_vpp_set_sub_channel_osd_context_attr(k);
 }
 
 /*
  * AK_ISP_USER_CID_SET_{MAIN,SUB}_CHANNEL_OSD_CONTEXT_ATTR. The vendor's
  * handler gave the core the user pointer to copy from; the bitmap is copied
- * in here instead, and the core copies it from this kernel buffer. Called
+ * in here first, and nothing the hardware reads changes until it is. Called
  * with priv->lock held, while capturing.
  */
 static int akisp_osd_set_context(int out, const void __user *uarg)
 {
 	struct isp_osd_context_attr u;
 	AK_ISP_OSD_CONTEXT_ATTR k = { 0 };
+	struct akisp_osd_mem *m;
 	int out_w = 0, out_h = 0;
+	dma_addr_t new_pa = 0;
+	void *new_va = NULL;
+	size_t bytes, size;
 	unsigned long flags;
-	size_t bytes;
 	void *bitmap;
 	int ret;
 
@@ -1398,14 +1373,20 @@ static int akisp_osd_set_context(int out, const void __user *uarg)
 		return -EFAULT;
 	if ((unsigned int)u.chn >= AKISP_OSD_REGIONS)
 		return -EINVAL;
+	m = &priv->osd[out][u.chn];
+
+	/* A replaced allocation is freed once the interrupt has moved off it. */
+	if (m->retired_va && !akisp_osd_pending(out)) {
+		dma_free_coherent(NULL, m->retired_size, m->retired_va,
+				  m->retired_pa);
+		m->retired_va = NULL;
+	}
 
 	k.chn = u.chn;
 	if (!u.enable) {
 		/* Off needs no memory: the core only clears the enable. */
 		local_irq_save(flags);
-		ret = out == AKISP_OSD_MAIN ?
-			ak_isp_vpp_set_main_channel_osd_context_attr(&k) :
-			ak_isp_vpp_set_sub_channel_osd_context_attr(&k);
+		ret = akisp_osd_set(out, &k);
 		local_irq_restore(flags);
 		return ret ? -EIO : 0;
 	}
@@ -1414,19 +1395,23 @@ static int akisp_osd_set_context(int out, const void __user *uarg)
 		ak_isp_vo_get_main_channel_scale(&out_w, &out_h);
 	else
 		ak_isp_vo_get_sub_channel_scale(&out_w, &out_h);
-	/* Even sizes and positions, as Anyka's own OSD library demands; the
-	 * end position is 13 bits, and the transparency 4. */
-	if (!u.osd_width || !u.osd_height || (u.osd_width | u.osd_height |
-	    u.start_xpos | u.start_ypos) & 1 || u.alpha > 15 ||
-	    u.start_xpos + u.osd_width > out_w ||
-	    u.start_ypos + u.osd_height > out_h)
+	/*
+	 * Even sizes and positions, as Anyka's own OSD library demands, inside
+	 * the output and within the core's 13-bit coordinates. Each sum is
+	 * compared as a difference, so nothing here can wrap.
+	 */
+	if (out_w <= 0 || out_h <= 0 || out_w > 8192 || out_h > 8192 ||
+	    !u.osd_width || !u.osd_height ||
+	    u.osd_width > (unsigned int)out_w ||
+	    u.osd_height > (unsigned int)out_h ||
+	    u.start_xpos > (unsigned int)out_w - u.osd_width ||
+	    u.start_ypos > (unsigned int)out_h - u.osd_height ||
+	    (u.osd_width | u.osd_height | u.start_xpos | u.start_ypos) & 1 ||
+	    u.alpha > 15)
 		return -EINVAL;
 
+	/* at most 8192 * 8192 / 2, so this fits */
 	bytes = (size_t)u.osd_width * u.osd_height / 2;
-	ret = akisp_osd_reserve(out, u.chn, bytes);
-	if (ret)
-		return ret;
-
 	bitmap = vmalloc(bytes);
 	if (!bitmap)
 		return -ENOMEM;
@@ -1436,6 +1421,21 @@ static int akisp_osd_set_context(int out, const void __user *uarg)
 		return -EFAULT;
 	}
 
+	/* Room for the region in each half; memory only ever grows. */
+	size = PAGE_ALIGN(2 * bytes);
+	if (m->size < size) {
+		/* Still read by the hardware, and nowhere to keep a second one. */
+		if (m->retired_va) {
+			vfree(bitmap);
+			return -EBUSY;
+		}
+		new_va = dma_alloc_coherent(NULL, size, &new_pa, GFP_KERNEL);
+		if (!new_va) {
+			vfree(bitmap);
+			return -ENOMEM;
+		}
+	}
+
 	k.osd_context_addr = bitmap;
 	k.osd_width = u.osd_width;
 	k.osd_height = u.osd_height;
@@ -1443,12 +1443,25 @@ static int akisp_osd_set_context(int out, const void __user *uarg)
 	k.start_ypos = u.start_ypos;
 	k.alpha = u.alpha;
 	k.enable = 1;
-	/* The frame interrupt reads what this writes (ak_cam_irq() runs the
-	 * core's commit), and these parts have one CPU. */
+	/*
+	 * The new memory and the context that points the hardware at it go in
+	 * together: the frame interrupt reads both (ak_cam_irq() runs the
+	 * core's commit), and these parts have one CPU. Until it commits, the
+	 * old allocation is the one the hardware reads, so it is kept.
+	 */
 	local_irq_save(flags);
-	ret = out == AKISP_OSD_MAIN ?
-		ak_isp_vpp_set_main_channel_osd_context_attr(&k) :
-		ak_isp_vpp_set_sub_channel_osd_context_attr(&k);
+	if (new_va) {
+		if (m->va) {
+			m->retired_va = m->va;
+			m->retired_pa = m->pa;
+			m->retired_size = m->size;
+		}
+		m->va = new_va;
+		m->pa = new_pa;
+		m->size = size;
+		akisp_osd_set_mem(out, u.chn, m);
+	}
+	ret = akisp_osd_set(out, &k);
 	local_irq_restore(flags);
 	vfree(bitmap);
 	return ret ? -EIO : 0;
