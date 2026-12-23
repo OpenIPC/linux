@@ -274,6 +274,12 @@ quiet_cmd_gzip = GZIP    $@
 
 # DTC
 # ---------------------------------------------------------------------------
+ifdef CONFIG_OF_DTOVERLAY
+ifdef DTOVERLAY_DTC
+DTC := $(DTOVERLAY_DTC)
+endif
+DTC_FLAGS += -@
+endif
 DTC ?= $(objtree)/scripts/dtc/dtc
 DTC_FLAGS += -Wno-interrupt_provider
 
