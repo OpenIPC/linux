@@ -55,7 +55,7 @@
 
 /* the EVB's SDIO Wi-Fi host; this board has no SDIO device */
 &mmc2 {
-	status = "disable";
+	status = "disabled";
 };
 
 /*
@@ -69,7 +69,7 @@
 
 /* this board has no Ethernet PHY */
 &ethernet {
-	status = "disable";
+	status = "disabled";
 };
 
 /*
@@ -82,7 +82,7 @@
  * the userspace status script takes the pair over.
  */
 &leds {
-	status = "disable";
+	status = "disabled";
 };
 
 / {
