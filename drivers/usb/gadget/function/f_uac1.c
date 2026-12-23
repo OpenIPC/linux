@@ -24,6 +24,7 @@ struct f_uac1 {
 	struct g_audio g_audio;
 	u8 ac_intf, as_in_intf, as_out_intf;
 	u8 ac_alt, as_in_alt, as_out_alt;	/* needed for get_alt() */
+	u8 as_in_alt_num;
 
 	/* Control Set command */
 	struct work_struct cmd_work;
@@ -517,7 +518,8 @@ static void f_audio_complete(struct usb_ep *ep, struct usb_request *req)
 
 	switch (status) {
 	case 0:				/* normal completion? */
-		memcpy(&data, req->buf, req->length);
+		memcpy(&data, req->buf,
+			min_t(unsigned int, req->length, sizeof(data)));
 		if (uac1->set_con.set)
 			uac1->set_con.set(&uac1->set_con, uac1->set_cmd,
 					le16_to_cpu(data));
@@ -545,6 +547,7 @@ static int audio_set_intf_req(struct usb_function *f,
 	DBG(cdev, "bRequest 0x%x, w_value 0x%04x, len %d, entity %d\n",
 			ctrl->bRequest, w_value, len, id);
 
+	uac1->set_con.set = NULL;
 	list_for_each_entry(cs, &uac1->cs, list) {
 		if (cs->id == id) {
 			list_for_each_entry(con, &cs->control, list) {
@@ -736,6 +739,10 @@ static int f_audio_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 	}
 
 	if (intf == uac1->as_out_intf) {
+		if (alt > 1) {
+			dev_err(dev, "%s:%d Error!\n", __func__, __LINE__);
+			return -EINVAL;
+		}
 		if (alt && uac1->as_out_alt == alt) {
 			printk(KERN_DEBUG"force reset intf %d alt %d", intf, alt);
 			u_audio_stop_capture(&uac1->g_audio);
@@ -747,6 +754,10 @@ static int f_audio_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 		else
 			u_audio_stop_capture(&uac1->g_audio);
 	} else if (intf == uac1->as_in_intf) {
+		if (alt > uac1->as_in_alt_num) {
+			dev_err(dev, "%s:%d Error!\n", __func__, __LINE__);
+			return -EINVAL;
+		}
 		if (alt && uac1->as_in_alt == alt) {
 			printk(KERN_DEBUG"force reset intf %d alt %d", intf, alt);
 			u_audio_stop_playback(&uac1->g_audio);
@@ -757,6 +768,8 @@ static int f_audio_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 			uac1->g_audio.p_srate = MI_AI_SRATE_SUPPORT_LIST[alt - 1];
 			ret = usb_ep_disable(uac1->g_audio.in_ep);
 			ret = config_ep_by_endp_desc(f->config->cdev->gadget, &as_in_ep_desc[alt - 1], &ss_as_in_ep_comp_desc[alt - 1], uac1->g_audio.in_ep);
+			if (ret)
+				return ret;
 			ret = u_audio_start_playback(&uac1->g_audio);
 		}
 		else {
@@ -805,7 +818,7 @@ static void f_audio_disable(struct usb_function *f)
 }
 
 /*-------------------------------------------------------------------------*/
-static void uac_config_descriptors(struct usb_gadget *gadget, struct f_uac1_opts *audio_opts)
+static int uac_config_descriptors(struct usb_gadget *gadget, struct f_uac1_opts *audio_opts)
 {
 #define HS_AS_IN_NUMBER		5
 #define SS_AS_IN_NUMBER		6
@@ -873,6 +886,8 @@ static void uac_config_descriptors(struct usb_gadget *gadget, struct f_uac1_opts
 				__func__, __LINE__, MI_AI_SRATE_SUPPORT_LIST[i]);
 		}
 	}
+
+	return j;
 }
 
 /* audio function driver setup/binding */
@@ -1086,7 +1101,7 @@ static int f_audio_bind(struct usb_configuration *c, struct usb_function *f)
 
 	}
 
-	uac_config_descriptors(gadget, audio_opts);
+	uac1->as_in_alt_num = uac_config_descriptors(gadget, audio_opts);
 
 	/* copy descriptors, and track endpoint copies */
 	status = usb_assign_descriptors(f, f_audio_desc, f_audio_desc, f_audio_ss_desc,

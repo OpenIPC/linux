@@ -2407,7 +2407,7 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 	opts->streaming_maxpacket = 3072;
 	opts->streaming_maxburst = 13;
 
-	opts->streaming_name = kzalloc(32, GFP_KERNEL);
+	opts->streaming_name = kzalloc(UVC_STREAMING_NAME_LEN, GFP_KERNEL);
 	if(!opts->streaming_name)
 		return ERR_PTR(-ENOMEM);
 	memcpy(opts->streaming_name, uvc_en_us_strings[UVC_STRING_CONTROL_IDX].s, strlen(uvc_en_us_strings[UVC_STRING_CONTROL_IDX].s));

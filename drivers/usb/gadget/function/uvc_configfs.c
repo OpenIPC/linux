@@ -3058,7 +3058,13 @@ f_uvc_opts_string_##cname##_store(struct config_item *item,			\
 			   const char *page, size_t len)		\
 {									\
 	struct f_uvc_opts *opts = to_f_uvc_opts(item);			\
+	size_t n = len;							\
 	int ret;							\
+									\
+	if (n && page[n - 1] == '\n')					\
+		n--;							\
+	if (n >= UVC_STREAMING_NAME_LEN)				\
+		return -EINVAL;						\
 									\
 	mutex_lock(&opts->lock);					\
 	if (opts->refcnt) {						\
@@ -3066,7 +3072,8 @@ f_uvc_opts_string_##cname##_store(struct config_item *item,			\
 		goto end;						\
 	}								\
 									\
-	memcpy(opts->cname, page, len);					\
+	memcpy(opts->cname, page, n);					\
+	opts->cname[n] = '\0';						\
 	ret = len;							\
 end:									\
 	mutex_unlock(&opts->lock);					\
