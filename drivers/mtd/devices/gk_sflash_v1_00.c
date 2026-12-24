@@ -49,6 +49,7 @@
 #include <mach/rct.h>
 
 #include "gk_sflash_v1_00.h"
+#include "nor-bank.h"
 
 #ifndef CONFIG_OPENIPC_FLASH_READ_HZ
 #define CONFIG_OPENIPC_FLASH_READ_HZ 50000000
@@ -1181,6 +1182,17 @@ static u64 sflash_sfdp_size(void)
     return 0;
 }
 
+static int sflash_set_bank(void *priv, u8 bank)
+{
+    sflash_write_reg(priv, NOR_CMD_WREAR, bank, 1);
+    return 0;
+}
+
+static int sflash_get_bank(void *priv)
+{
+    return sflash_read_reg(NOR_CMD_RDEAR);
+}
+
 static goke_sflash_dev_s *sflash_generic_device(u32 sflash_data)
 {
     goke_sflash_dev_s *device = &sflash_device_generic;
@@ -1216,7 +1228,7 @@ static goke_sflash_dev_s *sflash_generic_device(u32 sflash_data)
     device->manufacture_ID = ids[0];
     device->device_ID = ids[1] << 8 | ids[2];
     device->device_name = sflash_device_generic_name;
-    device->device_bytes = min_t(u64, size, SZ_16M);
+    device->device_bytes = nor_bank_size(size, device, sflash_set_bank, sflash_get_bank);
     device->sector_count = device->device_bytes / SZ_64K;
     printk(KERN_INFO "sflash: JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
         ids[0], ids[1], ids[2], (unsigned long long)(size >> 10), how);
@@ -3046,6 +3058,8 @@ static int  gk_flash_probe(struct platform_device *dev)
     flash->mtd._erase = mtd_flash_erase;
     flash->mtd._read  = mtd_flash_read;
     flash->mtd._write = mtd_flash_write;
+    if (chip_info == &sflash_device_generic)
+        nor_bank_init(&flash->mtd);
 
     flash->mtd.erasesize = chip_info->sector_bytes;
 
