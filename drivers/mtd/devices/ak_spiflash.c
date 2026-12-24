@@ -2015,6 +2015,7 @@ static int ak_spiflash_probe(struct spi_device *spi)
 	flash->mtd.type = MTD_NORFLASH;
 	flash->mtd.writesize = FLASH_PAGESIZE;
 	flash->mtd.flags = MTD_WRITEABLE;
+	ak_spiflash_init_stat_reg(flash);
 	flash->mtd.size = nor_bank_size((u64)info->sector_size * info->n_sectors, flash,
 					ak_spiflash_set_bank, ak_spiflash_get_bank);
 	flash->mtd._erase = ak_spiflash_erase;
@@ -2038,7 +2039,6 @@ static int ak_spiflash_probe(struct spi_device *spi)
 		flash->mtd.erasesize = info->sector_size;
 	}
 
-	ak_spiflash_init_stat_reg(flash);
 	ak_spiflash_unlock(flash);
 	if (CONFIG_OPENIPC_FLASH_WIDTH < 4 && (flash->bus_width & FLASH_BUS_WIDTH_4WIRE))
 		flash->bus_width = (flash->bus_width & ~FLASH_BUS_WIDTH_4WIRE) | FLASH_BUS_WIDTH_2WIRE;

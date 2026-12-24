@@ -12,6 +12,7 @@
 #include <linux/kernel.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mutex.h>
+#include <linux/reboot.h>
 #include <linux/sizes.h>
 #include <linux/version.h>
 
@@ -167,6 +168,20 @@ static u64 nor_bank_size(u64 size, void *priv, int (*set)(void *priv, u8 bank),
 	return SZ_16M;
 }
 
+/* Keeps the lock: nothing may select another bank before the reset */
+static int nor_bank_reboot(struct notifier_block *nb, unsigned long event,
+			   void *cmd)
+{
+	mutex_lock(&nor_bank.lock);
+	nor_bank_select(0);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block nor_bank_nb = {
+	.notifier_call = nor_bank_reboot,
+	.priority = INT_MIN,
+};
+
 static void nor_bank_init(struct mtd_info *mtd)
 {
 	if (mtd->size <= SZ_16M)
@@ -177,6 +192,7 @@ static void nor_bank_init(struct mtd_info *mtd)
 	NOR_BANK_OP(mtd, read) = nor_bank_read;
 	NOR_BANK_OP(mtd, write) = nor_bank_write;
 	NOR_BANK_OP(mtd, erase) = nor_bank_erase;
+	register_reboot_notifier(&nor_bank_nb);
 }
 
 #endif
