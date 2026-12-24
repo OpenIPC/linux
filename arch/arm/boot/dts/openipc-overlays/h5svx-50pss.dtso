@@ -7,4 +7,12 @@
 
 &sdio0 {
 	status = "okay";
+	max-frequency = <25000000>;
+	post-power-on-delay-ms = <100>;
+	pm_runtime_enable;
+	pwr_en_inverted;
+};
+
+&sdio1 {
+	status = "disabled";
 };
