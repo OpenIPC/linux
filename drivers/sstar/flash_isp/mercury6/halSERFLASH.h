@@ -164,6 +164,8 @@ MS_BOOL HAL_FSP_ReadStatusReg(MS_U8 *pu8StatusReg);
 MS_BOOL HAL_FSP_ReadStatusReg2(MS_U8 *pu8StatusReg);
 MS_BOOL HAL_FSP_WriteStatusReg(MS_U16 u16StatusReg);
 MS_BOOL HAL_FSP_WriteExtAddrReg(MS_U8 u8ExtAddrReg);
+int HAL_FSP_SetBank(void *pPriv, MS_U8 u8Bank);
+int HAL_FSP_GetBank(void *pPriv);
 MS_BOOL HAL_QPI_Enable(MS_BOOL bEnable);
 MS_BOOL HAL_QPI_RESET(MS_BOOL bEnable);
 

@@ -55,6 +55,7 @@
 #endif
 #include "drvSERFLASH.h"
 #include "drvDeviceInfo.h"
+#include "nor-bank.h"
 #include "part_mxp.h"
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
@@ -388,6 +389,8 @@ static const struct mtd_partition serflash_partition_info[] =
 
 extern int mxp_init_nor_flash(void);
 extern hal_SERFLASH_t _hal_SERFLASH;
+extern int HAL_FSP_SetBank(void *pPriv, MS_U8 u8Bank);
+extern int HAL_FSP_GetBank(void *pPriv);
 extern MS_BOOL bDetect;
 extern MS_BOOL gQuadSupport;
 
@@ -577,10 +580,11 @@ static int serflash_probe(struct platform_device *pdev)
     flash->mtd.writebufsize = flash->mtd.writesize;
     flash->mtd.flags = MTD_CAP_NORFLASH;
     MDrv_SERFLASH_DetectSize(&u32Val);
-    flash->mtd.size = u32Val;
+    flash->mtd.size = nor_bank_size(u32Val, NULL, HAL_FSP_SetBank, HAL_FSP_GetBank);
     flash->mtd._erase = serflash_erase;
     flash->mtd._read = serflash_read;
     flash->mtd._write = serflash_write;
+    nor_bank_init(&flash->mtd);
     flash->erase_opcode = OPCODE_SE;
     flash->mtd.erasesize = (_hal_SERFLASH.u32SecSize);
 

@@ -1236,19 +1236,24 @@ MS_BOOL HAL_SERFLASH_DetectType(void)
             _hal_SERFLASH.u8WrsrBlkProtect = BITS(6:2, 0x00);
         }
 
-        if(_hal_SERFLASH.u32FlashSize >= 0x2000000)
-        {
-            if((_hal_SERFLASH.u8MID == MID_MXIC)||(_hal_SERFLASH.u8MID == MID_GD)||(_hal_SERFLASH.u8MID == MID_WB))
-            {
-                _bHasEAR = TRUE; // support EAR mode
-            }
-        }
-
         // If the Board uses a unknown flash type, force setting a secure flash type for booting. //FLASH_IC_MX25L6405D
         if( bDetect != TRUE )
         {
             #if 1
+            MS_U8 u8Cap = u8FlashId[2];
+
             memcpy(&_hal_SERFLASH, &(_hal_SERFLASH_table[0]), sizeof(_hal_SERFLASH));
+
+            if ((u8FlashId[0] == MID_SPAN && u8FlashId[1] == 0x02) ||
+                (u8FlashId[0] == MID_PMC && u8FlashId[1] == 0x46))
+                u8Cap++;
+            if (u8Cap >= 0x20 && u8Cap <= 0x22)
+                u8Cap -= 6;
+            if (u8Cap >= 0x13 && u8Cap <= 0x1c)
+            {
+                _hal_SERFLASH.u32FlashSize = 1UL << u8Cap;
+                _hal_SERFLASH.u32NumSec = _hal_SERFLASH.u32FlashSize / _hal_SERFLASH.u32SecSize;
+            }
 
             DEBUG_SER_FLASH(E_SERFLASH_DBGLV_INFO,
                             printk("[FSP] Unknown flash type (0x%02X, 0x%02X, 0x%02X) and use default flash type 0x%04X\n",
@@ -4454,12 +4459,12 @@ MS_BOOL HAL_FSP_ReadID(MS_U8 *pu8Data, MS_U32 u32Size)
     return bRet;
 }
 
-MS_BOOL HAL_FSP_ReadStatusReg(MS_U8 *pu8StatusReg)
+static MS_BOOL _HAL_FSP_ReadReg(MS_U8 u8Cmd, MS_U8 *pu8StatusReg)
 {
     MS_BOOL bRet = TRUE;
     DEBUG_SER_FLASH(E_SERFLASH_DBGLV_DEBUG, printk("%s()", __FUNCTION__));
     *pu8StatusReg = 0xFF;
-    HAL_FSP_WriteBufs(0,SPI_CMD_RDSR);
+    HAL_FSP_WriteBufs(0,u8Cmd);
     FSP_WRITE_MASK(REG_FSP_WBF_SIZE,REG_FSP_WBF_SIZE0(1),REG_FSP_WBF_SIZE0_MASK);
     FSP_WRITE_MASK(REG_FSP_WBF_SIZE,REG_FSP_WBF_SIZE1(0),REG_FSP_WBF_SIZE1_MASK);
     FSP_WRITE_MASK(REG_FSP_WBF_SIZE,REG_FSP_WBF_SIZE2(0),REG_FSP_WBF_SIZE2_MASK);
@@ -4481,6 +4486,11 @@ MS_BOOL HAL_FSP_ReadStatusReg(MS_U8 *pu8StatusReg)
 
     *pu8StatusReg = HAL_FSP_ReadBufs(0);
     return bRet;
+}
+
+MS_BOOL HAL_FSP_ReadStatusReg(MS_U8 *pu8StatusReg)
+{
+    return _HAL_FSP_ReadReg(SPI_CMD_RDSR, pu8StatusReg);
 }
 
 MS_BOOL HAL_FSP_ReadStatusReg2(MS_U8 *pu8StatusReg)
@@ -4691,6 +4701,24 @@ MS_BOOL HAL_FSP_WriteExtAddrReg(MS_U8 u8ExtAddrReg)
         _u8RegEAR = u8ExtAddrReg;
     }
     return bRet;
+}
+
+int HAL_FSP_SetBank(void *pPriv, MS_U8 u8Bank)
+{
+    MS_BOOL bRet;
+
+    _bHasEAR = TRUE;
+    _u8RegEAR = 0xFF;
+    bRet = HAL_FSP_WriteExtAddrReg(u8Bank);
+    _bHasEAR = FALSE;
+    return bRet ? 0 : -EIO;
+}
+
+int HAL_FSP_GetBank(void *pPriv)
+{
+    MS_U8 u8Bank;
+
+    return _HAL_FSP_ReadReg(SPI_CMD_RDEAR, &u8Bank) ? u8Bank : -EIO;
 }
 
 #ifndef CONFIG_RIUISP
