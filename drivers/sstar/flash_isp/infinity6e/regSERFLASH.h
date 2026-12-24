@@ -295,6 +295,7 @@
 #define SPI_WRIET_BUSY        (0x01)
   // support for 256Mb up MIX flash
 #define SPI_CMD_WREAR		(0xC5)
+#define SPI_CMD_RDEAR		(0xC8)
 
   // FSP Register
 #define REG_FSP_WDB0    0x60
