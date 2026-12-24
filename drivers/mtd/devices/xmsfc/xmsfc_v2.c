@@ -15,6 +15,7 @@
 #include "../../mtdcore.h"
 
 #include "xmsfc_v2.h"
+#include "nor-bank.h"
 
 extern const struct xmsfc_params xmsfc_params_table[];
 extern const struct xmsfc_params xmsfc_params_default;
@@ -278,6 +279,18 @@ static void xmsfc_unlock(unsigned int jedec)
 		       sr1, sr2, sr3);
 }
 
+static int xmsfc_set_bank(void *priv, u8 bank)
+{
+	writel(bank, XM_SFC_V2_RAM);
+	xmsfc_unlock_write(NOR_CMD_WREAR, bank, 1);
+	return 0;
+}
+
+static int xmsfc_get_bank(void *priv)
+{
+	return xmsfc_unlock_read(NOR_CMD_RDEAR);
+}
+
 static int  xmsfc_driver_probe(struct platform_device * plat_dev)  
 {
 	struct mtd_info   *mtd;
@@ -332,8 +345,10 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 
 		generic = xmsfc_params_default;
 		generic.jedec = jedec;
-		if (cap >= 0x14 && cap <= 0x18)
+		if (cap >= 0x14 && cap <= 0x1c)
 			generic.size = 1U << cap;
+		else if (cap >= 0x20 && cap <= 0x22)
+			generic.size = 1U << (cap - 6);
 		params = &generic;
 		printk(KERN_WARNING "XMSFCV2: flash ID %#x is not in the table: %u MiB\n",
 		       jedec, generic.size >> 20);
@@ -383,8 +398,9 @@ static int  xmsfc_driver_probe(struct platform_device * plat_dev)
 	mtd->_erase = xmsfc_reg_erase;
 	mtd->_write = xmsfc_reg_write;
 	mtd->_read  = xmsfc_bus_read;
-	mtd->size = params->size;
+	mtd->size = nor_bank_size(params->size, NULL, xmsfc_set_bank, xmsfc_get_bank);
 	mtd->erasesize = params->erasesize;
+	nor_bank_init(mtd);
 
 	/* firmware.bin: its own partitions, not the command line's */
 	ret = mtd_split_layout_register(mtd);
