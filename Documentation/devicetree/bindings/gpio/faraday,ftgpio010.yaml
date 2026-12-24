@@ -34,6 +34,8 @@ properties:
     description: Should contain the interrupt line for the GPIO block
 
   gpio-controller: true
+  gpio-line-names: true
+  gpio-reserved-ranges: true
   "#gpio-cells":
     const: 2
 
@@ -59,6 +61,8 @@ examples:
       reg = <0x4d000000 0x100>;
       interrupts = <22 IRQ_TYPE_LEVEL_HIGH>;
       gpio-controller;
+      gpio-line-names = "reset", "enable";
+      gpio-reserved-ranges = <19 1>;
       #gpio-cells = <2>;
       interrupt-controller;
       #interrupt-cells = <2>;
