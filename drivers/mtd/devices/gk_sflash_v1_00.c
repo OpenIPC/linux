@@ -2732,13 +2732,23 @@ static int sflash_read_iox( goke_sflash_dev_s* device, uint32_t address,
  * FLASH_PAGESIZE chunks.  The address range may be any size provided
  * it is within the physical boundaries.
  */
+static void sflash_write_part(goke_sflash_dev_s *device, uint32_t addr,
+                                const u_char *buf, size_t len)
+{
+    uint32_t word;
+
+    sflash_read_iox(device, addr & ~3, &word, 1);
+    memcpy((u_char *)&word + (addr & 3), buf, len);
+    sflash_write_iox(device, addr & ~3, &word, 1);
+}
+
 static int mtd_flash_write(struct mtd_info *mtd, loff_t to, size_t len,
                                 size_t *retlen, const u_char *buf)
 {
     struct gk_sflash   *flash = mtd_to_gk_flash(mtd);
 
-    uint32_t addr,left,align_data;
-    uint32_t *wptr = NULL;
+    uint32_t addr, words[64];
+    size_t left, n;
 
     if (!flash)
         return -EINVAL;
@@ -2759,8 +2769,7 @@ static int mtd_flash_write(struct mtd_info *mtd, loff_t to, size_t len,
     mutex_lock(&flash->lock);
 
     addr = to;
-    wptr = (uint32_t*)buf;
-    left = len % (sizeof(uint32_t));
+    left = len;
 #if GD_SFLASH_USE_BUFFER
     if(((addr>=flash->device->offset) && (addr<(flash->device->offset+flash->device->buffer_size))) ||
         (((addr+len)>=flash->device->offset) && ((addr+len)<(flash->device->offset+flash->device->buffer_size))))
@@ -2770,13 +2779,27 @@ static int mtd_flash_write(struct mtd_info *mtd, loff_t to, size_t len,
     }
 #endif
 
-    sflash_write_iox( flash->device, addr, wptr, len / (sizeof(uint32_t)) );
-
-    if(left > 0)
+    while(left > 0)
     {
-        sflash_read_iox( flash->device, addr + (len - left), &align_data, 1 );
-        memcpy( (u_char*)&align_data, buf + (len - left), left );
-        sflash_write_iox( flash->device, addr + (len - left), &align_data, 1);
+        if((addr & 3) || left < 4)
+        {
+            n = min_t(size_t, left, 4 - (addr & 3));
+            sflash_write_part(flash->device, addr, buf, n);
+        }
+        else if((u32)buf & 3)
+        {
+            n = min_t(size_t, left & ~3, sizeof(words) - (addr & (sizeof(words) - 1)));
+            memcpy(words, buf, n);
+            sflash_write_iox(flash->device, addr, words, n / 4);
+        }
+        else
+        {
+            n = left & ~3;
+            sflash_write_iox(flash->device, addr, (uint32_t *)buf, n / 4);
+        }
+        addr += n;
+        buf += n;
+        left -= n;
     }
 
     *retlen = len;
