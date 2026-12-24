@@ -121,11 +121,12 @@ patternProperties:
 
       pinctrl-single,bits:
         description: Register bit configuration for pinctrl-single,bit-per-mux
-        $ref: /schemas/types.yaml#/definitions/uint32-array
+        $ref: /schemas/types.yaml#/definitions/uint32-matrix
         items:
-          - description: register offset
-          - description: value
-          - description: pin bitmask in the register
+          items:
+            - description: register offset
+            - description: value
+            - description: pin bitmask in the register
 
       pinctrl-single,bias-pullup:
         description: Optional bias pull up configuration
@@ -219,6 +220,21 @@ examples:
             <0xda 0>,
             <0xdc 0x118>,
             <0xde 0>;
+        };
+      };
+
+      pinctrl@4a100400 {
+        compatible = "pinctrl-single";
+        reg = <0x4a100400 0x100>;
+        #pinctrl-cells = <2>;
+        pinctrl-single,register-width = <32>;
+        pinctrl-single,function-mask = <0x1>;
+        pinctrl-single,bit-per-mux;
+
+        uart-pins {
+          pinctrl-single,bits =
+            <0x00 0x01 0x03>,
+            <0x04 0x04 0x0c>;
         };
       };
     };
