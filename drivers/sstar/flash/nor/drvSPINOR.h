@@ -106,5 +106,7 @@ u8 mdrv_spinor_read(u32 u32_address, u8 *pu8_data, u32 u32_size);
 u8 mdrv_spinor_program(u32 u32_address, u8 *pu8_data, u32 u32_size);
 u8 mdrv_spinor_erase(u32 u32_address, u32 u32_size);
 u32 mdrv_spinor_erase_size(void);
+int mdrv_spinor_set_bank(void *priv, u8 bank);
+int mdrv_spinor_get_bank(void *priv);
 
 #endif

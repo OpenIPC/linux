@@ -30,6 +30,7 @@
 #include <linux/platform_device.h>
 #include <ms_platform.h>
 #include <drvSPINOR.h>
+#include "nor-bank.h"
 #include <ms_msys.h>
 #include <drvFSP_QSPI.h>
 #include <mdrvFlashOsImpl.h>
@@ -493,10 +494,11 @@ static int serflash_probe(struct platform_device *pdev)
     flash->mtd.writesize    = 1;
     flash->mtd.writebufsize = flash->mtd.writesize;
     flash->mtd.flags        = MTD_CAP_NORFLASH;
-    flash->mtd.size         = st_flash_nor_info.u32_capacity;
+    flash->mtd.size         = nor_bank_size(st_flash_nor_info.u32_capacity, NULL, mdrv_spinor_set_bank, mdrv_spinor_get_bank);
     flash->mtd._erase       = serflash_erase;
     flash->mtd._read        = serflash_read;
     flash->mtd._write       = serflash_write;
+    nor_bank_init(&flash->mtd);
     flash->mtd.erasesize    = mdrv_spinor_erase_size();
     if (!flash->mtd.erasesize)
         flash->mtd.erasesize = st_flash_nor_info.u32_sectorSize;

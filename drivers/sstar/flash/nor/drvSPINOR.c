@@ -317,7 +317,7 @@ static u8 drv_spinor_complete_use_ext(u8 u8_ext)
         }
     } while (u8_retry--);
 
-    if (!u8_retry && (u8_ext != 0xFF))
+    if (u8_ext != 0xFF)
     {
         FLASH_IMPL_PRINTF("[FLASH] Set ext address register fail, retry 5\n");
         return ERR_SPINOR_DEVICE_FAILURE;
@@ -1608,11 +1608,6 @@ static u8 drv_spinor_generic_sni(u8 *sni_buf)
 
     printk(KERN_INFO "[FLASH] JEDEC id %02x%02x%02x has no SNI: %llu KiB from %s\n", au8_id[0], au8_id[1],
            au8_id[2], u64_size >> 10, how);
-    if (u64_size > SPI_NOR_16MB)
-    {
-        printk(KERN_WARNING "[FLASH] using the first 16 MiB only\n");
-        u64_size = SPI_NOR_16MB;
-    }
 
     memset(sni_buf, 0, FLASH_SNI_SIZE);
     pst_info->u8_IDByteCnt          = 3;
@@ -1758,6 +1753,18 @@ u8 mdrv_spinor_deinit(void)
     g_pst_spinor_ext_profile = NULL;
 
     return ERR_SPINOR_SUCCESS;
+}
+
+int mdrv_spinor_set_bank(void *priv, u8 bank)
+{
+    return drv_spinor_complete_use_ext(bank) == ERR_SPINOR_SUCCESS ? 0 : -EIO;
+}
+
+int mdrv_spinor_get_bank(void *priv)
+{
+    u8 bank;
+
+    return drv_spinor_complete_read_status(SPI_NOR_CMD_RDEAR, &bank, 1) == ERR_SPINOR_SUCCESS ? bank : -EIO;
 }
 
 u8 mdrv_spinor_read(u32 u32_address, u8 *pu8_data, u32 u32_size)
