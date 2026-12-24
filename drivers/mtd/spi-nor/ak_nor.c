@@ -34,6 +34,7 @@
 #include <linux/log2.h>
 
 #include "ak_sfcv2.h"
+#include "nor-bank.h"
 
 /*
  * The SDK's kernel adds this old-style OOB mode enum to linux/mtd/mtd.h for
@@ -2208,6 +2209,30 @@ out:
     return size;
 }
 
+static int sfc_nor_set_bank(void *priv, u8 bank)
+{
+    struct spi_nor *nor = priv;
+    int ret;
+
+    ret = sfc_nor_wait_till_ready(nor);
+    if (ret >= 0)
+        ret = nor_write_enable(nor);
+    if (ret >= 0)
+        ret = nor->write_reg(nor, NOR_CMD_WREAR, &bank, 1);
+    if (ret >= 0)
+        ret = sfc_nor_wait_till_ready(nor);
+    return ret < 0 ? ret : 0;
+}
+
+static int sfc_nor_get_bank(void *priv)
+{
+    struct spi_nor *nor = priv;
+    u8 bank;
+    int ret = nor->read_reg(nor, NOR_CMD_RDEAR, &bank, 1);
+
+    return ret < 0 ? ret : bank;
+}
+
 static struct ak_flash_info *sfc_nor_generic_info(struct spi_nor *nor, u8 *id)
 {
     struct sfc_nor_priv *priv = nor->priv;
@@ -2238,12 +2263,13 @@ static struct ak_flash_info *sfc_nor_generic_info(struct spi_nor *nor, u8 *id)
     info->name = sfc_nor_generic_name;
     info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
     info->sector_size = SZ_64K;
-    info->n_sectors = min_t(u64, size, SZ_16M) / SZ_64K;
     info->flags = 0;
     info->rd_status_cmd[0] = 0x05;
     info->wr_status_cmd[0] = 0x01;
     info->wr_status_flag = 1;
     info->b_wel = 1;
+    info->n_sectors = nor_bank_size(size, nor, sfc_nor_set_bank,
+            sfc_nor_get_bank) / SZ_64K;
     sfc_trace(SFC_INFO, "%s: JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
             __func__, id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
     return info;
@@ -2981,6 +3007,8 @@ static int sfc_nor_scan(struct spi_nor *nor)
         mtd->_write = sst_write;
     else
         mtd->_write = sfc_nor_write;
+    if (info->name == sfc_nor_generic_name)
+        nor_bank_init(mtd);
 
     /*
      * if SFLAG_SECT_4K is set, mean support:

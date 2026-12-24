@@ -32,6 +32,7 @@
 #include <linux/mm.h>
 #include <linux/sizes.h>
 #include <linux/log2.h>
+#include "../spi-nor/nor-bank.h"
 #ifndef CONFIG_OPENIPC_FLASH_WIDTH
 #define CONFIG_OPENIPC_FLASH_WIDTH 1
 #endif
@@ -1769,7 +1770,7 @@ static struct flash_info *ak_spiflash_generic_info(struct spi_device *spi, u8 *i
 	info->name = ak_spiflash_generic_name;
 	info->jedec_id = id[0] << 16 | id[1] << 8 | id[2];
 	info->sector_size = SZ_64K;
-	info->n_sectors = min_t(u64, size, SZ_16M) / SZ_64K;
+	info->n_sectors = size / SZ_64K;
 	dev_info(&spi->dev, "JEDEC id %02x%02x%02x is not in the table: %llu KiB from %s\n",
 		 id[0], id[1], id[2], (unsigned long long)(size >> 10), how);
 	return info;
@@ -1857,6 +1858,17 @@ static void ak_spiflash_wrreg(struct ak_spiflash *flash, u8 code, u8 *buf, int l
 		memcpy(&flash->command[1], buf, len);
 	spi_write(flash->spi, flash->command, len + 1);
 	wait_till_ready(flash);
+}
+
+static int ak_spiflash_set_bank(void *priv, u8 bank)
+{
+	ak_spiflash_wrreg(priv, NOR_CMD_WREAR, &bank, 1);
+	return 0;
+}
+
+static int ak_spiflash_get_bank(void *priv)
+{
+	return ak_spiflash_rdreg(priv, NOR_CMD_RDEAR);
 }
 
 static void ak_spiflash_unlock(struct ak_spiflash *flash)
@@ -2003,7 +2015,8 @@ static int ak_spiflash_probe(struct spi_device *spi)
 	flash->mtd.type = MTD_NORFLASH;
 	flash->mtd.writesize = FLASH_PAGESIZE;
 	flash->mtd.flags = MTD_WRITEABLE;
-	flash->mtd.size = info->sector_size * info->n_sectors;
+	flash->mtd.size = nor_bank_size((u64)info->sector_size * info->n_sectors, flash,
+					ak_spiflash_set_bank, ak_spiflash_get_bank);
 	flash->mtd._erase = ak_spiflash_erase;
 	flash->mtd._read = ak_spiflash_read;
 	flash->mtd.get_device_id = ak_spiflash_get_devid;
@@ -2014,6 +2027,7 @@ static int ak_spiflash_probe(struct spi_device *spi)
 		flash->mtd._write = sst_write;
 	else
 		flash->mtd._write = ak_spiflash_write;
+	nor_bank_init(&flash->mtd);
 
 	/* prefer "small sector" erase if possible */
 	if (info->flags & SFLAG_SECT_4K) {
