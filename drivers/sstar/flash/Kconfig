@@ -25,6 +25,7 @@ config SSTAR_FLASH_PROGRAM_SUPPORT
 config SSTAR_NAND
         tristate "SPINAND"
         depends on SSTAR_FLASH
+        select MTD_RAW_NAND
         default n
 
 config SSTAR_NOR
