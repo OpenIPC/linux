@@ -22,6 +22,7 @@
 #include <linux/version.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
 #include <linux/slab.h>
 #include <linux/delay.h>
 #include <linux/clk.h>
@@ -260,6 +261,7 @@ static int sstar_spinor_write(struct mtd_info *mtd, loff_t to, size_t len, size_
 
 static int sstar_spinor_probe(struct platform_device *pdev)
 {
+    int                       ret;
     u32                       engine      = 0;
     u32                       cs_select   = 0;
     struct sstar_spinor_chip *spinor_chip = NULL;
@@ -350,6 +352,12 @@ static int sstar_spinor_probe(struct platform_device *pdev)
 
         platform_set_drvdata(pdev, &spinor_chip->mtd);
 
+        ret = mtd_split_layout_register(&spinor_chip->mtd);
+        if (!ret || ret == -EBUSY)
+            return ret;
+        if (ret < 0)
+            printk(KERN_WARNING "split NOR layout not registered (%d), taking the command line's partitions\n", ret);
+
         return mtd_device_register(&spinor_chip->mtd, NULL, 0);
     } while (0);
 
@@ -379,11 +387,16 @@ static int sstar_spinor_probe(struct platform_device *pdev)
 
 static int sstar_spinor_remove(struct platform_device *pdev)
 {
+    int                       ret;
     struct mtd_info *         mtd;
     struct sstar_spinor_chip *spinor_chip;
 
     mtd         = platform_get_drvdata(pdev);
     spinor_chip = (struct sstar_spinor_chip *)mtd->priv;
+
+    ret = mtd_device_unregister(mtd);
+    if (ret)
+        return ret;
 
     sstar_cis_deinit();
 
@@ -441,6 +454,7 @@ static struct platform_driver sstar_norflash_driver = {
     .driver =
         {
             .name           = "sstar-norflash",
+            .suppress_bind_attrs = true,
             .owner          = THIS_MODULE,
             .of_match_table = sstar_spinor_of_device_ids,
             .pm             = &sstar_norflash_pm_ops,
