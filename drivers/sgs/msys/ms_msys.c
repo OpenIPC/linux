@@ -583,7 +583,8 @@ int msys_user_to_physical(unsigned long addr, unsigned long *phys)
     }
     up_read(&current->mm->mmap_sem);
 
-    paddr = page_to_phys(page);
+    paddr = page_to_phys(page) + offset_in_page(addr);
+    put_page(page);
 
     *phys = paddr;
     //	if(paddr>0x21E00000)
