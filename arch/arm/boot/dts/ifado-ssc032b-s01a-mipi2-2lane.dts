@@ -126,13 +126,12 @@
             snr_sr0_mipi_mode         = <1>;
             snr_sr0_mipi_mclk_mode    = <1>;
             snr_sr0_rst_gpio          = <74>;
-            snr_sr0_pdn_gpio          = <0>;
+            /delete-property/ snr_sr0_pdn_gpio;
 
             /* Config sensor 2 pad mux */
             snr_sr2_mipi_mode         = <1>;
             snr_sr2_mipi_mclk_mode    = <1>;
             snr_sr2_rst_gpio          = <76>;
-            snr_sr2_pdn_gpio          = <0>;
 
             snr0_mipi_i2c = <2>;
             snr2_mipi_i2c = <1>;
