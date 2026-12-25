@@ -110,9 +110,9 @@ static int drv_ahash_init(struct ahash_request *req)
     if (drv_hash_manual_init(actx))
     {
         drv_aesdma_log_error("[%s,%d] FAIL\r\n", __FUNCTION__, __LINE__);
-        return DRV_AESDMA_FAIL;
+        return -EINVAL;
     }
-    return DRV_AESDMA_SUCCESS;
+    return 0;
 }
 
 static int drv_ahash_update(struct ahash_request *req)
@@ -152,19 +152,12 @@ static int drv_ahash_update(struct ahash_request *req)
     {
         u32 sg_offset = 0;
         u32 len       = 0;
+        u32 sg_len    = min_t(u32, sg->length, req->nbytes - req_offset);
 
-        // data check,single sg length should not > 4096
-        if (sg->length > HASH_BUF_SIZE)
-        {
-            drv_aesdma_log_error("[%s,%d] sg->length out of limit\r\n", __FUNCTION__, __LINE__);
-            goto fail;
-        }
-
-        while (sg_offset < sg->length)
+        while (sg_offset < sg_len)
         {
             // copy data from sg until buf is full
-            len = (sg->length - sg_offset) < (HASH_BUF_SIZE - buf_offset) ? sg->length - sg_offset
-                                                                          : HASH_BUF_SIZE - buf_offset;
+            len = min_t(u32, sg_len - sg_offset, HASH_BUF_SIZE - buf_offset);
             scatterwalk_map_and_copy(drv_hash_buf + buf_offset, sg, sg_offset, len, 0);
             drv_aesdma_log_debug("[%s]copy from sg len=%d\r\n", __FUNCTION__, len);
             buf_offset += len;
@@ -174,7 +167,10 @@ static int drv_ahash_update(struct ahash_request *req)
             if ((buf_offset == HASH_BUF_SIZE) || (req_offset >= req->nbytes && buf_offset >= block_size))
             {
                 config.len = CAM_OS_ALIGN_DOWN(buf_offset, block_size);
-                drv_hash_run(&config);
+                if (drv_hash_run(&config))
+                {
+                    goto fail;
+                }
                 if (buf_offset == HASH_BUF_SIZE)
                 {
                     buf_offset = 0;
@@ -195,11 +191,11 @@ static int drv_ahash_update(struct ahash_request *req)
     drv_aesdma_log_debug("[%s] actx->buf, data =\r\n", __FUNCTION__);
     drv_aesdma_log_debug_dump_data(actx->buf, actx->count);
     mutex_unlock(&hash_buf_lock);
-    return DRV_AESDMA_SUCCESS;
+    return 0;
 
 fail:
     mutex_unlock(&hash_buf_lock);
-    return DRV_AESDMA_FAIL;
+    return -EIO;
 }
 
 static int drv_ahash_final(struct ahash_request *req)
@@ -207,6 +203,7 @@ static int drv_ahash_final(struct ahash_request *req)
     drv_hash_state *actx       = ahash_request_ctx(req);
     drv_hash_config config     = {0};
     u32             offset     = 0;
+    u32             ret;
     u32             block_size = crypto_ahash_blocksize(crypto_ahash_reqtfm(req));
     u8              i          = (block_size == 64 ? 8 : 16);
 
@@ -244,30 +241,33 @@ static int drv_ahash_final(struct ahash_request *req)
 
     // trig hash run
     config.len = rest + padlen;
-    drv_hash_run(&config);
+    ret = drv_hash_run(&config);
     mutex_unlock(&hash_buf_lock);
+    if (ret)
+    {
+        return -EIO;
+    }
 
     // get final result
     config.digest = req->result;
     drv_hash_manual_final(&config);
-    return DRV_AESDMA_SUCCESS;
+    return 0;
 }
 
 static int drv_ahash_digest(struct ahash_request *req)
 {
-    if (drv_ahash_init(req))
+    int ret;
+
+    ret = drv_ahash_init(req);
+    if (!ret)
     {
-        return DRV_AESDMA_FAIL;
+        ret = drv_ahash_update(req);
     }
-    if (drv_ahash_update(req))
+    if (!ret)
     {
-        return DRV_AESDMA_FAIL;
+        ret = drv_ahash_final(req);
     }
-    if (drv_ahash_final(req))
-    {
-        return DRV_AESDMA_FAIL;
-    }
-    return DRV_AESDMA_SUCCESS;
+    return ret;
 }
 
 static int drv_ahash_export(struct ahash_request *req, void *out)
