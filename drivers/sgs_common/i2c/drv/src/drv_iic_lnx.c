@@ -80,7 +80,7 @@
 #define MIIC_SUPPORT_RECOVER 0
 #endif
 
-#define MIIC_DMA_DONE_TIMEOUT    (10000) // millseconds
+#define MIIC_DMA_DONE_TIMEOUT    (1000) // millseconds
 #define MIIC_DMA_ALLOC_SIZE      (4096)
 #define MIIC_DMA_MIU_BASE_OFFSET (0x40)
 
