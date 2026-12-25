@@ -58,7 +58,7 @@
 #include "ms_msys.h"
 
 #include "mdrv_system.h"
-#ifdef CONFIG_MS_CPU_FREQ
+#ifdef CONFIG_SSTAR_CPU_FREQ
 #include "tsensor.h"
 #endif
 #include "cam_os_wrapper.h"
@@ -1643,7 +1643,7 @@ static long msys_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
         }
         break;
 #endif
-#ifdef CONFIG_MS_CPU_FREQ
+#ifdef CONFIG_SSTAR_CPU_FREQ
         case IOCTL_MSYS_READ_PM_TSENSOR:
         {
             int temp = ms_get_temp();
@@ -2344,7 +2344,7 @@ static ssize_t dmem_retry_count_show(struct device *dev, struct device_attribute
 DEVICE_ATTR(dmem_retry_count, 0644, dmem_retry_count_show, dmem_retry_count_store);
 #endif // END of CONFIG_MSYS_DMEM_SYSFS_ALL
 
-#ifdef CONFIG_MS_CPU_FREQ
+#ifdef CONFIG_SSTAR_CPU_FREQ
 static ssize_t TEMP_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
     char *str = buf;
@@ -3507,7 +3507,7 @@ static int __init msys_init(void)
     device_create_file(sys_dev.this_device, &dev_attr_PIU_T);
 #endif
 
-#ifdef CONFIG_MS_CPU_FREQ
+#ifdef CONFIG_SSTAR_CPU_FREQ
     device_create_file(sys_dev.this_device, &dev_attr_TEMP_R);
 #endif
 
