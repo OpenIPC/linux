@@ -4705,7 +4705,7 @@ static ssize_t debug_rx_store(struct device *dev, struct device_attribute *attr,
     else if (buf_count == 2)
     {
         debug_level = simple_strtoul(argv[0], NULL, 16);
-        strncpy(protocol, argv[1], sizeof(argv[1]));
+        sscanf(argv[1], "%15s", protocol);
     }
     else
     {
