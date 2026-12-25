@@ -119,7 +119,7 @@ endif
 	@python3 $(srctree)/scripts/ms_bin_option_update_int.py  $(obj)/Image '#IMG_SZ#' $$(stat -c %s $(obj)/Image)
 	#build uImage
 	@xz -z -k -f $(obj)/Image
-	@$(CONFIG_SHELL) $(MKIMAGE) -A arm -O linux -T kernel -C lzma -a ${LD_ADDR} -e ${LD_ADDR} -n 'Linux-$(KERNELRELEASE)' -d $(obj)/Image.xz $(obj)/uImage
+	@$(CONFIG_SHELL) $(MKIMAGE) -A arm -O linux -T kernel -C lzma -a ${LD_ADDR} -e ${LD_ADDR} -n $(UIMAGE_NAME) -d $(obj)/Image.xz $(obj)/uImage
 endif
 endif
 
