@@ -385,13 +385,17 @@ static int sstar_spi_start_transfer(struct spi_device *spi,
 
     if(sstar_spimst->tx_buf != NULL && sstar_spimst->rx_buf != NULL)
     {
-        HAL_MSPI_FullDuplex(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->rx_buf, (u8 *)sstar_spimst->tx_buf, (u16)sstar_spimst->len);
+        err = HAL_MSPI_FullDuplex(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->rx_buf, (u8 *)sstar_spimst->tx_buf, (u32)sstar_spimst->len);
+        if(err)
+        {
+            return -EIO;
+        }
     }
     else if(sstar_spimst->tx_buf != NULL)
     {
         if(sstar_spimst->xfer_dma)
         {
-            err = HAL_MSPI_DMA_Write(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->tx_buf, (u16)sstar_spimst->len);
+            err = HAL_MSPI_DMA_Write(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->tx_buf, (u32)sstar_spimst->len);
             if(err)
             {
                 return -EIO;
@@ -399,7 +403,7 @@ static int sstar_spi_start_transfer(struct spi_device *spi,
         }
         else
         {
-            err = HAL_MSPI_Write(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->tx_buf,(u16)sstar_spimst->len);
+            err = HAL_MSPI_Write(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->tx_buf,(u32)sstar_spimst->len);
             if(err)
             {
                 return -EIO;
@@ -410,7 +414,7 @@ static int sstar_spi_start_transfer(struct spi_device *spi,
     {
         if(sstar_spimst->xfer_dma)
         {
-            err = HAL_MSPI_DMA_Read(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->rx_buf, (u16)sstar_spimst->len);
+            err = HAL_MSPI_DMA_Read(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->rx_buf, (u32)sstar_spimst->len);
             if(err)
             {
                 return -EIO;
@@ -418,7 +422,7 @@ static int sstar_spi_start_transfer(struct spi_device *spi,
         }
         else
         {
-            err = HAL_MSPI_Read(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->rx_buf, (u16)sstar_spimst->len);
+            err = HAL_MSPI_Read(spi->master->bus_num, &sstar_spimst->hal, (u8 *)sstar_spimst->rx_buf, (u32)sstar_spimst->len);
             if(err)
             {
                 return -EIO;
@@ -460,6 +464,7 @@ static int sstar_spi_transfer_one(struct spi_master *master,
     {
         if (tfr->len % sstar_spimst->word_size != 0) {
             mspi_dbgmsg("invalid transfer len\n");
+            err = -EINVAL;
             goto out;
         }
 
@@ -484,6 +489,9 @@ static int sstar_spi_transfer_one(struct spi_master *master,
     }
 
 out:
+    if (err)
+        HAL_MSPI_ChipSelect(&sstar_spimst->hal, ((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH), 0);
+
     /* Clear FIFOs, and disable the HW block */
     mesg->status = err;
     spi_finalize_current_message(master);
