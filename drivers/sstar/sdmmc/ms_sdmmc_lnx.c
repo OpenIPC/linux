@@ -763,27 +763,20 @@ static int _RequestEndProcess(CmdEmType eCmdType, RspErrEmType eErrType, struct 
     else
     {
         pr_sd_main("=> (Err: 0x%04X)", (U16_T)eErrType);
-        nErr = (U32_T) eErrType;
+        nErr = -EIO;
 
-        if(eCmdType != EV_CMDRSP)
+        eErrGrp = Hal_SDMMC_ErrGroup(eErrType);
+
+        switch((U16_T)eErrGrp)
         {
+            case EV_EGRP_TOUT:
+                nErr =  -ETIMEDOUT;
+                break;
 
-            eErrGrp = Hal_SDMMC_ErrGroup(eErrType);
-
-            switch((U16_T)eErrGrp)
-            {
-                case EV_EGRP_TOUT:
-                    nErr =  -ETIMEDOUT;
-                    break;
-
-                case EV_EGRP_COMM:
-                    nErr = -EILSEQ;
-                    bNeedDownLevel = TRUE;
-                    break;
-            }
-
-
-
+            case EV_EGRP_COMM:
+                nErr = -EILSEQ;
+                bNeedDownLevel = (eCmdType != EV_CMDRSP);
+                break;
         }
 
     }
