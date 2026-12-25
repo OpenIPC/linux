@@ -1280,7 +1280,7 @@ int hal_mspi_read(struct hal_mspi *hal, u8 cs, u8 *data, u16 size, u8 cs_keep)
     u16 index            = 0;
     u16 frame_count      = 0;
     u16 last_frame_count = 0;
-    u8  ret              = HAL_MSPI_OK;
+    int ret              = HAL_MSPI_OK;
 
     if (data == NULL)
     {
@@ -1437,7 +1437,7 @@ int hal_mspi_dma_write(struct hal_mspi *hal, u8 cs, u8 *data, u32 size)
     if (!hal->wait_bdma_done || (0 != hal->wait_bdma_done(hal)))
     {
         hal_mspi_err("wait bdma done timeout !!!\r\n");
-        ret = HAL_MSPI_TIMEOUT;
+        ret = -HAL_MSPI_TIMEOUT;
         goto err_out;
     }
 
@@ -1449,6 +1449,10 @@ int hal_mspi_dma_write(struct hal_mspi *hal, u8 cs, u8 *data, u32 size)
     ret = hal_mspi_dma_nohandshake_check(hal);
 
 err_out:
+    if (ret)
+    {
+        drv_bdma_abort((u8)dma_ch, &param);
+    }
     hal_mspi_dma_nohandshake(hal, 0, 1);
 
     HAL_MSPI_WRITE(HAL_MSPI_REG_DMA_ENABLE, 0x00);
@@ -1458,7 +1462,7 @@ err_out:
 
 int hal_mspi_dma_read(struct hal_mspi *hal, u8 cs, u8 *data, u32 size)
 {
-    u8         ret    = 0;
+    int        ret    = 0;
     s8         dma_ch = 0;
     bdma_param param  = {0};
     if (data == NULL)
@@ -1517,7 +1521,7 @@ int hal_mspi_dma_read(struct hal_mspi *hal, u8 cs, u8 *data, u32 size)
     if (!hal->wait_bdma_done || (0 != hal->wait_bdma_done(hal)))
     {
         hal_mspi_err("wait bdma done timeout !!!\r\n");
-        ret = HAL_MSPI_TIMEOUT;
+        ret = -HAL_MSPI_TIMEOUT;
         goto err_out;
     }
 
@@ -1531,6 +1535,10 @@ int hal_mspi_dma_read(struct hal_mspi *hal, u8 cs, u8 *data, u32 size)
     ret = hal_mspi_dma_nohandshake_check(hal);
 
 err_out:
+    if (ret)
+    {
+        drv_bdma_abort((u8)dma_ch, &param);
+    }
     hal_mspi_dma_nohandshake(hal, 0, 0);
     HAL_MSPI_WRITE(HAL_MSPI_REG_DMA_ENABLE, 0x00);
     hal_mspi_unlock();

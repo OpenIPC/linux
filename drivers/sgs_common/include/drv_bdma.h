@@ -173,6 +173,7 @@ bdma_err drv_bdma_initialize(u8 channel);
 bdma_err drv_bdma_uninitialize(u8 channel);
 bdma_err drv_bdma_transfer(u8 channel, bdma_param *param);
 bdma_err drv_bdma_hw_direct_run(u8 channel, bdma_param *param);
+void     drv_bdma_abort(u8 channel, bdma_param *param);
 void     drv_bdma_reset(void);
 
 #endif /* __DRV_BDMA_H__ */

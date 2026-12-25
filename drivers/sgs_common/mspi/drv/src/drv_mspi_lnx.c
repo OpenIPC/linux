@@ -220,7 +220,6 @@ static int drv_mspi_clk_tbl_init(struct spi_master *master, u32 *src_tbl, u32 sr
 
     master->max_speed_hz  = control->mspi_clk_tbl.cfg_tbl[control->mspi_clk_tbl.cfg_tbl_sz - 1].rate;
     master->min_speed_hz  = control->mspi_clk_tbl.cfg_tbl[0].rate;
-    control->max_speed_hz = master->max_speed_hz;
     return 0;
 }
 
@@ -398,37 +397,38 @@ static int drv_mspi_select_dma_clk(u8 u8Channel, struct mspi_control *mspi)
 }
 #endif
 
+static int drv_mspi_set_mode(struct mspi_control *control, struct spi_device *spi)
+{
+    if (control->mode == spi->mode)
+    {
+        return 0;
+    }
+
+    control->mode         = spi->mode;
+    control->hal.cs_level = ((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH);
+
+    hal_mspi_cs_deassert(&control->hal, spi->chip_select, false);
+
+    if (hal_mspi_set_mode(&control->hal, control->mode & (SPI_CPHA | SPI_CPOL))
+        || hal_mspi_set_lsb(&control->hal, (control->mode & SPI_LSB_FIRST) >> 3)
+        || hal_mspi_set_3wire_mode(&control->hal, (control->mode & SPI_3WIRE)))
+    {
+        return -EIO;
+    }
+
+    return 0;
+}
+
 static int drv_mspi_setup(struct spi_device *spi)
 {
     int                  err       = 0;
     u32                  new_clock = 0;
     struct mspi_control *control   = spi_master_get_devdata(spi->master);
 
-    if (control->mode != spi->mode)
+    err = drv_mspi_set_mode(control, spi);
+    if (err)
     {
-        control->mode = spi->mode;
-
-        control->hal.cs_level = ((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH);
-
-        hal_mspi_cs_deassert(&control->hal, spi->chip_select, false);
-
-        err = hal_mspi_set_mode(&control->hal, control->mode & (SPI_CPHA | SPI_CPOL));
-        if (err)
-        {
-            return -EIO;
-        }
-
-        err = hal_mspi_set_lsb(&control->hal, (control->mode & SPI_LSB_FIRST) >> 3);
-        if (err)
-        {
-            return -EIO;
-        }
-
-        err = hal_mspi_set_3wire_mode(&control->hal, (control->mode & SPI_3WIRE));
-        if (err)
-        {
-            return -EIO;
-        }
+        return err;
     }
 
     if (control->max_speed_hz != spi->max_speed_hz)
@@ -474,8 +474,10 @@ static u32 drv_mspi_cache_size_align(u32 size)
 
 static int drv_mspi_transfer(struct spi_device *spi, struct spi_transfer *tfr, u8 cs_keep)
 {
-    int ret = 0;
-
+    int                  ret = 0;
+    u8                   keep;
+    u32                  done, len;
+    bool                 pin_4to3;
     struct mspi_control *control = spi_master_get_devdata(spi->master);
 
     control->tx_buf = tfr->tx_buf;
@@ -488,11 +490,23 @@ static int drv_mspi_transfer(struct spi_device *spi, struct spi_transfer *tfr, u
         if (ret)
         {
             dev_err(&spi->dev, "mspi selsect clock fail\n");
-            return ret;
+            return -EIO;
         }
     }
 
-    hal_mspi_cs_assert(&control->hal, spi->chip_select, cs_keep);
+    while (CamOsTsemTimedDown(&control->mspi_done_sem, 0) == CAM_OS_OK)
+        ;
+    while (CamOsTsemTimedDown(&control->bdma_done_sem, 0) == CAM_OS_OK)
+        ;
+
+    pin_4to3 = control->pin_4to3 && !control->tx_buf && control->rx_buf;
+    if (pin_4to3)
+    {
+#ifdef CONFIG_SGS_GPIO
+        drv_gpio_pad_val_set(control->mosi_pad, PINMUX_FOR_GPIO_MODE);
+        drv_gpio_pad_odn(control->mosi_pad);
+#endif
+    }
 
     /*
      * Document/spi/spi-summary:
@@ -502,67 +516,65 @@ static int drv_mspi_transfer(struct spi_device *spi, struct spi_transfer *tfr, u
      * duplex (one pointer is NULL) transfers;
      */
 
-    if (control->tx_buf != NULL && control->rx_buf != NULL)
+    for (done = 0; done < control->len && !ret; done += len)
     {
-        hal_mspi_full_duplex(&control->hal, spi->chip_select, (u8 *)control->rx_buf, (u8 *)control->tx_buf,
-                             (u16)control->len, cs_keep);
-    }
-    else if (control->tx_buf != NULL)
-    {
-        if (control->xfer_dma)
+        u8 *tx = control->tx_buf ? (u8 *)control->tx_buf + done : NULL;
+        u8 *rx = control->rx_buf ? control->rx_buf + done : NULL;
+
+        len  = min_t(u32, control->len - done, MSPI_DMA_ALLOC_SIZE);
+        keep = cs_keep || done + len < control->len;
+
+        hal_mspi_cs_assert(&control->hal, spi->chip_select, keep);
+
+        if (tx && rx)
         {
-            if (control->len > MSPI_DMA_ALLOC_SIZE)
+            ret = hal_mspi_full_duplex(&control->hal, spi->chip_select, rx, tx, len, keep);
+        }
+        else if (tx)
+        {
+            if (control->xfer_dma)
             {
-                dev_err(&spi->dev, "sent data is greater than MSPI_DMA_ALLOC_SIZE\n");
-                return -EIO;
+                control->hal.size = drv_mspi_cache_size_align(len);
+                memcpy(control->buffer, tx, len);
+                ret = hal_mspi_dma_write(&control->hal, spi->chip_select, control->buffer, len);
             }
-            control->hal.size = (u32)drv_mspi_cache_size_align(control->len);
-
-            memcpy(control->buffer, control->tx_buf, control->len);
-
-            ret = hal_mspi_dma_write(&control->hal, spi->chip_select, (u8 *)control->buffer, (u32)control->len);
+            else
+            {
+                ret = hal_mspi_write(&control->hal, spi->chip_select, tx, len, keep);
+            }
         }
-        else
+        else if (rx)
         {
-            ret = hal_mspi_write(&control->hal, spi->chip_select, (u8 *)control->tx_buf, (u32)control->len, cs_keep);
+            if (control->xfer_dma)
+            {
+                control->hal.size = drv_mspi_cache_size_align(len);
+                ret               = hal_mspi_dma_read(&control->hal, spi->chip_select, control->buffer, len);
+                if (!ret)
+                {
+                    memcpy(rx, control->buffer, len);
+                }
+            }
+            else
+            {
+                ret = hal_mspi_read(&control->hal, spi->chip_select, rx, len, keep);
+            }
         }
     }
-    else if (control->rx_buf != NULL)
+
+    if (pin_4to3)
     {
-        if (control->pin_4to3)
-        {
 #ifdef CONFIG_SGS_GPIO
-            drv_gpio_pad_val_set(control->mosi_pad, PINMUX_FOR_GPIO_MODE);
-            drv_gpio_pad_odn(control->mosi_pad);
+        drv_gpio_pad_val_set(control->mosi_pad, control->mosi_mode);
 #endif
-        }
-        if (control->xfer_dma)
-        {
-            if (control->len > MSPI_DMA_ALLOC_SIZE)
-            {
-                dev_err(&spi->dev, "received data is greater than MSPI_DMA_ALLOC_SIZE\n");
-                return -EIO;
-            }
-            control->hal.size = (u32)drv_mspi_cache_size_align(control->len);
-            ret = hal_mspi_dma_read(&control->hal, spi->chip_select, (u8 *)control->buffer, (u32)control->len);
-            if (!ret)
-            {
-                memcpy(control->rx_buf, control->buffer, control->len);
-            }
-        }
-        else
-        {
-            ret = hal_mspi_read(&control->hal, spi->chip_select, (u8 *)control->rx_buf, (u32)control->len, cs_keep);
-        }
-        if (control->pin_4to3)
-        {
-#ifdef CONFIG_SGS_GPIO
-            drv_gpio_pad_val_set(control->mosi_pad, control->mosi_mode);
-#endif
-        }
     }
 
-    hal_mspi_cs_deassert(&control->hal, spi->chip_select, cs_keep);
+    if (ret)
+    {
+        dev_err(&spi->dev, "mspi transfer failed: %d\n", ret);
+        ret = -EIO;
+    }
+
+    hal_mspi_cs_deassert(&control->hal, spi->chip_select, cs_keep && !ret);
     return ret;
 }
 
@@ -575,6 +587,12 @@ static int drv_mspi_transfer_one(struct spi_master *master, struct spi_message *
     struct spi_device *  spi     = mesg->spi;
     struct mspi_control *control = spi_master_get_devdata(master);
 
+    ret = drv_mspi_set_mode(control, spi);
+    if (ret)
+    {
+        goto out;
+    }
+
     list_for_each_entry(tfr, &mesg->transfers, transfer_list)
     {
         if (control->bits_per_word != tfr->bits_per_word)
@@ -584,6 +602,7 @@ static int drv_mspi_transfer_one(struct spi_master *master, struct spi_message *
             control->hal.bits_per_word = tfr->bits_per_word;
             if (tfr->bits_per_word > HAL_MSPI_MAX_SUPPORT_BITS)
             {
+                ret = -EINVAL;
                 goto out;
             }
             else if (tfr->bits_per_word > 8)
@@ -599,6 +618,7 @@ static int drv_mspi_transfer_one(struct spi_master *master, struct spi_message *
 
         if (tfr->len % control->word_size != 0)
         {
+            ret = -EINVAL;
             goto out;
         }
 
@@ -611,6 +631,7 @@ static int drv_mspi_transfer_one(struct spi_master *master, struct spi_message *
             }
             else
             {
+                ret = -EINVAL;
                 goto out;
             }
         }
@@ -626,6 +647,11 @@ static int drv_mspi_transfer_one(struct spi_master *master, struct spi_message *
     }
 
 out:
+    if (ret)
+    {
+        hal_mspi_cs_deassert(&control->hal, spi->chip_select, false);
+    }
+
     /* Clear FIFOs, and disable the HW block */
     mesg->status = ret;
     spi_finalize_current_message(master);

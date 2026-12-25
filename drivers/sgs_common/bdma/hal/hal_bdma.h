@@ -41,6 +41,7 @@ void         hal_bdma_get_msg(struct hal_bdma *hal, struct bdma_debug *debug_msg
 void         hal_bdma_clear_int(struct hal_bdma *hal);
 u8           hal_bdma_check_int(struct hal_bdma *hal);
 void         hal_bdma_clear_done(struct hal_bdma *hal);
+void         hal_bdma_stop(struct hal_bdma *hal);
 u8           hal_bdma_check_state(struct hal_bdma *hal);
 u8           hal_bdma_check_done(struct hal_bdma *hal);
 void         hal_bdma_set_irq(struct hal_bdma *hal, u8 enable);
