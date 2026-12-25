@@ -893,6 +893,41 @@ void mdrv_spinand_setup_by_default(struct spinand_handle *handle)
 #endif
 }
 
+static void drv_spinand_complete_profile(spinand_sni_t *sni)
+{
+    static const u8        id_w25m02gv[] = {0xEF, 0xAB, 0x21};
+    spinand_ext_profile_t *profile       = &sni->spinand_ext_info.profile;
+    flash_cmd_set_t *      blocks        = &profile->ext_config.protect_status.blockStatus.blocks;
+
+    if (profile->access.read.command)
+        return;
+
+    profile->access.read.command       = SPI_NAND_CMD_RFC;
+    profile->access.read.address_bytes = 2;
+    profile->access.read.dummy         = SPI_NAND_CMD_RFC_DUMMY;
+    profile->access.program.command    = SPI_NAND_CMD_PL;
+    profile->access.random.command     = SPI_NAND_CMD_RPL;
+
+    if (!profile->max_wait_time)
+        profile->max_wait_time = 500000;
+
+    if (!blocks->data_bytes)
+    {
+        blocks->address    = SPI_NAND_REG_PROT;
+        blocks->data_bytes = 1;
+        blocks->value      = 0x78;
+        profile->flags |= SPINAND_ALL_LOCK;
+    }
+
+    if (sni->spinand_info.id_byte_cnt == sizeof(id_w25m02gv)
+        && !memcmp(sni->spinand_info.id, id_w25m02gv, sizeof(id_w25m02gv)))
+    {
+        profile->flags |= SPINAND_MULTI_DIES;
+        profile->ext_config.die_config.die_size         = 0x10000;
+        profile->ext_config.die_config.die_code.command = 0xC2;
+    }
+}
+
 u8 mdrv_spinand_setup_by_sni(struct spinand_handle *handle)
 {
     spinand_info_t *         info        = NULL;
@@ -904,6 +939,8 @@ u8 mdrv_spinand_setup_by_sni(struct spinand_handle *handle)
 
     if (!handle->sni)
         return ERR_SPINAND_INVALID;
+
+    drv_spinand_complete_profile(handle->sni);
 
     info        = &handle->sni->spinand_info;
     ext_info    = &handle->sni->spinand_ext_info;
