@@ -25,6 +25,8 @@ s32 CamI2cOpen(tI2cHandle *handle, u8 port_num)
 
 #elif defined(__KERNEL__)
     handle->pAdapter = (void *)i2c_get_adapter(port_num);
+    if (!handle->pAdapter)
+        return -ENODEV;
 
 #endif
     return 0;
@@ -35,6 +37,9 @@ s32 CamI2cTransfer(tI2cHandle *handle, tI2cMsg *msgs, u32 msg_num)
 #if defined(__RTK_OS__)
 
 #elif defined(__KERNEL__)
+    if (!handle->pAdapter)
+        return -ENODEV;
+
     return i2c_transfer((struct i2c_adapter *)handle->pAdapter, msgs, msg_num);
 
 #endif
@@ -45,6 +50,9 @@ s32 CamI2cAsyncTransfer(tI2cHandle *handle, tI2cMsg *msgs, u32 msg_num)
 #if defined(__RTK_OS__)
 
 #elif defined(__KERNEL__)
+    if (!handle->pAdapter)
+        return -ENODEV;
+
     return sstar_i2c_master_async_xfer((struct i2c_adapter *)handle->pAdapter, msgs, msg_num);
 #endif
 }
@@ -55,6 +63,11 @@ s32 CamI2cClose(tI2cHandle *handle)
     handle->nPortNum = (-1);
 
 #elif defined(__KERNEL__)
+    if (handle->pAdapter)
+    {
+        i2c_put_adapter((struct i2c_adapter *)handle->pAdapter);
+        handle->pAdapter = NULL;
+    }
 
 #endif
     return 0;
@@ -63,6 +76,9 @@ s32 CamI2cClose(tI2cHandle *handle)
 s32 CamI2cSetAsyncCb(tI2cHandle *handle, sstar_i2c_async_calbck calbck, void *reserved)
 {
     s32 ret = 0;
+
+    if (!handle->pAdapter)
+        return -ENODEV;
 
     sstar_i2c_async_cb_set((struct i2c_adapter *)handle->pAdapter, calbck, reserved);
 
@@ -76,6 +92,9 @@ s32 CamI2cWnWrite(tI2cHandle *handle, tI2cMsg *msgs, u32 msg_num, u32 wn_len, u1
 #elif defined(__KERNEL__)
     s32 ret = 0;
 
+    if (!handle->pAdapter)
+        return -ENODEV;
+
     ret |= sstar_i2c_wnwrite_xfer((struct i2c_adapter *)handle->pAdapter, msgs, msg_num, wn_len, wait_cnt);
 
     return ret;
@@ -87,6 +106,9 @@ s32 CamI2cWnAsyncWrite(tI2cHandle *handle, tI2cMsg *msgs, u32 msg_num, u32 wn_le
 
 #elif defined(__KERNEL__)
     s32 ret = 0;
+
+    if (!handle->pAdapter)
+        return -ENODEV;
 
     ret |= sstar_i2c_wnwrite_async_xfer((struct i2c_adapter *)handle->pAdapter, msgs, msg_num, wn_len, wait_cnt);
 
