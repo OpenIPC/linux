@@ -777,7 +777,7 @@ static s32 hal_i2c_send_byte(struct hal_i2c_ctrl *para_hal_ctrl, const u8 para_v
         return 0;
     }
     hal_i2c_intr_clr(para_hal_ctrl);
-    dmsg_i2c_halerr("i2c-%d no ack!\n", para_hal_ctrl->group);
+    dmsg_i2c_halwarn("i2c-%d no ack!\n", para_hal_ctrl->group);
     return -HAL_I2C_RETRY;
 }
 
@@ -903,13 +903,13 @@ static s32 hal_i2c_dma_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr
 
     if (dma_transfer_cnt != para_len)
     {
-        dmsg_i2c_halerr("i2c-%d err dma write transform len:%d != para_len:%d\n", para_hal_ctrl->group,
-                        dma_transfer_cnt, para_len);
+        dmsg_i2c_halwarn("i2c-%d err dma write transform len:%d != para_len:%d\n", para_hal_ctrl->group,
+                         dma_transfer_cnt, para_len);
         return -HAL_I2C_WRITE;
     }
     if (hal_i2c_ack_chk(para_hal_ctrl))
     {
-        dmsg_i2c_halerr("i2c-%d err dma write transform get an nak\n", para_hal_ctrl->group);
+        dmsg_i2c_halwarn("i2c-%d err dma write transform get an nak\n", para_hal_ctrl->group);
         return -HAL_I2C_WRITE;
     }
     dmsg_i2c_halwarn("DMA WRITE SUCCESS DONE\n");
@@ -971,8 +971,8 @@ static s32 hal_i2c_riu_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr
         ret |= hal_i2c_send_byte(para_hal_ctrl, para_slvadr);
         if (ret < 0)
         {
-            dmsg_i2c_halerr("i2c-%d send slave addr|write = 0x%04x nack err %d\n", para_hal_ctrl->group, para_slvadr,
-                            ret);
+            dmsg_i2c_halwarn("i2c-%d send slave addr|write = 0x%04x nack err %d\n", para_hal_ctrl->group, para_slvadr,
+                             ret);
             goto err_rtn;
         }
     }
@@ -980,7 +980,7 @@ static s32 hal_i2c_riu_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr
     ret |= hal_i2c_send_buf(para_hal_ctrl, para_pdata, para_len);
     if (ret < 0)
     {
-        dmsg_i2c_halerr("i2c-%d write send data err %d\n", para_hal_ctrl->group, ret);
+        dmsg_i2c_halwarn("i2c-%d write send data err %d\n", para_hal_ctrl->group, ret);
         goto err_rtn;
     }
     dmsg_i2c_halwarn("FIFO MODE WRITE SUCCESS DONE\n");
@@ -1030,13 +1030,13 @@ static s32 hal_i2c_dma_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr,
 
     if (dma_transfer_cnt != para_len)
     {
-        dmsg_i2c_halerr("i2c-%d dma read transform len:%d != para_len:%d err\n", para_hal_ctrl->group, dma_transfer_cnt,
-                        para_len);
+        dmsg_i2c_halwarn("i2c-%d dma read transform len:%d != para_len:%d err\n", para_hal_ctrl->group, dma_transfer_cnt,
+                         para_len);
         return -HAL_I2C_READ;
     }
     if (hal_i2c_ack_chk(para_hal_ctrl))
     {
-        dmsg_i2c_halerr("i2c-%d err dma write transform get an nak\n", para_hal_ctrl->group);
+        dmsg_i2c_halwarn("i2c-%d err dma write transform get an nak\n", para_hal_ctrl->group);
         return -HAL_I2C_WRITE;
     }
     hal_i2c_cache_invalidate(dma_virt_addr, hal_i2c_cache_line_size_align(para_len));
@@ -1087,8 +1087,8 @@ static s32 hal_i2c_riu_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr,
         ret |= hal_i2c_send_byte(para_hal_ctrl, para_slvadr);
         if (ret)
         {
-            dmsg_i2c_halerr("i2c-%d send slave addr|read = 0x%04x nack from slave err %d\n", para_hal_ctrl->group,
-                            para_slvadr, ret);
+            dmsg_i2c_halwarn("i2c-%d send slave addr|read = 0x%04x nack from slave err %d\n", para_hal_ctrl->group,
+                             para_slvadr, ret);
             goto err_rtn;
         }
     }
@@ -1501,13 +1501,13 @@ s32 hal_i2c_wn_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr, u8 *pa
     dma_transfer_cnt = hal_i2c_dma_trans_cnt(para_hal_ctrl);
     if (dma_transfer_cnt != para_len)
     {
-        dmsg_i2c_halerr("i2c-%d err dma write transform len:%d != para_len:%d\n", para_hal_ctrl->group,
-                        dma_transfer_cnt, para_len);
+        dmsg_i2c_halwarn("i2c-%d err dma write transform len:%d != para_len:%d\n", para_hal_ctrl->group,
+                         dma_transfer_cnt, para_len);
         return -HAL_I2C_WRITE;
     }
     if (hal_i2c_ack_chk(para_hal_ctrl))
     {
-        dmsg_i2c_halerr("i2c-%d err dma write transform get an nak\n", para_hal_ctrl->group);
+        dmsg_i2c_halwarn("i2c-%d err dma write transform get an nak\n", para_hal_ctrl->group);
         return -HAL_I2C_WRITE;
     }
 

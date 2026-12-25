@@ -1204,7 +1204,7 @@ static s32 drv_i2c_master_xfer(struct i2c_adapter *para_adapter, struct i2c_msg 
     if (ret)
     {
         hal_i2c_debug(&i2c_ctrl->hal_i2c, AFTER_NAK);
-        err_msg("i2c-%d xfer error: %d\n", para_adapter->nr, ret);
+        dbg_msg("i2c-%d xfer error: %d\n", para_adapter->nr, ret);
         para_num = -1;
     }
     else
