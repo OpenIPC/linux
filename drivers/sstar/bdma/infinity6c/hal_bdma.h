@@ -124,5 +124,6 @@ typedef struct
 HalBdmaErr_e HalBdma_Initialize(u8 u8DmaCh);
 HalBdmaErr_e HalBdma_Transfer(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam);
 HalBdmaErr_e HalBdma_WaitTransferDone(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam);
+void         HalBdma_Abort(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam);
 
 #endif // __HAL_BDMA_H__

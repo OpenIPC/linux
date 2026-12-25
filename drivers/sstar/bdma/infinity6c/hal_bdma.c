@@ -463,3 +463,22 @@ HalBdmaErr_e HalBdma_WaitTransferDone(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam)
 
     return HAL_BDMA_PROC_DONE;
 }
+
+void HalBdma_Abort(u8 u8DmaCh, HalBdmaParam_t *ptBdmaParam)
+{
+    struct sstar_bdma_t *bdma = &sstar_bdmas[BDMA_CHN_GET_GROUP(u8DmaCh)][BDMA_CHN_GET_GROUPCHN(u8DmaCh)];
+    unsigned long        flags;
+
+    local_irq_save(flags);
+    if (bdma->bdma_init && !bdma->bdma_free && bdma->bdma_parm == ptBdmaParam)
+    {
+        bdma->bdma_base->reg_ch0_int_en   = 0;
+        bdma->bdma_base->reg_ch0_stop     = 1;
+        bdma->bdma_base->reg_ch0_int_bdma = 1;
+        bdma->bdma_base->reg_ch0_done     = 1;
+        bdma->bdma_free                   = TRUE;
+        CamOsTsemUp(&bdma->bdma_sem);
+    }
+    local_irq_restore(flags);
+}
+EXPORT_SYMBOL(HalBdma_Abort);

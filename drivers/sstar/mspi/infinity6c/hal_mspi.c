@@ -825,11 +825,11 @@ err_out:
     return errnum;
 }
 
-u8 HAL_MSPI_FullDuplex(u8 u8Channel, struct mspi_hal *mspi, u8 *rx_buff, u8 *tx_buff, u16 u16Size)
+u8 HAL_MSPI_FullDuplex(u8 u8Channel, struct mspi_hal *mspi, u8 *rx_buff, u8 *tx_buff, u32 u32Size)
 {
-    u16 u16Index            = 0;
-    u16 u16TempFrameCnt     = 0;
-    u16 u16TempLastFrameCnt = 0;
+    u32 u32Index            = 0;
+    u32 u32TempFrameCnt     = 0;
+    u32 u32TempLastFrameCnt = 0;
     u8  ret                 = E_MSPI_OK;
 
     if (rx_buff == NULL || tx_buff == NULL)
@@ -837,23 +837,23 @@ u8 HAL_MSPI_FullDuplex(u8 u8Channel, struct mspi_hal *mspi, u8 *rx_buff, u8 *tx_
         return E_MSPI_NULL;
     }
 
-    u16TempFrameCnt     = u16Size / MAX_WRITE_BUF_SIZE; // Cut data to frame by max frame size
-    u16TempLastFrameCnt = u16Size % MAX_WRITE_BUF_SIZE; // Last data less than a MAX_WRITE_BUF_SIZE fame
+    u32TempFrameCnt     = u32Size / MAX_WRITE_BUF_SIZE; // Cut data to frame by max frame size
+    u32TempLastFrameCnt = u32Size % MAX_WRITE_BUF_SIZE; // Last data less than a MAX_WRITE_BUF_SIZE fame
 
-    for (u16Index = 0; u16Index < u16TempFrameCnt; u16Index++)
+    for (u32Index = 0; u32Index < u32TempFrameCnt; u32Index++)
     {
-        ret = HAL_MSPI_FullDuplexBuf(mspi, rx_buff + u16Index * MAX_READ_BUF_SIZE,
-                                     tx_buff + u16Index * MAX_WRITE_BUF_SIZE, MAX_WRITE_BUF_SIZE);
+        ret = HAL_MSPI_FullDuplexBuf(mspi, rx_buff + u32Index * MAX_READ_BUF_SIZE,
+                                     tx_buff + u32Index * MAX_WRITE_BUF_SIZE, MAX_WRITE_BUF_SIZE);
         if (ret)
         {
             return E_MSPI_OPERATION_ERROR;
         }
     }
 
-    if (u16TempLastFrameCnt)
+    if (u32TempLastFrameCnt)
     {
-        ret = HAL_MSPI_FullDuplexBuf(mspi, rx_buff + u16TempFrameCnt * MAX_READ_BUF_SIZE,
-                                     tx_buff + u16TempFrameCnt * MAX_WRITE_BUF_SIZE, u16TempLastFrameCnt);
+        ret = HAL_MSPI_FullDuplexBuf(mspi, rx_buff + u32TempFrameCnt * MAX_READ_BUF_SIZE,
+                                     tx_buff + u32TempFrameCnt * MAX_WRITE_BUF_SIZE, u32TempLastFrameCnt);
     }
 
     if (ret)
@@ -863,11 +863,11 @@ u8 HAL_MSPI_FullDuplex(u8 u8Channel, struct mspi_hal *mspi, u8 *rx_buff, u8 *tx_
     return E_MSPI_OK;
 }
 
-u8 HAL_MSPI_Write(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u16 u16Size)
+u8 HAL_MSPI_Write(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size)
 {
-    u16 u16Index            = 0;
-    u16 u16TempFrameCnt     = 0;
-    u16 u16TempLastFrameCnt = 0;
+    u32 u32Index            = 0;
+    u32 u32TempFrameCnt     = 0;
+    u32 u32TempLastFrameCnt = 0;
     u8  ret                 = E_MSPI_OK;
 
     if (pData == NULL)
@@ -875,21 +875,21 @@ u8 HAL_MSPI_Write(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u16 u16Size)
         return E_MSPI_NULL;
     }
 
-    u16TempFrameCnt     = u16Size / MAX_WRITE_BUF_SIZE; // Cut data to frame by max frame size
-    u16TempLastFrameCnt = u16Size % MAX_WRITE_BUF_SIZE; // Last data less than a MAX_WRITE_BUF_SIZE fame
+    u32TempFrameCnt     = u32Size / MAX_WRITE_BUF_SIZE; // Cut data to frame by max frame size
+    u32TempLastFrameCnt = u32Size % MAX_WRITE_BUF_SIZE; // Last data less than a MAX_WRITE_BUF_SIZE fame
 
-    for (u16Index = 0; u16Index < u16TempFrameCnt; u16Index++)
+    for (u32Index = 0; u32Index < u32TempFrameCnt; u32Index++)
     {
-        ret = HAL_MSPI_WriteBuf(mspi, pData + u16Index * MAX_WRITE_BUF_SIZE, MAX_WRITE_BUF_SIZE);
+        ret = HAL_MSPI_WriteBuf(mspi, pData + u32Index * MAX_WRITE_BUF_SIZE, MAX_WRITE_BUF_SIZE);
         if (ret)
         {
             return E_MSPI_OPERATION_ERROR;
         }
     }
 
-    if (u16TempLastFrameCnt)
+    if (u32TempLastFrameCnt)
     {
-        ret = HAL_MSPI_WriteBuf(mspi, pData + u16TempFrameCnt * MAX_WRITE_BUF_SIZE, u16TempLastFrameCnt);
+        ret = HAL_MSPI_WriteBuf(mspi, pData + u32TempFrameCnt * MAX_WRITE_BUF_SIZE, u32TempLastFrameCnt);
     }
 
     if (ret)
@@ -899,13 +899,13 @@ u8 HAL_MSPI_Write(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u16 u16Size)
     return E_MSPI_OK;
 }
 
-u8 HAL_MSPI_Read(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u16 u16Size)
+u8 HAL_MSPI_Read(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size)
 {
     // MSPI_ErrorNo errorno = E_MSPI_OK;
 
-    u16 u16Index            = 0;
-    u16 u16TempFrameCnt     = 0;
-    u16 u16TempLastFrameCnt = 0;
+    u32 u32Index            = 0;
+    u32 u32TempFrameCnt     = 0;
+    u32 u32TempLastFrameCnt = 0;
     u8  ret                 = E_MSPI_OK;
 
     if (pData == NULL)
@@ -913,19 +913,19 @@ u8 HAL_MSPI_Read(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u16 u16Size)
         return E_MSPI_NULL;
     }
 
-    u16TempFrameCnt     = u16Size / MAX_WRITE_BUF_SIZE; // Cut data to frame by max frame size
-    u16TempLastFrameCnt = u16Size % MAX_WRITE_BUF_SIZE; // Last data less than a MAX_WRITE_BUF_SIZE fame
-    for (u16Index = 0; u16Index < u16TempFrameCnt; u16Index++)
+    u32TempFrameCnt     = u32Size / MAX_WRITE_BUF_SIZE; // Cut data to frame by max frame size
+    u32TempLastFrameCnt = u32Size % MAX_WRITE_BUF_SIZE; // Last data less than a MAX_WRITE_BUF_SIZE fame
+    for (u32Index = 0; u32Index < u32TempFrameCnt; u32Index++)
     {
-        ret = HAL_MSPI_ReadBuf(mspi, pData + u16Index * MAX_WRITE_BUF_SIZE, MAX_WRITE_BUF_SIZE);
+        ret = HAL_MSPI_ReadBuf(mspi, pData + u32Index * MAX_WRITE_BUF_SIZE, MAX_WRITE_BUF_SIZE);
         if (ret)
         {
             return E_MSPI_OPERATION_ERROR;
         }
     }
-    if (u16TempLastFrameCnt)
+    if (u32TempLastFrameCnt)
     {
-        ret = HAL_MSPI_ReadBuf(mspi, pData + u16TempFrameCnt * MAX_WRITE_BUF_SIZE, u16TempLastFrameCnt);
+        ret = HAL_MSPI_ReadBuf(mspi, pData + u32TempFrameCnt * MAX_WRITE_BUF_SIZE, u32TempLastFrameCnt);
     }
     if (ret)
     {
@@ -977,7 +977,8 @@ u8 HAL_MSPI_DMA_Write(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Siz
     if (HAL_BDMA_PROC_DONE != HalBdma_Transfer(u8DmaCh, &tBdmaParam))
     {
         mspi_errmsg("bdma set fail wr\n");
-        return E_MSPI_ERR;
+        errnum = E_MSPI_ERR;
+        goto err_out;
     }
     errnum = HAL_MSPI_Trigger(mspi);
     if (errnum)
@@ -986,6 +987,10 @@ u8 HAL_MSPI_DMA_Write(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Siz
     }
 
 err_out:
+    if (errnum)
+    {
+        HalBdma_Abort(u8DmaCh, &tBdmaParam);
+    }
     MSPI_WRITE(MSPI_DMA_ENABLE, 0x00);
     HAL_MSPI_Unlock();
     return errnum;
@@ -1034,7 +1039,8 @@ u8 HAL_MSPI_DMA_Read(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size
     if (HAL_BDMA_PROC_DONE != HalBdma_Transfer(u8DmaCh, &tBdmaParam))
     {
         mspi_errmsg("bdma set fail rd\n");
-        return E_MSPI_ERR;
+        errnum = E_MSPI_ERR;
+        goto err_out;
     }
 
     Chip_Inv_Cache_Range((void *)pData, u32Size);
@@ -1047,6 +1053,10 @@ u8 HAL_MSPI_DMA_Read(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size
     Chip_Inv_Cache_Range((void *)pData, u32Size);
 
 err_out:
+    if (errnum)
+    {
+        HalBdma_Abort(u8DmaCh, &tBdmaParam);
+    }
     MSPI_WRITE(MSPI_DMA_ENABLE, 0x00);
     HAL_MSPI_Unlock();
     return errnum;
