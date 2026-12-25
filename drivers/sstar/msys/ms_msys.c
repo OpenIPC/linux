@@ -1722,7 +1722,7 @@ s64 CPUCost(ktime_t *oldt)
 
 static int test_para_in(const char *buf, struct user_para *data_in)
 {
-    sscanf(buf, "%s %llu %u %u", data_in->user_name, &data_in->user_time, &data_in->user_per, &data_in->user_switch);
+    sscanf(buf, "%14s %llu %u %u", data_in->user_name, &data_in->user_time, &data_in->user_per, &data_in->user_switch);
     if (data_in->user_per <= 0 || data_in->user_per > 100)
     {
         printk("The percent number error\n");
@@ -1995,7 +1995,7 @@ static ssize_t irq_control_store(struct device *dev, struct device_attribute *at
         static struct task_struct *irq_task[LOADTASK_SIZE];
         static struct irq_para     recv_para, task_para[LOADTASK_SIZE];
         char                       irq_name[15];
-        sscanf(buf, "%s %u %u %u %u", irq_name, &recv_para.time_min, &recv_para.time_max, &recv_para.time_sleep,
+        sscanf(buf, "%14s %u %u %u %u", irq_name, &recv_para.time_min, &recv_para.time_max, &recv_para.time_sleep,
                &recv_para.flag);
         if (recv_para.time_min >= recv_para.time_max)
         {
@@ -2062,7 +2062,7 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
         size_t         len;
         int            error = 0;
         char           name[32];
-        unsigned int   size, need_size;
+        unsigned int   size = 0, need_size;
         const char *   str      = buf;
         MSYS_DMEM_INFO mem_info = {0};
         memset(mem_info.name, 0, 32);
@@ -2070,9 +2070,9 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
         /* parsing input data */
         need_size = msys_miu_check_cmd(buf);
         if (need_size)
-            sscanf(buf, "%s %d", name, &size);
+            sscanf(buf, "%31s %d", name, &size);
         else
-            sscanf(buf, "%s", name);
+            sscanf(buf, "%31s", name);
 
         while (*str && !isspace(*str))
             str++;
@@ -3124,7 +3124,11 @@ static ssize_t mux_verify_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if (sscanf(buf, "%hhd %x", &gpioid, &padmode) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, padmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, padmode_str) != 2)
+            {
+                scnprintf(mux_string, sizeof(mux_string), "Format Invalid\n");
+                return n;
+            }
             if (sstar_gpio_name_to_num(gpioid_str, &gpioid))
             {
                 scnprintf(mux_string, sizeof(mux_string), "Name Invalid\n");
@@ -3181,7 +3185,11 @@ static ssize_t mux_modify_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if (sscanf(buf, "%hhd %x", &gpioid, &padmode) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, padmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, padmode_str) != 2)
+            {
+                scnprintf(mux_string, sizeof(mux_string), "Format Invalid\n");
+                return n;
+            }
             if (sstar_gpio_name_to_num(gpioid_str, &gpioid))
             {
                 scnprintf(mux_string, sizeof(mux_string), "Name Invalid\n");
@@ -3194,7 +3202,11 @@ static ssize_t mux_modify_store(struct device *dev, struct device_attribute *att
             }
         }
 
-        sstar_gpio_pad_val_set((unsigned char)gpioid, (unsigned int)padmode);
+        if (sstar_gpio_pad_val_set((unsigned char)gpioid, (unsigned int)padmode))
+        {
+            scnprintf(mux_string, sizeof(mux_string), "Pad can not take this mode\n");
+            return n;
+        }
         mux_success = 1;
     }
     return n;
@@ -3253,7 +3265,7 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
         gpio_success = 0;
         /* parsing input data */
 
-        if (sscanf(buf, "%hhd %s", &gpioid, pullmode_str) == 1)
+        if (sscanf(buf, "%hhd %31s", &gpioid, pullmode_str) == 1)
         {
             if (sstar_gpio_pull_status(gpioid, &gpio_pull_status))
             {
@@ -3266,7 +3278,7 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
                 return n;
             }
         }
-        else if (sscanf(buf, "%s %s", gpioid_str, pullmode_str) == 1)
+        else if (sscanf(buf, "%31s %31s", gpioid_str, pullmode_str) == 1)
         {
             if (sstar_gpio_name_to_num(gpioid_str, &gpioid))
             {
@@ -3287,10 +3299,10 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
                 }
             }
         }
-        else if (sscanf(buf, "%hhd %s", &gpioid, pullmode_str) == 2)
+        else if (sscanf(buf, "%hhd %31s", &gpioid, pullmode_str) == 2)
         {
         }
-        else if (sscanf(buf, "%s %s", gpioid_str, pullmode_str) == 2)
+        else if (sscanf(buf, "%31s %31s", gpioid_str, pullmode_str) == 2)
         {
             if (sstar_gpio_name_to_num(gpioid_str, &gpioid))
             {
@@ -3393,7 +3405,7 @@ static ssize_t gpio_drive_store(struct device *dev, struct device_attribute *att
                 return n;
             }
         }
-        else if (sscanf(buf, "%s %d", gpioid_str, &drivelvl) == 1)
+        else if (sscanf(buf, "%31s %d", gpioid_str, &drivelvl) == 1)
         {
             if (sstar_gpio_name_to_num(gpioid_str, &gpioid))
             {
@@ -3421,7 +3433,7 @@ static ssize_t gpio_drive_store(struct device *dev, struct device_attribute *att
                 sstar_gpio_drv_get(gpioid, &gpio_driving_level);
             }
         }
-        else if (sscanf(buf, "%s %d", gpioid_str, &drivelvl) == 2)
+        else if (sscanf(buf, "%31s %d", gpioid_str, &drivelvl) == 2)
         {
             if (sstar_gpio_name_to_num(gpioid_str, &gpioid))
             {
