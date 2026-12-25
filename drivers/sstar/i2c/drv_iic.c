@@ -78,6 +78,7 @@
 #endif
 
 #define MIIC_DMA_DONE_TIMEOUT    (10000) // millseconds
+#define MIIC_XFER_TIMEOUT_MIN    (1000)
 #define MIIC_DMA_ALLOC_SIZE      (4096)
 #define MIIC_DMA_MIU_BASE_OFFSET (0x40)
 
@@ -113,6 +114,7 @@ struct i2c_control
     struct i2c_bus_recovery_info rinfo;
 #endif
     struct hal_i2c_ctrl  hal_i2c;
+    u32                  dma_timeout;
     struct i2c_async_msg async_msg;
     struct device *      dev;
     struct device *      sysdev;
@@ -392,7 +394,7 @@ static s32 sstar_i2c_dma_callback(void *para_i2c_base)
         return HAL_I2C_OK;
     }
 
-    timeout = wait_for_completion_timeout(&i2c_ctrl->complete, msecs_to_jiffies(MIIC_DMA_DONE_TIMEOUT));
+    timeout = wait_for_completion_timeout(&i2c_ctrl->complete, msecs_to_jiffies(i2c_ctrl->dma_timeout));
     if (!timeout)
     {
         err_msg("i2c-%d DMA TIMEOUT!\n", hal_ctrl->group);
@@ -731,6 +733,7 @@ static s32 sstar_i2c_probe(struct platform_device *para_pdev)
     /*master mode and base addr*/
     io_addr                                           = (void *)(IO_ADDRESS(resource_msg->start));
     i2c_ctrl->use_dma                                 = dma_en;
+    i2c_ctrl->dma_timeout                             = MIIC_DMA_DONE_TIMEOUT;
     i2c_ctrl->dev                                     = &(para_pdev->dev);
     i2c_ctrl->async_msg.async_callback                = NULL;
     i2c_ctrl->async_msg.async_task                    = NULL;
@@ -966,6 +969,8 @@ s32 sstar_i2c_master_xfer(struct i2c_adapter *para_adapter, struct i2c_msg *para
             }
         }
 
+        i2c_ctrl->dma_timeout = MIIC_XFER_TIMEOUT_MIN + msgs->len * 18 * 1000 / max_t(u32, i2c_ctrl->hal_i2c.speed, 1000);
+
         if ((msgs->flags) & I2C_M_RD)
         {
             dbg_msg("IN READ \n");
@@ -986,6 +991,7 @@ s32 sstar_i2c_master_xfer(struct i2c_adapter *para_adapter, struct i2c_msg *para
         }
     }
 
+    i2c_ctrl->dma_timeout = MIIC_DMA_DONE_TIMEOUT;
     s_ret = hal_i2c_release(&i2c_ctrl->hal_i2c);
     if (s_ret && !ret)
         ret = s_ret;
