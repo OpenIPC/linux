@@ -994,8 +994,13 @@ u8 sgs_cis_get_sni(void *handle)
         i++;
     } while (cis.map[i] && (i < cis.store_cnt));
 
-    if ((i == cis.store_cnt) && (cis.store_cnt < CIS_MAPPING_CNT))
+    if (i >= cis.store_cnt)
     {
+        if (cis.store_cnt >= CIS_MAPPING_CNT)
+        {
+            return 0;
+        }
+
         return sgs_cis_sni_write_back(nand_handle, cis.map[cis.store_cnt]);
     }
 
@@ -1325,8 +1330,13 @@ u8 sgs_cis_get_nri(void *handle)
         i++;
     } while (cis.map[i] && (i < cis.store_cnt));
 
-    if ((i == cis.store_cnt) && (cis.store_cnt < CIS_MAPPING_CNT))
+    if (i >= cis.store_cnt)
     {
+        if (cis.store_cnt >= CIS_MAPPING_CNT)
+        {
+            return 0;
+        }
+
         return sgs_cis_nri_write_back(nor_handle, cis.map[cis.store_cnt]);
     }
 

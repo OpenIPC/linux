@@ -18,6 +18,10 @@
 #include <spi_flash_controller.h>
 #include <mdrv_spinor.h>
 
+#ifndef CONFIG_OPENIPC_FLASH_WIDTH
+#define CONFIG_OPENIPC_FLASH_WIDTH 1
+#endif
+
 static u8 drv_spinor_complete_check_status(struct spinor_handle *handle, u8 cmd, u8 oip_mask, u8 *pstatus, u8 size,
                                            u32 timeout)
 {
@@ -200,11 +204,6 @@ static u8 drv_spinor_use_ext(struct spinor_handle *handle, u8 ext)
     }
 
     return ERR_SPINOR_SUCCESS;
-}
-
-static u8 drv_spinor_enter_4byte_address(struct spinor_handle *handle)
-{
-    return drv_spinor_complete_write_status(handle, SPI_NOR_CMD_ENTER_4BYTE, NULL, 0);
 }
 
 static u8 drv_spinor_read_id(struct spinor_handle *handle, u8 *ids, u8 bytes)
@@ -441,12 +440,25 @@ u8 mdrv_spinor_setup_by_nri(struct spinor_handle *handle)
     handle->msg.bdma_en        = !(info->reserved[0] & 0x01);
     handle->bdma_to_xzdec_en   = 0;
     handle->ext_addr           = 0xFF;
-    handle->order.read_data    = info->read_data.command;
-    handle->order.dummy        = info->read_data.dummy;
-    handle->order.address_byte = (info->read_data.address_bytes == 4) ? 4 : 3;
-    handle->order.page_program = info->program.command;
+    handle->order.read_data    = SPI_NOR_CMD_FASTREAD;
+    handle->order.dummy        = SPI_NOR_READ_DUMMY;
+    handle->order.address_byte = 3;
+    handle->order.page_program = SPI_NOR_CMD_PP;
     handle->order.time_wait    = info->max_wait_time;
     mdrv_spinor_set_polling_mode(handle, 0);
+
+    if (info->read_data.address_bytes != 4)
+    {
+#if CONFIG_OPENIPC_FLASH_WIDTH >= 4
+        handle->order.read_data    = info->read_data.command;
+        handle->order.dummy        = info->read_data.dummy;
+        handle->order.page_program = info->program.command;
+#elif CONFIG_OPENIPC_FLASH_WIDTH >= 2
+        if (info->read_data.command == 0x3B || info->read_data.command == 0xBB
+            || info->read_data.command == SPI_NOR_CMD_QR_6B || info->read_data.command == SPI_NOR_CMD_QR_EB)
+            handle->order.read_data = 0x3B;
+#endif
+    }
 
     config.cmd        = handle->order.read_data;
     config.rate       = info->max_clk;
@@ -457,6 +469,170 @@ u8 mdrv_spinor_setup_by_nri(struct spinor_handle *handle)
 
     return ERR_SPINOR_SUCCESS;
 }
+
+static u8 drv_spinor_read_sfdp(struct spinor_handle *handle, u32 address, u8 *data, u32 size)
+{
+    u32 read_size;
+
+    while (size)
+    {
+        read_size = size < 8 ? size : 8;
+
+        handle->msg.buffer         = data;
+        handle->msg.size           = read_size;
+        handle->msg.command        = SPIFLASH_COMMAND_READ_STATUS;
+        handle->msg.cmd.cmd        = SPI_NOR_CMD_RDSFDP;
+        handle->msg.cmd.address    = address;
+        handle->msg.cmd.addr_bytes = 3;
+        handle->msg.cmd.dummy      = SPI_NOR_READ_DUMMY;
+
+        if (0 != spiflash_transfer(handle->ctrl_id, &handle->msg))
+            return ERR_SPINOR_DEVICE_FAILURE;
+
+        address += read_size;
+        data += read_size;
+        size -= read_size;
+    }
+
+    return ERR_SPINOR_SUCCESS;
+}
+
+static u64 drv_spinor_sfdp_size(struct spinor_handle *handle)
+{
+    u8  hdr[8], ph[8], bfpt[8];
+    u32 dw2, ptp;
+    int i, n;
+
+    if (ERR_SPINOR_SUCCESS != drv_spinor_read_sfdp(handle, 0, hdr, sizeof(hdr)))
+        return 0;
+
+    n = memcmp(hdr, "SFDP", 4) ? 0 : hdr[6] + 1;
+    for (i = 0; i < n && i < 8; i++)
+    {
+        if (ERR_SPINOR_SUCCESS != drv_spinor_read_sfdp(handle, 8 + i * 8, ph, sizeof(ph)))
+            break;
+        if (ph[0] != 0x00 || ph[7] != 0xff || ph[3] < 2)
+            continue;
+        ptp = ph[4] | ph[5] << 8 | ph[6] << 16;
+        if (ERR_SPINOR_SUCCESS != drv_spinor_read_sfdp(handle, ptp, bfpt, sizeof(bfpt)))
+            break;
+        dw2 = bfpt[4] | bfpt[5] << 8 | bfpt[6] << 16 | (u32)bfpt[7] << 24;
+        if (!(dw2 & 0x80000000))
+            return ((u64)dw2 + 1) >> 3;
+        if ((dw2 & 0x7fffffff) < 64)
+            return (1ULL << (dw2 & 0x7fffffff)) >> 3;
+        break;
+    }
+
+    return 0;
+}
+
+u8 mdrv_spinor_generic_nri(struct spinor_handle *handle)
+{
+    spinor_info_t *info;
+    const char *   how = "its SFDP";
+    u8             id[3];
+    u64            size;
+
+    if (!handle->nri || ERR_SPINOR_SUCCESS != drv_spinor_read_id(handle, id, 3) || id[0] == 0x00 || id[0] == 0xff)
+        return 0;
+
+    size = drv_spinor_sfdp_size(handle);
+    if (size < 0x100000 || size > 0x10000000 || (size & (size - 1)))
+    {
+        how  = "its JEDEC id";
+        size = 0;
+        if (id[2] >= 0x14 && id[2] <= 0x1c)
+            size = 1ULL << id[2];
+        else if (id[2] >= 0x20 && id[2] <= 0x22)
+            size = 1ULL << (id[2] - 6);
+    }
+    if (!size)
+    {
+        flash_impl_log_err("[FLASH] JEDEC id %02x%02x%02x: no NRI, no SFDP and no size in the id\n", id[0], id[1], id[2]);
+        return 0;
+    }
+
+    flash_impl_log_info("[FLASH] JEDEC id %02x%02x%02x has no NRI: %llu KiB from %s\n", id[0], id[1], id[2], size >> 10,
+           how);
+
+    memset(handle->nri, 0, sizeof(*handle->nri));
+    info                    = &handle->nri->spinor_info;
+    info->id_byte_cnt       = 3;
+    memcpy(info->id, id, 3);
+    info->page_byte_cnt     = 256;
+    info->sector_byte_cnt   = 0x1000;
+    info->blk_bytes_cnt     = 0x10000;
+    info->capacity          = (u32)size;
+    info->max_wait_time     = 4000000;
+    info->read_data.command = SPI_NOR_CMD_FASTREAD;
+    info->read_data.dummy   = SPI_NOR_READ_DUMMY;
+    info->program.command   = SPI_NOR_CMD_PP;
+
+    return 1;
+}
+
+#ifndef CONFIG_SGS_WRITE_PROTECT
+static void drv_spinor_unlock(struct spinor_handle *handle)
+{
+    u8 id[3], sr[2], r = 0, wps = 0, mfr, dev, mask, xmc, sr2;
+
+    if (ERR_SPINOR_SUCCESS != drv_spinor_read_id(handle, id, 3))
+        return;
+    mfr = id[0];
+    dev = id[1];
+    xmc = mfr == 0x20 && (dev == 0x40 || dev == 0x41 || dev == 0x50);
+    sr2 = mfr == 0xef || mfr == 0xc8 || xmc || mfr == 0x5e || mfr == 0x68 || mfr == 0x85 || mfr == 0x0b || mfr == 0xa1
+          || mfr == 0xe0 || mfr == 0xba || mfr == 0x54 || mfr == 0xd8 || mfr == 0xf8 || mfr == 0xe5;
+    mask = sr2 && !(mfr == 0xc8 && dev == 0x40 && id[2] == 0x19) ? 0xfc : 0xbc;
+
+    drv_spinor_write_status(handle, SPI_NOR_CMD_GBULK, NULL, 0);
+    if ((mfr == 0xef || xmc) && ERR_SPINOR_SUCCESS == drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR3, &r, 1)
+        && r != 0xff && (r & 0x04))
+    {
+        r &= ~0x04;
+        drv_spinor_write_status(handle, SPI_NOR_CMD_WRSR3, &r, 1);
+        if (ERR_SPINOR_SUCCESS == drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR3, &r, 1))
+            wps = r & 0x04;
+    }
+    sr[1] = 0;
+    if (ERR_SPINOR_SUCCESS != drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR, &sr[0], 1) || sr[0] == 0xff)
+        return;
+    if (sr2
+        && (ERR_SPINOR_SUCCESS != drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR2, &sr[1], 1)
+            || sr[1] == 0xff))
+    {
+        sr2   = 0;
+        mask  = 0xbc;
+        sr[1] = 0;
+    }
+    if ((sr[0] & mask) || (sr[1] & 0x41))
+    {
+        flash_impl_log_info("[FLASH] write protection (SR %02x %02x), clearing\n", sr[0], sr[1]);
+        sr[0] &= ~mask;
+        sr[1] &= ~0x41;
+        drv_spinor_write_status(handle, SPI_NOR_CMD_WRSR, sr, sr2 ? 2 : 1);
+        r = sr[1];
+        drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR, &sr[0], 1);
+        if (sr2)
+            drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR2, &sr[1], 1);
+        if (sr2 && (sr[0] & mask))
+        {
+            sr[0] &= ~mask;
+            drv_spinor_write_status(handle, SPI_NOR_CMD_WRSR, sr, 1);
+            drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR, &sr[0], 1);
+            drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR2, &sr[1], 1);
+        }
+        if (sr[1] & 0x41)
+        {
+            drv_spinor_write_status(handle, SPI_NOR_CMD_WRSR2, &r, 1);
+            drv_spinor_complete_read_status(handle, SPI_NOR_CMD_RDSR2, &sr[1], 1);
+        }
+    }
+    if ((sr[0] & mask & 0x7c) || (sr[1] & 0x41) || wps)
+        flash_impl_log_err("[FLASH] still write-protected (SR %02x %02x WPS %d): WP# held low?\n", sr[0], sr[1], !!wps);
+}
+#endif
 
 u8 mdrv_spinor_hardware_init(struct spinor_handle *handle)
 {
@@ -486,16 +662,15 @@ u8 mdrv_spinor_hardware_init(struct spinor_handle *handle)
         flash_impl_log_info("[FLASH] RIU mode\n");
     }
 
-    if (handle->order.address_byte == 4)
-    {
-        drv_spinor_enter_4byte_address(handle);
-    }
+    if (info->read_data.address_bytes == 4)
+        drv_spinor_complete_write_status(handle, SPI_NOR_CMD_EXIT_4BYTE, NULL, 0);
 
 #ifndef CONFIG_SGS_WRITE_PROTECT
     mdrv_spinor_unlock_whole_flash(handle);
+    drv_spinor_unlock(handle);
 #endif
 
-    if (pst_quad_enabled->need_qe)
+    if (CONFIG_OPENIPC_FLASH_WIDTH >= 4 && pst_quad_enabled->need_qe)
     {
         drv_spinor_switch_config(handle, &pst_quad_enabled->w_quad_enabled, 1);
     }
@@ -1468,6 +1643,7 @@ EXPORT_SYMBOL_GPL(mdrv_spinor_hw_wait_done);
 EXPORT_SYMBOL_GPL(mdrv_spinor_check_busy);
 EXPORT_SYMBOL_GPL(mdrv_spinor_setup_by_default);
 EXPORT_SYMBOL_GPL(mdrv_spinor_setup_by_nri);
+EXPORT_SYMBOL_GPL(mdrv_spinor_generic_nri);
 EXPORT_SYMBOL_GPL(mdrv_spinor_hardware_init);
 EXPORT_SYMBOL_GPL(mdrv_spinor_reset);
 EXPORT_SYMBOL_GPL(mdrv_spinor_is_nri_match);

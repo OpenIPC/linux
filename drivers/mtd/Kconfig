@@ -18,9 +18,10 @@ config OPENIPC_FLASH_WIDTH
 	default 1
 	help
 	  OpenIPC's flash width, OPENIPC_FLASH_WIDTH in its U-Boot. 1 reads
-	  and programs the SPI NOR and NAND on one line; 2 lets reads use
-	  dual output (0x3B), never dual I/O; 4 leaves each driver its own
-	  choice, quad included. Below 4, programs stay single-line.
+	  the SPI NOR on one line (0x0B); 2 lets reads use dual output
+	  (0x3B), never dual I/O; 4 leaves the driver the NRI's choice, quad
+	  included. Below 4, programs stay single-line. The SPI NAND driver
+	  does not use this.
 
 config MTD_TESTS
 	tristate "MTD tests support (DANGEROUS)"

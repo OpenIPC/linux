@@ -50,8 +50,9 @@
 #define SPI_NOR_CMD_RESET    (0X99)
 #define SPI_NOR_CMD_EN_RESET (0X66)
 
-// enter 4-byte address mode
-#define SPI_NOR_CMD_ENTER_4BYTE (0xB7)
+#define SPI_NOR_CMD_RDSFDP     (0x5A)
+#define SPI_NOR_CMD_GBULK      (0x98)
+#define SPI_NOR_CMD_EXIT_4BYTE (0xE9)
 
 #define SPI_NOR_READ_DUMMY         0x08
 #define SPI_NOR_DEFAULT_ERASE_SIZE (4 << 10)
@@ -129,6 +130,7 @@ int mdrv_spinor_unlock_all(struct spinor_handle *handle);
 int mdrv_spinor_prelock(struct spinor_handle *handle);
 
 u8 mdrv_spinor_setup_by_nri(struct spinor_handle *handle);
+u8 mdrv_spinor_generic_nri(struct spinor_handle *handle);
 u8 mdrv_spinor_hardware_init(struct spinor_handle *handle);
 
 u8 mdrv_spinor_reset(struct spinor_handle *handle);
