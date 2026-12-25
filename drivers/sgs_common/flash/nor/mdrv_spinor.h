@@ -115,6 +115,8 @@ struct spinor_handle
     struct spiflash_msg msg;
 };
 
+int  mdrv_spinor_set_bank(void *priv, u8 bank);
+int  mdrv_spinor_get_bank(void *priv);
 u32  mdrv_spinor_erase_size(struct spinor_handle *handle);
 void mdrv_spinor_info(struct spinor_handle *handle, flash_nor_info_t *pst_flash_nor_info);
 u8   mdrv_spinor_check_busy(struct spinor_handle *handle);

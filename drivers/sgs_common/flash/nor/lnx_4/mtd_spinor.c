@@ -38,6 +38,7 @@
 #include <cis.h>
 #include <mdrv_spinor.h>
 #include <drv_fsp_qspi.h>
+#include "../nor-bank.h"
 
 #define FLASH_DBG 0
 
@@ -555,6 +556,7 @@ static int sgs_spinor_panic_write(struct mtd_info *mtd, loff_t to, size_t len, s
     }
     mdrv_spinor_set_polling_mode(&spinor_chip->handle, 1);
     mdrv_spinor_hw_wait_done(&spinor_chip->handle);
+    spinor_chip->handle.ext_addr = 0xFF;
 
     *retlen = len; // if success,return the input length
 
@@ -578,6 +580,9 @@ static int sgs_spinor_panic_write(struct mtd_info *mtd, loff_t to, size_t len, s
         buf += write_size;
         to += write_size;
     }
+
+    if (spinor_chip->handle.ext_addr)
+        mdrv_spinor_set_bank(&spinor_chip->handle, 0);
 
     sgs_spinor_release_device(spinor_chip);
     return 0;
@@ -947,12 +952,14 @@ static int sgs_spinor_probe(struct platform_device *pdev)
         spinor_chip->mtd.writesize    = 1;
         spinor_chip->mtd.writebufsize = spinor_chip->mtd.writesize;
         spinor_chip->mtd.flags        = MTD_CAP_NORFLASH;
-        spinor_chip->mtd.size         = st_flash_nor_info.capacity;
+        spinor_chip->mtd.size         = nor_bank_size(st_flash_nor_info.capacity, &spinor_chip->handle,
+                                                      mdrv_spinor_set_bank, mdrv_spinor_get_bank);
         spinor_chip->mtd._erase       = sgs_spinor_erase;
         spinor_chip->mtd._read        = sgs_spinor_read;
         spinor_chip->mtd._write       = sgs_spinor_write;
         spinor_chip->mtd._panic_write = sgs_spinor_panic_write;
         spinor_chip->mtd._reboot      = sgs_spinor_reboot;
+        nor_bank_init(&spinor_chip->mtd);
         spinor_chip->mtd.erasesize    = mdrv_spinor_erase_size(&spinor_chip->handle);
 #ifdef CONFIG_SGS_WRITE_PROTECT
         spinor_chip->mtd._lock      = sgs_spinor_lock;
