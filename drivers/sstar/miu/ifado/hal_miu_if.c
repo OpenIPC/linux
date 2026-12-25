@@ -749,7 +749,7 @@ static int hal_miu_client_module_reset(struct hal_miu_client* client, int id, en
                 }
                 else
                 {
-                    hal_miu_info("client id %X miu module reset succ.\r\n", id);
+                    pr_debug("client id %X miu module reset succ.\r\n", id);
                 }
                 return ret;
             }
