@@ -893,9 +893,6 @@ EXPORT_SYMBOL(MDrv_HWI2C_ReadBytes);
 | length             | x |   | the byte to be readed from slave
 +------------------------------------------------------------------------------
 */
-char errBuf[4096];
-char *perrBuf;
-
 static int
 ms_i2c_xfer_read(u8 u8Port, struct i2c_msg *pmsg, u8 *pbuf, int length)
 {
@@ -929,15 +926,7 @@ ms_i2c_xfer_read(u8 u8Port, struct i2c_msg *pmsg, u8 *pbuf, int length)
         ret = MDrv_HWI2C_ReadBytes((u8Port<< 8)|(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)), length, pbuf, length, pbuf);
 		if(ret==FALSE)
 		{
-			perrBuf = &errBuf[0];
-			memset(errBuf,0,4096);
-
-			for (u32i = 0; u32i < length; u32i++)
-			{
-				perrBuf += sprintf(perrBuf,"%#x ", *pbuf);
-				pbuf++;
-			}
-			pr_info("ERROR: Bus[%d] in ms_i2c_xfer_read: Slave dev NAK, Addr: %#x, Data: %s \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)),errBuf);
+			pr_info("ERROR: Bus[%d] in ms_i2c_xfer_read: Slave dev NAK, Addr: %#x, Data: %*ph \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)), length, pbuf);
 			return -ETIMEDOUT;
 		} else {
 			return 0;
@@ -960,15 +949,7 @@ ms_i2c_xfer_read(u8 u8Port, struct i2c_msg *pmsg, u8 *pbuf, int length)
     			   ((pmsg->flags & I2C_M_RD) ? 1 : 0)))
     {
 
-		 perrBuf = &errBuf[0];
-		 memset(errBuf,0,4096);
-
-		 for (u32i = 0; u32i < length; u32i++)
-		 {
-			perrBuf += sprintf(perrBuf,"%#x ", *pbuf);
-            pbuf++;
-		 }
-		 pr_info("ERROR: Bus[%d] in ms_i2c_xfer_read: Slave dev NAK, Addr: %#x, Data: %s \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)),errBuf);
+		 pr_info("ERROR: Bus[%d] in ms_i2c_xfer_read: Slave dev NAK, Addr: %#x, Data: %*ph \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)), length, pbuf);
 
         return -ETIMEDOUT;
     }
@@ -1050,15 +1031,7 @@ ms_i2c_xfer_write(u8 u8Port, struct i2c_msg *pmsg, u8 *pbuf, int length)
         ret = MDrv_HWI2C_WriteBytes((u8Port<< 8)|(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)), length, pbuf, length, pbuf);
 		if(ret==FALSE)
 		{
-			perrBuf = &errBuf[0];
-			memset(errBuf,0,4096);
-
-			for (u32i = 0; u32i < length; u32i++)
-			{
-				perrBuf += sprintf(perrBuf,"%#x ", *pbuf);
-				pbuf++;
-			}
-			pr_info("ERROR: Bus[%d] in ms_i2c_xfer_write: Slave dev NAK, Addr: %#x, Data: %s \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)),errBuf);
+			pr_info("ERROR: Bus[%d] in ms_i2c_xfer_write: Slave dev NAK, Addr: %#x, Data: %*ph \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)), length, pbuf);
 			return -ETIMEDOUT;
 		}else{
 			return 0;
@@ -1082,15 +1055,7 @@ ms_i2c_xfer_write(u8 u8Port, struct i2c_msg *pmsg, u8 *pbuf, int length)
                     ((pmsg->flags & I2C_M_RD) ? 1 : 0)))
      {
 
-		 perrBuf = &errBuf[0];
-		 memset(errBuf,0,4096);
-
-		 for (u32i = 0; u32i < length; u32i++)
-		 {
-			perrBuf += sprintf(perrBuf,"%#x ", *pbuf);
-            pbuf++;
-		 }
-		 pr_info("ERROR: Bus[%d] in ms_i2c_xfer_write: Slave dev NAK, Addr: %#x, Data: %s \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)),errBuf);
+		 pr_info("ERROR: Bus[%d] in ms_i2c_xfer_write: Slave dev NAK, Addr: %#x, Data: %*ph \r\n", (u16Offset/256),(((pmsg->addr & I2C_BYTE_MASK) << 1) | ((pmsg->flags & I2C_M_RD) ? 1 : 0)), length, pbuf);
          return -ETIMEDOUT;
      }
 
