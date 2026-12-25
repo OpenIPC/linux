@@ -802,11 +802,11 @@ err_out:
     return errnum;
 }
 
-u8 HAL_MSPI_FullDuplex(u8 u8Channel ,struct mspi_hal * mspi, u8 * rx_buff, u8 * tx_buff, u16 u16Size)
+u8 HAL_MSPI_FullDuplex(u8 u8Channel ,struct mspi_hal * mspi, u8 * rx_buff, u8 * tx_buff, u32 u32Size)
 {
-    u16 u16Index = 0;
-    u16 u16TempFrameCnt=0;
-    u16 u16TempLastFrameCnt=0;
+    u32 u32Index = 0;
+    u32 u32TempFrameCnt=0;
+    u32 u32TempLastFrameCnt=0;
     u8  ret = E_MSPI_OK;
 
     if(rx_buff == NULL || tx_buff == NULL)
@@ -814,21 +814,21 @@ u8 HAL_MSPI_FullDuplex(u8 u8Channel ,struct mspi_hal * mspi, u8 * rx_buff, u8 * 
         return E_MSPI_NULL;
     }
 
-    u16TempFrameCnt = u16Size/MAX_WRITE_BUF_SIZE; //Cut data to frame by max frame size
-    u16TempLastFrameCnt = u16Size%MAX_WRITE_BUF_SIZE; //Last data less than a MAX_WRITE_BUF_SIZE fame
+    u32TempFrameCnt = u32Size/MAX_WRITE_BUF_SIZE; //Cut data to frame by max frame size
+    u32TempLastFrameCnt = u32Size%MAX_WRITE_BUF_SIZE; //Last data less than a MAX_WRITE_BUF_SIZE fame
 
-    for (u16Index = 0; u16Index < u16TempFrameCnt; u16Index++)
+    for (u32Index = 0; u32Index < u32TempFrameCnt; u32Index++)
     {
-        ret = HAL_MSPI_FullDuplexBuf(mspi,rx_buff+u16Index*MAX_READ_BUF_SIZE,tx_buff+u16Index*MAX_WRITE_BUF_SIZE,MAX_WRITE_BUF_SIZE);
+        ret = HAL_MSPI_FullDuplexBuf(mspi,rx_buff+u32Index*MAX_READ_BUF_SIZE,tx_buff+u32Index*MAX_WRITE_BUF_SIZE,MAX_WRITE_BUF_SIZE);
         if (ret)
         {
             return E_MSPI_OPERATION_ERROR;
         }
     }
 
-    if(u16TempLastFrameCnt)
+    if(u32TempLastFrameCnt)
     {
-        ret = HAL_MSPI_FullDuplexBuf(mspi,rx_buff+u16TempFrameCnt*MAX_READ_BUF_SIZE,tx_buff+u16TempFrameCnt*MAX_WRITE_BUF_SIZE,u16TempLastFrameCnt);
+        ret = HAL_MSPI_FullDuplexBuf(mspi,rx_buff+u32TempFrameCnt*MAX_READ_BUF_SIZE,tx_buff+u32TempFrameCnt*MAX_WRITE_BUF_SIZE,u32TempLastFrameCnt);
     }
 
     if (ret) {

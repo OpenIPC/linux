@@ -54,7 +54,7 @@ u8   HAL_MSPI_Read(u8 u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size);
 u8   HAL_MSPI_Write(u8 u8Channel ,struct mspi_hal *mspi, u8 *pData, u32 u32Size);
 u8   HAL_MSPI_DMA_Write(u8      u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size);
 u8   HAL_MSPI_DMA_Read(u8      u8Channel, struct mspi_hal *mspi, u8 *pData, u32 u32Size);
-u8   HAL_MSPI_FullDuplex(u8 u8Channel ,struct mspi_hal * mspi, u8 * rx_buff, u8 * tx_buff, u16 u16Size);
+u8   HAL_MSPI_FullDuplex(u8 u8Channel ,struct mspi_hal * mspi, u8 * rx_buff, u8 * tx_buff, u32 u32Size);
 u8   HAL_MSPI_SET_FRAMECFG(struct mspi_hal *mspi, int bits_per_word);
 
 #endif
