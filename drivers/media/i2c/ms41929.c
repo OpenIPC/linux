@@ -13,8 +13,14 @@
  * The driver exposes a V4L2 lens subdev (MEDIA_ENT_F_LENS) to the Rockchip
  * rkaiq stack.  rkaiq finds it by the "m01" entity name prefix and drives
  * V4L2_CID_FOCUS_ABSOLUTE / RK_VIDIOC_FOCUS_SET_POSITION.
+ *
+ * The init sequence, register map, 2 us bit-bang/VD timing and per-tick
+ * speed formula are taken from the vendor lens_drv.ko for this module; the
+ * vendor driver bit-bangs the same pins and has no usable register read
+ * path, so the control loop does not read the chip.
  */
 
+#include <linux/compiler.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/kernel.h>
@@ -75,6 +81,8 @@ struct ms41929 {
 	const char *module_facing;
 
 	int focus_pos;
+	u32 backlash;
+	bool removing;
 	bool homing;
 	struct timeval tim_start;
 	struct timeval tim_end;
@@ -117,6 +125,7 @@ static void ms41929_spi_write(struct ms41929 *priv, u8 reg, u16 val)
 	udelay(2);
 }
 
+/* The vendor driver strobes VD for 2 us (high) after every PSUM write. */
 static void ms41929_vd_pulse(struct ms41929 *priv)
 {
 	gpiod_set_value_cansleep(priv->vd_gpio, 1);
@@ -159,12 +168,10 @@ static void ms41929_focus_raw(struct ms41929 *priv, int dir, int steps)
 		ms41929_vd_pulse(priv);
 
 		remaining -= count;
-		if (remaining > 0)
-			usleep_range(MS41929_TICK_US,
-				     MS41929_TICK_US + 500);
+		usleep_range(MS41929_TICK_US, MS41929_TICK_US + 500);
 	}
 
-	/* Stop and brake the focus channel. */
+	/* Stop and brake the focus channel after the last batch completed. */
 	ms41929_spi_write(priv, MS41929_REG_FOCUS,
 			  MS41929_PSUM_BASE | psum_dir | MS41929_PSUM_BRAKE);
 	ms41929_vd_pulse(priv);
@@ -219,7 +226,8 @@ static void ms41929_home_work(struct work_struct *work)
 	struct ms41929 *priv = container_of(work, struct ms41929, home_work);
 
 	mutex_lock(&priv->lock);
-	ms41929_home_locked(priv);
+	if (!READ_ONCE(priv->removing))
+		ms41929_home_locked(priv);
 	mutex_unlock(&priv->lock);
 	complete_all(&priv->ready);
 }
@@ -228,11 +236,15 @@ static int ms41929_wait_ready(struct ms41929 *priv)
 {
 	long ret;
 
+	if (READ_ONCE(priv->removing))
+		return -ENODEV;
 	if (completion_done(&priv->ready))
 		return 0;
 
 	ret = wait_for_completion_interruptible_timeout(&priv->ready,
 						       MS41929_HOME_TIMEOUT);
+	if (READ_ONCE(priv->removing))
+		return -ENODEV;
 	if (ret > 0)
 		return 0;
 	if (ret == 0)
@@ -240,7 +252,8 @@ static int ms41929_wait_ready(struct ms41929 *priv)
 	return -ERESTARTSYS;
 }
 
-static int ms41929_focus_set_locked(struct ms41929 *priv, int target)
+static int ms41929_focus_set_locked(struct ms41929 *priv, int target,
+				    bool reback)
 {
 	int dir, delta;
 
@@ -250,13 +263,18 @@ static int ms41929_focus_set_locked(struct ms41929 *priv, int target)
 
 	dir = target > priv->focus_pos ? 1 : -1;
 	delta = abs(target - priv->focus_pos);
-	ms41929_focus_raw(priv, dir, delta);
+	if (reback && priv->backlash) {
+		ms41929_focus_raw(priv, dir, delta + priv->backlash);
+		ms41929_focus_raw(priv, -dir, priv->backlash);
+	} else {
+		ms41929_focus_raw(priv, dir, delta);
+	}
 	priv->focus_pos = target;
 
 	return 0;
 }
 
-static int ms41929_focus_set(struct ms41929 *priv, int target)
+static int ms41929_focus_set(struct ms41929 *priv, int target, bool reback)
 {
 	int ret;
 
@@ -265,7 +283,10 @@ static int ms41929_focus_set(struct ms41929 *priv, int target)
 		return ret;
 
 	mutex_lock(&priv->lock);
-	ret = ms41929_focus_set_locked(priv, target);
+	if (READ_ONCE(priv->removing))
+		ret = -ENODEV;
+	else
+		ret = ms41929_focus_set_locked(priv, target, reback);
 	mutex_unlock(&priv->lock);
 
 	return ret;
@@ -290,7 +311,7 @@ static int ms41929_s_ctrl(struct v4l2_ctrl *ctrl)
 	if (ctrl->id != V4L2_CID_FOCUS_ABSOLUTE)
 		return -EINVAL;
 
-	return ms41929_focus_set(priv, ctrl->val);
+	return ms41929_focus_set(priv, ctrl->val, false);
 }
 
 static const struct v4l2_ctrl_ops ms41929_ctrl_ops = {
@@ -304,8 +325,11 @@ static long ms41929_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 	struct rk_cam_vcm_tim tim;
 	struct rk_cam_set_focus set_focus;
 	struct rk_cam_modify_pos modify_pos;
-	u32 *backlash;
+	u32 backlash;
 	int ret;
+
+	if (READ_ONCE(priv->removing))
+		return -ENODEV;
 
 	switch (cmd) {
 	case RK_VIDIOC_GET_VCM_CFG:
@@ -314,10 +338,8 @@ static long ms41929_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		mutex_unlock(&priv->lock);
 		return 0;
 	case RK_VIDIOC_SET_VCM_CFG:
-		mutex_lock(&priv->lock);
-		memcpy(&priv->vcm_cfg, arg, sizeof(priv->vcm_cfg));
-		mutex_unlock(&priv->lock);
-		return 0;
+		/* Current and step mode are fixed by the board. */
+		return -EOPNOTSUPP;
 	case RK_VIDIOC_VCM_TIMEINFO:
 		ret = ms41929_wait_ready(priv);
 		if (ret)
@@ -330,23 +352,32 @@ static long ms41929_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		return 0;
 	case RK_VIDIOC_FOCUS_SET_POSITION:
 		memcpy(&set_focus, arg, sizeof(set_focus));
-		return ms41929_focus_set(priv, set_focus.focus_pos);
+		return ms41929_focus_set(priv, set_focus.focus_pos,
+					 set_focus.is_need_reback);
 	case RK_VIDIOC_FOCUS_CORRECTION:
 		ret = ms41929_wait_ready(priv);
 		if (ret)
 			return ret;
 		mutex_lock(&priv->lock);
+		if (READ_ONCE(priv->removing)) {
+			mutex_unlock(&priv->lock);
+			return -ENODEV;
+		}
 		ms41929_home_locked(priv);
 		mutex_unlock(&priv->lock);
 		if (arg)
 			*(unsigned int *)arg = 0;
 		return 0;
 	case RK_VIDIOC_FOCUS_SET_BACKLASH:
-		backlash = arg;
-		/* The 20-step backlash is fixed by the lens mechanics. */
-		(void)backlash;
+		if (!arg)
+			return -EINVAL;
+		memcpy(&backlash, arg, sizeof(backlash));
+		mutex_lock(&priv->lock);
+		priv->backlash = backlash;
+		mutex_unlock(&priv->lock);
 		return 0;
 	case RK_VIDIOC_MODIFY_POSITION:
+		/* State-only: move the lens through S_CTRL or SET_POSITION. */
 		memcpy(&modify_pos, arg, sizeof(modify_pos));
 		mutex_lock(&priv->lock);
 		priv->focus_pos = clamp(modify_pos.focus_pos,
@@ -366,22 +397,45 @@ static const struct v4l2_subdev_ops ms41929_subdev_ops = {
 	.core = &ms41929_core_ops,
 };
 
+static int ms41929_get_gpio(struct ms41929 *priv,
+			    struct gpio_desc **desc, const char *name,
+			    enum gpiod_flags flags)
+{
+	int ret;
+
+	*desc = devm_gpiod_get(priv->dev, name, flags);
+	if (IS_ERR(*desc)) {
+		ret = PTR_ERR(*desc);
+		if (ret != -EPROBE_DEFER)
+			dev_err(priv->dev, "failed to get %s gpio: %d\n",
+				name, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
 static int ms41929_parse_dt(struct ms41929 *priv)
 {
 	struct device_node *node = priv->dev->of_node;
 	int ret;
 
-	priv->vd_gpio = devm_gpiod_get(priv->dev, "vd", GPIOD_OUT_LOW);
-	priv->en_gpio = devm_gpiod_get(priv->dev, "en", GPIOD_OUT_LOW);
-	priv->mosi_gpio = devm_gpiod_get(priv->dev, "mosi", GPIOD_OUT_LOW);
-	priv->sclk_gpio = devm_gpiod_get(priv->dev, "sclk", GPIOD_OUT_HIGH);
-	priv->cs_gpio = devm_gpiod_get(priv->dev, "cs", GPIOD_OUT_LOW);
-	if (IS_ERR(priv->vd_gpio) || IS_ERR(priv->en_gpio) ||
-	    IS_ERR(priv->mosi_gpio) || IS_ERR(priv->sclk_gpio) ||
-	    IS_ERR(priv->cs_gpio)) {
-		dev_err(priv->dev, "failed to get lens control gpios\n");
-		return -EINVAL;
-	}
+	ret = ms41929_get_gpio(priv, &priv->vd_gpio, "vd", GPIOD_OUT_LOW);
+	if (ret)
+		return ret;
+	ret = ms41929_get_gpio(priv, &priv->en_gpio, "en", GPIOD_OUT_LOW);
+	if (ret)
+		return ret;
+	ret = ms41929_get_gpio(priv, &priv->mosi_gpio, "mosi", GPIOD_OUT_LOW);
+	if (ret)
+		return ret;
+	ret = ms41929_get_gpio(priv, &priv->sclk_gpio, "sclk",
+			       GPIOD_OUT_HIGH);
+	if (ret)
+		return ret;
+	ret = ms41929_get_gpio(priv, &priv->cs_gpio, "cs", GPIOD_OUT_LOW);
+	if (ret)
+		return ret;
 
 	ret = of_property_read_u32(node, RKMODULE_CAMERA_MODULE_INDEX,
 				   &priv->module_index);
@@ -412,6 +466,7 @@ static int ms41929_probe(struct platform_device *pdev)
 	init_completion(&priv->ready);
 	INIT_WORK(&priv->home_work, ms41929_home_work);
 	priv->focus_pos = MS41929_FOCUS_MIN;
+	priv->backlash = 20;
 	priv->vcm_cfg.start_ma = -1;
 	priv->vcm_cfg.rated_ma = -1;
 	priv->vcm_cfg.step_mode = -1;
@@ -491,8 +546,12 @@ static int ms41929_remove(struct platform_device *pdev)
 	struct ms41929 *priv = platform_get_drvdata(pdev);
 	struct v4l2_subdev *sd = &priv->sd;
 
+	WRITE_ONCE(priv->removing, true);
+	complete_all(&priv->ready);
 	cancel_work_sync(&priv->home_work);
-	v4l2_device_unregister_subdev(sd);
+	v4l2_async_unregister_subdev(sd);
+	mutex_lock(&priv->lock);
+	mutex_unlock(&priv->lock);
 	v4l2_ctrl_handler_free(&priv->ctrl_handler);
 	media_entity_cleanup(&sd->entity);
 
