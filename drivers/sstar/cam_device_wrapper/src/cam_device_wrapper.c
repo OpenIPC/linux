@@ -28,6 +28,7 @@ typedef struct CamOsFileopsInternalData
     unsigned int           count;
     void *                 private_data;
     CamFileops_t *         fileOps;
+    struct module *        owner;
 } CamOsFileopsInternalData_t;
 
 typedef struct CamFileHandle
@@ -35,6 +36,7 @@ typedef struct CamFileHandle
     struct file * file;
     CamFileops_t *fileOps;
     void *        private_data;
+    struct module *owner;
 } CamFileHandle_t;
 
 typedef struct CamClassInternal
@@ -377,14 +379,23 @@ int CamFileOpsIsWritable(void *handle)
 
 static int _CamFileOpsopen(struct inode *inode, struct file *file)
 {
-    int                              retval           = -1;
-    struct CamOsFileopsInternalData *pos              = NULL;
-    struct CamOsFileopsInternalData *findInternalData = NULL;
-    CamFileHandle_t *                pHandle          = NULL;
-    int                              major            = imajor(inode);
-    int                              minor            = iminor(inode);
-    file->private_data                                = NULL;
+    int                              retval  = -1;
+    struct CamOsFileopsInternalData *pos     = NULL;
+    CamFileHandle_t *                pHandle = NULL;
+    struct module *                  owner   = NULL;
+    int                              major   = imajor(inode);
+    int                              minor   = iminor(inode);
+    file->private_data                       = NULL;
     PRINT_FILENAME;
+    pHandle = CamOsMemAlloc(sizeof(CamFileHandle_t));
+    if (!pHandle)
+    {
+        return -ENOMEM;
+    }
+    pHandle->file         = file;
+    pHandle->fileOps      = NULL;
+    pHandle->private_data = NULL;
+    pHandle->owner        = NULL;
     CamOsTsemDown(&g_fileOpsListSemlock);
     CAM_OS_LIST_FOR_EACH_ENTRY(pos, &g_fileOpsList, opsList)
     {
@@ -393,22 +404,33 @@ static int _CamFileOpsopen(struct inode *inode, struct file *file)
         {
             if (pos->baseminor <= minor && pos->baseminor + pos->count > minor)
             {
-                pHandle               = CamOsMemAlloc(sizeof(CamFileHandle_t));
-                pHandle->file         = file;
-                pHandle->fileOps      = pos->fileOps;
-                pHandle->private_data = NULL;
-                file->private_data    = pHandle;
-                findInternalData      = pos;
+                if (try_module_get(pos->owner))
+                {
+                    pHandle->owner   = pos->owner;
+                    pHandle->fileOps = pos->fileOps;
+                }
                 break;
             }
         }
     }
     CamOsTsemUp(&g_fileOpsListSemlock);
     cam_dev_debug("enter _CamFileOpsopen, arg major:%d, minor:%d.\n", major, minor);
-    if (findInternalData && findInternalData->fileOps && findInternalData->fileOps->open)
+    if (!pHandle->fileOps)
     {
-        cam_dev_debug("find pos->major:%d.\n", findInternalData->major);
-        retval = findInternalData->fileOps->open((void *)pHandle);
+        CamOsMemRelease(pHandle);
+        return -ENXIO;
+    }
+    file->private_data = pHandle;
+    if (pHandle->fileOps->open)
+    {
+        retval = pHandle->fileOps->open((void *)pHandle);
+    }
+    if (retval)
+    {
+        owner              = pHandle->owner;
+        file->private_data = NULL;
+        CamOsMemRelease(pHandle);
+        module_put(owner);
     }
     return retval;
 }
@@ -450,6 +472,7 @@ int _CamFileOpsRelease(struct inode *inode, struct file *file)
     {
         ret = fileOps->release(pHandle);
     }
+    module_put(pHandle->owner);
     CamOsMemRelease(pHandle);
     cam_dev_debug("_CamFileOpsRelease...\n");
     return ret;
@@ -594,6 +617,9 @@ int CamRegisterChrdev(unsigned int major, unsigned int baseminor, unsigned int c
     internalData->baseminor = baseminor;
     internalData->count     = count;
     internalData->fileOps   = fops;
+    preempt_disable();
+    internalData->owner = __module_address((unsigned long)fops->open);
+    preempt_enable();
     cam_dev_debug("internalData Addr:%px, fops Addr:%px, name:%s.\n", internalData, fops, name);
     CamOsTsemDown(&g_fileOpsListSemlock);
     CAM_OS_LIST_ADD_TAIL(&internalData->opsList, &g_fileOpsList);
