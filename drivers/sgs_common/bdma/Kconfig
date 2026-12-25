@@ -1,0 +1,8 @@
+config SGS_BDMA
+	bool "Sgs BDMA"
+	default n
+
+config BDMA_DEBUG
+	bool "Sgs BDMA DEBUG"
+	depends on SGS_BDMA
+	default y

@@ -1,0 +1,19 @@
+config SGS_SATA_PHY
+	tristate "SGS SATA PHY Driver"
+	select GENERIC_PHY
+	help
+	  Enable this to support Sgs SATA PHY driver for Sgs
+	  SoC. This driver will do the PHY initialization and shutdown.
+	  The PHY driver will be used by Sgs SATA driver.
+
+	  To compile this driver as a module, choose M here.
+
+config SGS_SATA1_PHY
+	tristate "SGS SATA1 PHY Driver"
+	select GENERIC_PHY
+	help
+	  Enable this to support Sgs SATA1 PHY driver
+	  for Sgs SoC. This driver will do the PHY initialization and
+	  shutdown.The PHY driver will be used by Sgs SATA1 driver.
+
+	  To compile this driver as a module, choose M here.

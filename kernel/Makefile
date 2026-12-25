@@ -126,3 +126,7 @@ $(obj)/config_data.gz: $(KCONFIG_CONFIG) FORCE
 targets += config_data.h
 $(obj)/config_data.h: $(obj)/config_data.gz FORCE
 	$(call filechk,ikconfiggz)
+
+ifneq ($(filter y,$(CONFIG_SGS_SWLA)),)
+CFLAGS_softirq.o := -I$(srctree)/drivers/sgs/include
+endif

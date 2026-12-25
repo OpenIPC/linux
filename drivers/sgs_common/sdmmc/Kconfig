@@ -1,0 +1,73 @@
+config SGS_SDMMC
+        tristate "SGS SD/MMC Card Interface Support"
+        depends on MMC
+        default n
+  help
+        Enable SD/MMC Driver Support for SGS Product
+
+choice
+    prompt "Sgs SDMMC DDR Mode"
+    depends on SGS_SDMMC
+    default SGS_SDMMC_ADVANCE_MODE
+
+config SGS_SDMMC_ADVANCE_MODE
+    bool "sdr/ddr Mode"
+
+config SGS_SDMMC_BYPASS_MODE
+    bool "bypass Mode"
+
+endchoice
+
+choice
+    prompt "Sgs SDMMC RECEIVE RESPONSE Mode"
+    depends on SGS_SDMMC
+    default SGS_SDMMC_INTERRUPT_MODE
+
+config SGS_SDMMC_INTERRUPT_MODE
+    bool "interrupt Mode"
+
+config SGS_SDMMC_POLLING_MODE
+    bool "polling Mode"
+
+endchoice
+
+config SUPPORT_SD30
+        bool "Support SD30"
+        depends on SGS_SDMMC
+        default n
+
+config SUPPORT_EMMC50
+        bool "Support EMMC50"
+        depends on SGS_SDMMC
+        default n
+
+config SUPPORT_SDMMC_COMMAND
+        bool "Support SDMMC Command"
+        depends on SGS_SDMMC
+        default n
+
+if SUPPORT_SDMMC_COMMAND
+config SUPPORT_SDMMC_UT_VERIFY
+        bool "Support SDMMC UT verify"
+        depends on SGS_SDMMC
+        default n
+endif
+config SUPPORT_SDMMC_AT_SMOKE
+       bool "Support SDMMC AT/SMOKE test"
+       depends on SGS_SDMMC
+       default n
+
+config SGS_SELECT_EMMC
+        bool "SELECT EMMC"
+        depends on SGS_SDMMC
+        default n
+
+config SGS_FCIE_SELECT_SDATOP
+        bool "enable fcie ip drive sd atop"
+        depends on SGS_SDMMC
+        default n
+
+config SGS_SDMMC_DEBUG
+       bool "Support SDMMC debuginfo"
+       depends on SGS_SDMMC && HWIP_DEBUG
+       default n

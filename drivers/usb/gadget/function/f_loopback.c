@@ -211,7 +211,7 @@ autoconf_fail:
 	ss_loop_sink_desc.bEndpointAddress = fs_loop_sink_desc.bEndpointAddress;
 
 	ret = usb_assign_descriptors(f, fs_loopback_descs, hs_loopback_descs,
-			ss_loopback_descs, NULL);
+			ss_loopback_descs, ss_loopback_descs);
 	if (ret)
 		return ret;
 
@@ -302,7 +302,11 @@ static void disable_loopback(struct f_loopback *loop)
 	struct usb_composite_dev	*cdev;
 
 	cdev = loop->function.config->cdev;
+#ifdef CONFIG_ARCH_SGS
+	disable_endpoints(cdev, loop->in_ep, loop->out_ep, NULL, NULL, NULL, NULL);
+#else
 	disable_endpoints(cdev, loop->in_ep, loop->out_ep, NULL, NULL);
+#endif
 	VDBG(cdev, "%s disabled\n", loop->function.name);
 }
 

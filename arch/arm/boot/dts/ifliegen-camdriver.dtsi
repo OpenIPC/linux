@@ -1,0 +1,51 @@
+/*
+* ifliegen-camdriver.dtsi- Sgs
+*
+* Copyright (c) [2019~2025] Sgs Technology Ltd.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+#include <generated/autoconf.h>
+#include "../../../../drivers/sgs/include/ifliegen/irqs.h"
+#include "../../../../drivers/sgs_common/gpio/hal/ifliegen/pub/gpio.h"
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/input/input.h>
+#include <linux/kconfig.h>
+
+/ {
+    soc {
+        vif: vif {
+            compatible = "sgs,vif";
+            //reg = <>;  //TODO: get bank from dts
+            clocks = <&CLK_isp>;
+            interrupts = <GIC_SPI INT_IRQ_ISP0_VIF IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_ISP0_DMA IRQ_TYPE_LEVEL_HIGH>;
+
+            status = "ok";
+        };
+        isp: isp {
+            compatible = "isp";
+            io_phy_addr = <0x1f000000>;
+            banks = <0x1302>;
+            interrupts = <GIC_SPI INT_IRQ_ISP0 IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&CLK_isp>,<&CLK_fclk1>,<&CLK_dsc_enc1>,<&CLK_dsc_dec1>;
+            status = "ok";
+            clock-frequency-index = <0>;
+        };
+        disp: disp {
+            compatible = "sgs,disp";
+            clocks = <&CLK_fclk1>, <&CLK_disp_pixel_0>, <&CLK_disppll_clk>;
+            status = "ok";
+            interrupts = <GIC_SPI INT_IRQ_DISP IRQ_TYPE_LEVEL_HIGH>;
+        };
+    };
+};

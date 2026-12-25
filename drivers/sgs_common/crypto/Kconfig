@@ -1,0 +1,41 @@
+config SGS_CRYPTO
+	tristate "Sgs Crypto driver"
+	default y
+	select CRYPTO_AES
+	select CRYPTO_ECB
+	select CRYPTO_CBC
+	select CRYPTO_SHA256
+	select CRYPTO_CTR
+	select CRYPTO_ALGAPI
+	help
+	  Say 'Y' here to use the sgs AES engine
+	  for the CryptoAPI AES algorithm.
+	  To compile this driver as a module, choose M here: the module
+
+config SGS_RNG
+	bool "HW_RANDOM Random Number Generator support"
+	default y
+	select HW_RANDOM
+	depends on SGS_CRYPTO
+
+config SGS_AESDMA_DEBUG
+	depends on SGS_CRYPTO
+	bool "Enable aesdma debug node"
+	default n
+	help
+	  generate debug nodes in /sys/bus/platform/devices/soc:aesdma/
+
+config SGS_AESDMA_OPTEE
+	depends on SGS_CRYPTO
+	depends on OPTEE
+	bool "crypto in optee"
+	default n
+	help
+	  Select this when you want to use aesdma in optee only
+
+config SGS_AESDMA_YMY_TEST
+	depends on SGS_CRYPTO
+	bool "AESDMA YMY Test Case"
+	default n
+	help
+	  Add AESDMA YMY Test Case

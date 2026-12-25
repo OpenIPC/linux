@@ -7,10 +7,17 @@
 #define __G_ZERO_H
 
 #define GZERO_BULK_BUFLEN	4096
+#ifdef CONFIG_ARCH_SGS
+#define GZERO_ISO_BUFLEN	3072
+#define GZERO_INT_BUFLEN	512
+#define GZERO_BULK_BUFLEN_VARY	0
+#define GZERO_SS_INT_QLEN	1
+#endif
 #define GZERO_QLEN		32
 #define GZERO_ISOC_INTERVAL	4
 #define GZERO_ISOC_MAXPACKET	1024
 #define GZERO_SS_BULK_QLEN	1
+
 #define GZERO_SS_ISO_QLEN	8
 
 struct usb_zero_options {
@@ -20,6 +27,9 @@ struct usb_zero_options {
 	unsigned isoc_mult;
 	unsigned isoc_maxburst;
 	unsigned bulk_buflen;
+#ifdef CONFIG_ARCH_SGS
+    unsigned bulk_buflen_vary;
+#endif
 	unsigned qlen;
 	unsigned ss_bulk_qlen;
 	unsigned ss_iso_qlen;
@@ -33,6 +43,12 @@ struct f_ss_opts {
 	unsigned isoc_mult;
 	unsigned isoc_maxburst;
 	unsigned bulk_buflen;
+#ifdef CONFIG_ARCH_SGS
+	unsigned iso_buflen;
+	unsigned int_buflen;
+	unsigned int_qlen;
+	unsigned buflen_vary;
+#endif
 	unsigned bulk_qlen;
 	unsigned iso_qlen;
 
@@ -65,8 +81,15 @@ void lb_modexit(void);
 int lb_modinit(void);
 
 /* common utilities */
+#ifdef CONFIG_ARCH_SGS
+void disable_endpoints(struct usb_composite_dev *cdev,
+		struct usb_ep *in, struct usb_ep *out,
+		struct usb_ep *iso_in, struct usb_ep *iso_out,
+		struct usb_ep *int_in, struct usb_ep *int_out);
+#else
 void disable_endpoints(struct usb_composite_dev *cdev,
 		struct usb_ep *in, struct usb_ep *out,
 		struct usb_ep *iso_in, struct usb_ep *iso_out);
+#endif
 
 #endif /* __G_ZERO_H */

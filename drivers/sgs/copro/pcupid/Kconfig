@@ -1,0 +1,11 @@
+config SGS_RISCV
+	bool "SGS copro RISCV driver"
+	default y if ARCH_PIONEER5
+	default n if !ARCH_PIONEER5
+	select SGS_DUALOS_DRIVER
+	select SGS_DUALOS_DRIVER_LEGACY
+	select RPMSG_LITE
+	select SGS_PROXYFS
+	help
+	  SGS copro RISCV driver
+

@@ -1,0 +1,4 @@
+config TRACE_CAM_OS_MEM
+        bool "Sgs trace cam_os_wrapper memory function"
+        depends on SGS_DRIVERS
+        default y

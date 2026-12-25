@@ -1,0 +1,3 @@
+source "drivers/sgs/usb/dwc3/Kconfig"
+source "drivers/sgs/usb/phy/Kconfig"
+source "drivers/sgs/usb/typec/Kconfig"

@@ -1,0 +1,7 @@
+# No naming checks in this folder
+Checks: '
+        -readability-identifier-naming
+'
+
+FormatStyle: file
+InheritParentConfig: true

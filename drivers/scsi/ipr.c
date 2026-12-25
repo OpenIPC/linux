@@ -7018,7 +7018,7 @@ static const u16 ipr_blocked_processors[] = {
 	PVR_PULSAR,
 	PVR_POWER4,
 	PVR_ICESTAR,
-	PVR_SSTAR,
+	PVR_SGS,
 	PVR_POWER4p,
 	PVR_630,
 	PVR_630p

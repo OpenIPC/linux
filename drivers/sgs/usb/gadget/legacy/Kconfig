@@ -1,0 +1,81 @@
+if ARCH_SGS
+
+config USB_G_SGS_GADGET
+	tristate "USB Sgs Gadget"
+	select USB_LIBCOMPOSITE
+	help
+		Sgs Gadget Configuration
+
+config USB_SGS_UVC
+	bool "Include configuration with UVC (Video)"
+	depends on USB_G_SGS_GADGET && VIDEO_V4L2
+	select VIDEOBUF2_VMALLOC
+	select VIDEOBUF2_DMA_SG
+	select USB_F_SGS_UVC
+	help
+		external uvc function for sgs_gadget
+
+config MULTI_STREAM_FUNC_NUM
+	int "Multi Stream Under One Function"
+	depends on USB_SGS_UVC
+	default 1
+	help
+	  Support Multi Stream Under One Function
+
+config UVC_STREAM_ERR_SUPPORT
+	bool "Set UVC_STREAM_ERR bit in header to indicate an error frame"
+	depends on USB_SGS_UVC
+	default n
+	help
+	  If udc controller reports NOSNR (Out of streams resources) error, it means
+	  there are data lost during frame data transmission.
+	  Indicate host that the sending frame might be corrupted and should be drop by
+	  set UVC_STREAM_ERR bit in payload header.
+
+config UVC_JPEG_SLICE_FUNC
+	bool "support sgs jpeg_slice"
+	depends on USB_SGS_UVC
+	default n
+	help
+	  Support uvc function for sgs jpeg_slice.
+
+config UVC_VER150_SUPPORT
+	bool "UVC 1.5 Support"
+	depends on USB_SGS_UVC
+	default n
+	help
+	  Support uvc 1.5 for sgs_gadget uvc
+
+config WINDOWS_HELLO_SUPPORT
+	bool "Windows Hello Support (legacy)"
+	depends on USB_SGS_UVC
+	default n
+	help
+	  Support windows hello for sgs_gadget uvc
+
+config USB_SGS_UAC1
+	bool "Include configuration with UAC (Audio)"
+	depends on USB_G_SGS_GADGET && SND
+	select SND_PCM
+	select USB_F_SGS_UAC1
+	select USB_U_SGS_AUDIO
+	help
+	  external uac1 function for sgs_gadget
+
+config USB_SGS_RNDIS
+	bool "Include configuration with RNDIS"
+	depends on USB_G_SGS_GADGET && NET
+	select USB_U_ETHER
+	select USB_F_RNDIS
+	select CRC32
+	help
+	  external rndis function for sgs_gadget
+
+config USB_SGS_DFU
+	bool "Include configuration with (DFU)"
+	depends on USB_G_SGS_GADGET
+	select USB_F_SGS_DFU
+	help
+		external dfu function for sgs_gadget
+
+endif

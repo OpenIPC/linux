@@ -95,6 +95,18 @@ int psci_cpu_kill(unsigned int cpu)
 	 * while it is dying. So, try again a few times.
 	 */
 
+#ifdef CONFIG_ARCH_SGS
+	for (i = 0; i < 10000; i++) {
+		err = psci_ops.affinity_info(cpu_logical_map(cpu), 0);
+		if (err == PSCI_0_2_AFFINITY_LEVEL_OFF) {
+			pr_info("CPU%d killed.\n", cpu);
+			return 1;
+		}
+
+		udelay(10);
+		pr_info("Retrying again to check for CPU kill\n");
+	}
+#else
 	for (i = 0; i < 10; i++) {
 		err = psci_ops.affinity_info(cpu_logical_map(cpu), 0);
 		if (err == PSCI_0_2_AFFINITY_LEVEL_OFF) {
@@ -105,6 +117,7 @@ int psci_cpu_kill(unsigned int cpu)
 		msleep(10);
 		pr_info("Retrying again to check for CPU kill\n");
 	}
+#endif
 
 	pr_warn("CPU%d may not have shut down cleanly (AFFINITY_INFO reports %d)\n",
 			cpu, err);

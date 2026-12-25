@@ -1,0 +1,197 @@
+menuconfig ARCH_SGS
+    bool "SGS ARM SoCs"
+
+if ARCH_SGS
+
+config ENABLE_METHOD_PSCI
+    bool "use psci as cpu enable-method"
+    select ARM_PSCI
+    default n
+
+choice
+    prompt "Boot Type"
+    default SGS_PURE_LINUX
+
+    config SGS_DUALOS
+        bool "SGS Dual-OS"
+        select SGS_RPMSG
+
+    config SGS_LIGHTNING
+        bool "SGS Lightning"
+        select SGS_LW_NOTIFY
+
+    config SGS_PURE_LINUX
+        bool "SGS Pure Linux"
+endchoice
+
+choice
+    prompt "Select types of SGS Dual-OS"
+    depends on SGS_DUALOS
+
+    config LH_RTOS
+        bool "Enable Hypervisor" if ARCH_MULTI_V7
+        help
+            Enable LH + RTOS.
+
+    config SGS_AMP
+        bool "Enable SGS AMP" if ARCH_MULTI_V7
+        help
+            Enable SGS AMP.
+endchoice
+
+config MODULES_AREA_SIZE
+    hex "Modules area size"
+    depends on MMU && THUMB2_KERNEL
+    default 0x00800000
+    help
+      Config memory use for modules install. Because ARM can only branch relatively within +/- 32MB.
+      If the difference between the lowest module address and the highest of .text is greater than
+      32MB, it's impossible to load modules they will fail to link.
+
+comment "Options"
+config SGS_DTB_NAME
+    string "Sgs DTB NAME"
+    default ""
+
+config SGS_BUILTIN_DTB
+    bool "Sgs Builtin DTB"
+    default y
+
+config MS_L2X0_PATCH
+    bool "L2X0 patch"
+    depends on CACHE_L2X0
+    default y
+
+config MS_KERNEL_TYPE
+    string
+    default ""
+
+config MS_ARMV7_XIP
+    bool
+    default y
+    depends on XIP_KERNEL
+
+
+config SGS_CHIP_FOLDER
+    string
+    option env="SGS_CHIP_MODEL"
+
+config SGS_CHIP_NAME
+    string
+    default SGS_CHIP_FOLDER
+
+config SGS_SHORT_NAME
+    string "Short Name"
+    default ""
+
+config MP_IRQ_TRACE
+    bool "MP_IRQ_TRACE"
+    default n
+
+config SS_GIC_SET_MULTI_CPUS
+    bool "Set GIC affinity to multiple CPUs according to affinity_hint"
+    depends on SMP
+    default y
+
+config SKIP_SQUASHFS_BAD_BLOCK
+    bool "Skip squashfs bad block"
+    depends on MTD
+    default y
+
+menu "Fast boot"
+config SGS_BUILTIN_UNFDT
+    bool "FB_DTS: Builtin unflatted device tree"
+    depends on SGS_BUILTIN_DTB
+    default n
+
+config FB_DTS_SKIP_CRC
+    bool "FB_DTS: Skip check DTB CRC "
+    default n
+
+config FB_DTS_SCAN_MEMORY_ONCE
+    bool "FB_DTS: Only search once for memory node"
+    default n
+
+config FB_DTS_SKIP_ATAGS_TO_FDT
+    bool "FB_DTS: Search ATAG_INITRD2 and ATAG_CMDLINE from atags instead of early_atags_to_fdt"
+    default n
+
+config DISABLE_CLK_DEBUGFS_SUPPORT
+    bool "Do not create the debugfs clk directory"
+    default y
+
+config DEFERRED_INITCALLS
+    bool "Support deferred initcalls"
+    default y
+
+config DEFERRED_INITCALLS_SLAB_SYSFS
+    bool "defer slab_sysfs_init"
+    depends on DEFERRED_INITCALLS
+    default n
+
+config DEFERRED_INITCALLS_PARAM_SYSFS
+    bool "defer param_sysfs_init"
+    depends on DEFERRED_INITCALLS
+    default n
+
+config DEFERRED_INITCALLS_PPERF_SYSFS
+    bool "defer perf_event_sysfs_init"
+    depends on DEFERRED_INITCALLS
+    default n
+
+config DEFERRED_INITCALLS_MORE_SYSFS
+    bool "defer irq_sysfs_init, init_clocksource_sysfs,clockevents_init_sysfs"
+    depends on DEFERRED_INITCALLS
+    default n
+
+config DEFERRED_CREATE_DTS_SYSNODE
+    bool "defer of_core_init"
+    depends on DEFERRED_INITCALLS
+    default n
+
+config CRYPTO_MANAGER_NO_TESTS_THREAD
+    bool "Do not create cryto test thread"
+    depends on CRYPTO_MANAGER_DISABLE_TESTS
+    default n
+endmenu
+
+menu "Light memory footprint"
+config EMAC_RX_DESC_NUM_CUSTOMIZED
+	bool "Customized the number of EMAC Rx descriptors"
+	depends on SGS_EMAC
+	default n
+
+config EMAC_RX_DESC_NUM
+	hex "EMAC Rx descriptor number"
+	depends on EMAC_RX_DESC_NUM_CUSTOMIZED
+	default 0x40
+	help
+	  more EMAC Rx descriptors can avoid Rx packets loss during CPU busy,
+	  however it consumes more memory usage also.
+	  0x40 is the minimal value recommended, it should not be less than 0x40.
+
+config SLUB_SYSFS_DISABLE
+	bool "Disable slab sysfs"
+	depends on SLUB
+	default n
+
+config KERNEL_PARAM_SYSFS_DISABLE
+	bool "Disable kernel built-in parameters sysfs"
+	default n
+
+config DTS_SYSFS_DISABLE
+	bool "Disable device tree sysfs"
+	default n
+endmenu
+
+config SOME_FIXED_BOOT_ARGS
+	string "kernel fixed command string"
+	default ""
+	help
+	  In some scenarios, such as security startup, some commands
+	  cannot be modified.
+
+source "arch/arm/mach-sgs/$SGS_CHIP_NAME/Kconfig"
+
+endif
+

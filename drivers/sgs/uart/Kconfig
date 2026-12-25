@@ -1,0 +1,15 @@
+config SGS_UART
+    bool "Sgs Uart Driver"
+    select SERIAL_CORE
+    select SERIAL_CORE_CONSOLE
+    default n
+
+config SGS_UART_TX_EMPTY_INTERRUPT
+    bool "Support tx empty interrupt"
+    depends on SGS_UART
+    default y
+
+config SGS_URDMA_TXFIFO
+    bool "Support urdma txfifo"
+    depends on SGS_UART
+    default n

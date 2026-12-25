@@ -29,6 +29,8 @@
 #include <linux/kmod.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
+#include <linux/mtd/split_layout.h>
+#include <linux/version.h>
 #include <linux/err.h>
 
 #include "mtdcore.h"
@@ -54,6 +56,184 @@ static inline struct mtd_part *mtd_to_part(const struct mtd_info *mtd)
 	return container_of(mtd, struct mtd_part, mtd);
 }
 
+#ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+#include <linux/mtd/nand.h>
+#define MAX_PARTITION_MAPPING   4
+
+struct part_map{
+    struct mtd_info *part_mtd;  /* Mapping partition mtd */
+    unsigned *map_table;        /* Mapping from logic block to phys block */
+    unsigned nBlock;            /* Logic block number */
+};
+
+static struct part_map *part_mapping[MAX_PARTITION_MAPPING];
+static int part_mapping_count = -1;
+
+static loff_t ajust_offset(struct mtd_info *mtd, loff_t from)
+{
+    struct mtd_part *part = mtd_to_part(mtd);
+    struct nand_chip *this = part->master->priv;
+    unsigned logic_b, phys_b;
+    unsigned index;
+
+    if(part_mapping_count <= 0)
+        return from;
+
+    for( index = 0; index < MAX_PARTITION_MAPPING; index++ )
+    {
+        if(!part_mapping[index] || part_mapping[index]->part_mtd != mtd)
+            continue;
+
+        /* remap from logic block to physical block */
+        logic_b = from >> this->bbt_erase_shift;
+        if ( logic_b < part_mapping[index]->nBlock )
+        {
+            phys_b = part_mapping[index]->map_table[logic_b];
+            from = phys_b << this->bbt_erase_shift | (from&(mtd->erasesize-1));
+            break;
+        }
+    }
+
+    return from;
+}
+
+static int part_create_partition_mapping ( struct mtd_info *part_mtd )
+{
+    struct mtd_part *part = mtd_to_part(part_mtd);
+    struct nand_chip *this = part->master->priv;
+    struct part_map *map_part;
+    int index;
+    unsigned offset;
+    int logical_b, phys_b;
+
+    if (!part_mtd || !this || part_mtd->type == MTD_NORFLASH)
+    {
+        printk("null mtd or it is no nand chip!");
+        return -1;
+    }
+
+    if ( part_mapping_count < 0 )
+    {
+        /* Init the part mapping table when this function called first time */
+        memset(part_mapping, 0, sizeof(struct part_map *)*MAX_PARTITION_MAPPING);
+        part_mapping_count = 0;
+    }
+
+    for ( index = 0; index < MAX_PARTITION_MAPPING; index++ )
+    {
+        if ( part_mapping[index] == NULL )
+            break;
+    }
+
+    if ( index >= MAX_PARTITION_MAPPING )
+    {
+        printk("partition mapping is full!");
+        return -1;
+    }
+
+    map_part = kmalloc(sizeof(struct part_map), GFP_KERNEL);
+    if ( !map_part )
+    {
+        printk ("memory allocation error while creating partitions mapping for %s/n",
+                part_mtd->name);
+        return -1;
+    }
+
+    map_part->map_table = kmalloc(sizeof(unsigned)*(part_mtd->size>>this->bbt_erase_shift),
+                                  GFP_KERNEL);
+    if ( !map_part->map_table )
+    {
+        printk ("memory allocation error while creating partitions mapping for %s/n", part_mtd->name);
+        kfree(map_part);
+        return -1;
+    }
+    memset(map_part->map_table, 0xFF, sizeof(unsigned)*(part_mtd->size>>this->bbt_erase_shift));
+
+    /* Create partition mapping table */
+    logical_b = 0;
+    for ( offset=0; offset<part_mtd->size; offset+=part_mtd->erasesize )
+    {
+        if ( part_mtd->_block_isbad &&
+             part_mtd->_block_isbad(part_mtd, offset) )
+             continue;
+
+        phys_b = offset >> this->bbt_erase_shift;
+        map_part->map_table[logical_b] = phys_b;
+        //printk("part[%s]: logic[%u]=phys[%u]\n",part_mtd->name, logical_b, phys_b);
+        logical_b++;
+    }
+    map_part->nBlock = logical_b;
+    map_part->part_mtd = part_mtd;
+
+    part_mapping[index] = map_part;
+    part_mapping_count++;
+
+    return 0;
+}
+
+static void part_del_partition_mapping( struct mtd_info *part_mtd )
+{
+    int index;
+    struct part_map *map_part;
+
+    if (part_mapping_count <= 0)
+        return;
+
+    for (index = 0; index < MAX_PARTITION_MAPPING; index++ )
+    {
+        map_part = part_mapping[index];
+
+        if(!map_part || map_part->part_mtd != part_mtd)
+            continue;
+
+        kfree(map_part->map_table);
+        kfree(map_part);
+        part_mapping[index] = NULL;
+        part_mapping_count--;
+    }
+}
+
+static int part_is_squashfs( struct mtd_info *part_mtd )
+{
+	struct mtd_part *part = mtd_to_part(part_mtd);
+    struct nand_chip *this = part->master->priv;
+
+    u_char buf[16];
+    size_t retlen;
+    unsigned offset;
+
+    if (!part_mtd || !this || part_mtd->type == MTD_NORFLASH)
+    {
+        //printk("null mtd or it is no nand chip!");
+        return 0;
+    }
+
+    for (offset=0; ; offset+=part_mtd->erasesize)
+    {
+        if (part_mtd->_block_isbad &&
+             part_mtd->_block_isbad(part_mtd, offset))
+             continue;
+
+        if(part_mtd->_read)
+        {
+            part_mtd->_read(part_mtd, offset, 16, &retlen, buf);
+            if(!memcmp(buf, "hsqs", 4))
+            {
+                //printk("%s:%d partition is squashfs\n", __func__, __LINE__);
+                return 1;
+            }
+            else
+            {
+                return 0;
+            }
+        }
+        else
+        {
+            return 0;
+        }
+    }
+}
+#endif
 
 /*
  * MTD methods which simply translate the effective address and pass through
@@ -66,6 +246,10 @@ static int part_read(struct mtd_info *mtd, loff_t from, size_t len,
 	struct mtd_part *part = mtd_to_part(mtd);
 	struct mtd_ecc_stats stats;
 	int res;
+
+	#ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+	from = ajust_offset(mtd, from);
+	#endif
 
 	stats = part->master->ecc_stats;
 	res = part->master->_read(part->master, from + part->offset, len,
@@ -112,6 +296,10 @@ static int part_read_oob(struct mtd_info *mtd, loff_t from,
 {
 	struct mtd_part *part = mtd_to_part(mtd);
 	int res;
+
+	#ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+	from = ajust_offset(mtd, from);
+	#endif
 
 	if (from >= mtd->size)
 		return -EINVAL;
@@ -368,6 +556,9 @@ int del_mtd_partitions(struct mtd_info *master)
 	mutex_lock(&mtd_partitions_mutex);
 	list_for_each_entry_safe(slave, next, &mtd_partitions, list)
 		if (slave->master == master) {
+			#ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+			part_del_partition_mapping(&slave->mtd);
+			#endif
 			ret = del_mtd_device(&slave->mtd);
 			if (ret < 0) {
 				err = ret;
@@ -652,6 +843,11 @@ int mtd_add_partition(struct mtd_info *master, const char *name,
 
 	mtd_add_partition_attrs(new);
 
+    #ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+        if(part_is_squashfs(&new->mtd))
+            part_create_partition_mapping(&new->mtd);
+    #endif
+
 	return ret;
 }
 EXPORT_SYMBOL_GPL(mtd_add_partition);
@@ -667,6 +863,11 @@ int mtd_del_partition(struct mtd_info *master, int partno)
 		    (slave->mtd.index == partno)) {
 			sysfs_remove_files(&slave->mtd.dev.kobj,
 					   mtd_partition_attrs);
+
+            #ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+            part_del_partition_mapping(&slave->mtd);
+            #endif
+
 			ret = del_mtd_device(&slave->mtd);
 			if (ret < 0)
 				break;
@@ -714,11 +915,112 @@ int add_mtd_partitions(struct mtd_info *master,
 		add_mtd_device(&slave->mtd);
 		mtd_add_partition_attrs(slave);
 
+		#ifdef CONFIG_SKIP_SQUASHFS_BAD_BLOCK
+            if(part_is_squashfs(&slave->mtd))
+                part_create_partition_mapping(&slave->mtd);
+        #endif
+
 		cur_offset = slave->offset + slave->mtd.size;
 	}
 
 	return 0;
 }
+
+#ifdef CONFIG_MTD_SPLIT_LAYOUT
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 16, 0)
+#define mtd_split_slave_master(slave)	((slave)->parent)
+#else
+#define mtd_split_slave_master(slave)	((slave)->master)
+#endif
+
+/*
+ * master's partition named name, if add_mtd_device() took it: the split
+ * layout checks its table by this, since add_mtd_partitions() reports
+ * success past a partition it could not add, and takes its root from it
+ * rather than from whichever MTD device a global name lookup finds first.
+ */
+int mtd_split_part(struct mtd_info *master, const char *name)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+	struct mtd_info *child;
+	int found = -ENODEV;
+
+	/* the index, read under the lock: a pointer could be freed under it */
+	mutex_lock(&mtd_get_master(master)->master.partitions_lock);
+	list_for_each_entry(child, &master->partitions, part.node)
+		if (!strcmp(child->name, name) &&
+		    device_is_registered(&child->dev)) {
+			found = child->index;
+			break;
+		}
+	mutex_unlock(&mtd_get_master(master)->master.partitions_lock);
+#else
+	struct mtd_part *slave;
+	int found = -ENODEV;
+
+	/* the index, read under the lock: a pointer could be freed under it */
+	mutex_lock(&mtd_partitions_mutex);
+	list_for_each_entry(slave, &mtd_partitions, list)
+		if (mtd_split_slave_master(slave) == master &&
+		    !strcmp(slave->mtd.name, name) &&
+		    device_is_registered(&slave->mtd.dev)) {
+			found = slave->mtd.index;
+			break;
+		}
+	mutex_unlock(&mtd_partitions_mutex);
+#endif
+	return found;
+}
+
+/*
+ * Remove every partition of master, also one add_mtd_device() never took,
+ * which del_mtd_partitions() would leave on the list pointing at master:
+ * 0 when none is left, else the first error, and master must outlive the
+ * partitions still there.
+ */
+int mtd_split_del_parts(struct mtd_info *master)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+	struct mtd_info *child, *next;
+	int ret, err = 0;
+
+	mutex_lock(&mtd_get_master(master)->master.partitions_lock);
+	list_for_each_entry_safe(child, next, &master->partitions, part.node) {
+		if (device_is_registered(&child->dev)) {
+			ret = del_mtd_device(child);
+			if (ret < 0) {
+				if (!err)
+					err = ret;
+				continue;
+			}
+		}
+		list_del(&child->part.node);
+		free_partition(child);
+	}
+	mutex_unlock(&mtd_get_master(master)->master.partitions_lock);
+#else
+	struct mtd_part *slave, *next;
+	int ret, err = 0;
+
+	mutex_lock(&mtd_partitions_mutex);
+	list_for_each_entry_safe(slave, next, &mtd_partitions, list)
+		if (mtd_split_slave_master(slave) == master) {
+			if (device_is_registered(&slave->mtd.dev)) {
+				ret = del_mtd_device(&slave->mtd);
+				if (ret < 0) {
+					if (!err)
+						err = ret;
+					continue;
+				}
+			}
+			list_del(&slave->list);
+			free_partition(slave);
+		}
+	mutex_unlock(&mtd_partitions_mutex);
+#endif
+	return err;
+}
+#endif
 
 static DEFINE_SPINLOCK(part_parser_lock);
 static LIST_HEAD(part_parsers);
@@ -777,6 +1079,65 @@ void deregister_mtd_parser(struct mtd_part_parser *p)
 	spin_unlock(&part_parser_lock);
 }
 EXPORT_SYMBOL_GPL(deregister_mtd_parser);
+
+#ifdef CONFIG_MTD_SPLIT_LAYOUT
+int mtd_split_cmdline(struct mtd_info *master, const char *alias, u64 *start,
+		      u64 *env, u64 *env_size, u32 *env_mask)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
+	struct mtd_part_parser *parser = mtd_part_parser_get("cmdlinepart");
+	const struct mtd_partition *parts = NULL;
+#else
+	struct mtd_part_parser *parser = get_partition_parser("cmdlinepart");
+	struct mtd_partition *parts = NULL;
+#endif
+	const char *name = master->name;
+	int n, i, kernel = -1, firmware = -1, err = -ENOENT;
+
+	*env_size = 0;
+	if (!parser)
+		return -ENOENT;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
+	n = (*parser->parse_fn)(master, &parts, NULL);
+#else
+	n = (*parser->parse_fn)(master, &parts, 0);
+#endif
+	if (!n && alias) {
+		master->name = alias;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
+		n = (*parser->parse_fn)(master, &parts, NULL);
+#else
+		n = (*parser->parse_fn)(master, &parts, 0);
+#endif
+		master->name = name;
+	}
+	for (i = 0; i < n; i++) {
+		if (!strcmp(parts[i].name, "kernel") && kernel < 0)
+			kernel = i;
+		else if (!strcmp(parts[i].name, "firmware") && firmware < 0)
+			firmware = i;
+		else if (!strcmp(parts[i].name, "env") && !*env_size) {
+			*env = parts[i].offset;
+			*env_size = parts[i].size;
+			*env_mask = parts[i].mask_flags;
+		}
+	}
+	if (kernel >= 0 || firmware >= 0) {
+		*start = parts[kernel >= 0 ? kernel : firmware].offset;
+		err = 0;
+	}
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
+	if (n > 0)
+		parser->cleanup(parts, n);
+	mtd_part_parser_put(parser);
+#else
+	if (n > 0)
+		kfree(parts);
+	put_partition_parser(parser);
+#endif
+	return err;
+}
+#endif
 
 /*
  * Do not forget to update 'parse_mtd_partitions()' kerneldoc comment if you
@@ -891,3 +1252,7 @@ uint64_t mtd_get_device_size(const struct mtd_info *mtd)
 	return mtd_to_part(mtd)->master->size;
 }
 EXPORT_SYMBOL_GPL(mtd_get_device_size);
+#if defined(CONFIG_MS_NAND) || defined(CONFIG_MS_NAND_MODULE) || defined(CONFIG_MS_SPINAND)|| defined(CONFIG_MS_SPINAND_MODULE)
+EXPORT_SYMBOL_GPL(parse_mtd_partitions);
+EXPORT_SYMBOL_GPL(add_mtd_partitions);
+#endif

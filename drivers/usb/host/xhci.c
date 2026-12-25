@@ -947,16 +947,6 @@ int xhci_suspend(struct xhci_hcd *xhci, bool do_wakeup)
 	/* step 3: save registers */
 	xhci_save_registers(xhci);
 
-	/* step 4: set CSS flag */
-	command = readl(&xhci->op_regs->command);
-	command |= CMD_CSS;
-	writel(command, &xhci->op_regs->command);
-	if (xhci_handshake(&xhci->op_regs->status,
-				STS_SAVE, 0, 10 * 1000)) {
-		xhci_warn(xhci, "WARN: xHC save state timeout\n");
-		spin_unlock_irq(&xhci->lock);
-		return -ETIMEDOUT;
-	}
 	spin_unlock_irq(&xhci->lock);
 
 	/*

@@ -1,0 +1,7 @@
+config SGS_ADAPTOR
+    bool "SGS RPMSG-based adaptor driver"
+    default n
+	select SGS_RPMSG
+	help
+	  Say y here to enable dualos adaptor driver
+

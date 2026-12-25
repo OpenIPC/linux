@@ -1,0 +1,40 @@
+menuconfig SGS_MIU
+
+tristate "SGS MIU"
+
+help
+    SGS miu driver
+
+default y
+
+if SGS_MIU
+
+config MIU_HW_MMU
+	bool "Support HW MMU"
+	default y if SGS_CHIP_NAME!="ifado" && SGS_CHIP_NAME!="ifliegen"
+
+config MIU_BWLA
+	bool "Support BWLA"
+	default y if SGS_CHIP_NAME!="ifado" && SGS_CHIP_NAME!="ifliegen"
+
+config MIU_SW_QOS
+	bool "Support SW QOS"
+	default y if SGS_CHIP_NAME!="ifado"
+
+config MIU_UT
+	bool "sysfs:MIU ut"
+	default n
+
+config MIU_GATE
+	bool "Support CMD GATE"
+	default y if SGS_CHIP_NAME="pcupid" || SGS_CHIP_NAME="ifackel"
+
+config MIU_AUTO_STR
+	bool "Support MIU AUTO STR for DDR"
+	default y if SGS_CHIP_NAME="pcupid"
+
+config MIU_CLK_ONOFF
+	bool "Support MIU CLK ONOFF"
+	default y if SGS_CHIP_NAME="pcupid"
+
+endif #SGS_MIU

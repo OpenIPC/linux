@@ -1,0 +1,195 @@
+/*
+ * ifliegen-ssc034b-opp_table.dtsi- Sgs
+ *
+ * Copyright (c) [2019~2025] Sgs Technology Ltd.
+ *
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License version 2 for more details.
+ *
+ */
+
+#include <generated/autoconf.h>
+#include <linux/kconfig.h>
+
+/ {
+    cpu0_opp_table: opp_table0 {
+        compatible = "operating-points-v2";
+        opp-shared;
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_IDAC)
+        opp00 {
+            opp-hz = /bits/ 64 <400000000>;
+            opp-microvolt = <910000 860000 910000>;
+            status = "okay";
+        };
+
+        opp01 {
+            opp-hz = /bits/ 64 <500000000>;
+            opp-microvolt = <910000 860000 910000>;
+            status = "okay";
+        };
+
+        opp02 {
+            opp-hz = /bits/ 64 <600000000>;
+            opp-microvolt = <910000 860000 910000>;
+            status = "okay";
+        };
+
+        opp03 {
+            opp-hz = /bits/ 64 <700000000>;
+            opp-microvolt = <910000 860000 910000>;
+            status = "okay";
+        };
+
+        opp04 {
+            opp-hz = /bits/ 64 <800000000>;
+            opp-microvolt = <910000 860000 910000>;
+            status = "okay";
+        };
+
+        opp05 {
+            opp-hz = /bits/ 64 <900000000>;
+            opp-microvolt = <910000 860000 910000>;
+            status = "okay";
+        };
+
+        opp06 {
+            opp-hz = /bits/ 64 <1000000000>;
+            opp-microvolt = <920000 860000 920000>;
+            status = "okay";
+        };
+
+        opp07 {
+            opp-hz = /bits/ 64 <1100000000>;
+            opp-microvolt = <920000 880000 920000>;
+            status = "okay";
+        };
+
+        opp08 {
+            opp-hz = /bits/ 64 <1200000000>;
+            opp-microvolt = <960000 900000 960000>;
+            status = "okay";
+        };
+#endif
+
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_VID)
+        opp00 {
+            opp-hz = /bits/ 64 <400000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp01 {
+            opp-hz = /bits/ 64 <500000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp02 {
+            opp-hz = /bits/ 64 <600000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp03 {
+            opp-hz = /bits/ 64 <700000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp04 {
+            opp-hz = /bits/ 64 <800000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp05 {
+            opp-hz = /bits/ 64 <900000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp06 {
+            opp-hz = /bits/ 64 <1000000000>;
+            opp-microvolt = <950000 950000 950000>;
+            status = "okay";
+        };
+
+        opp07 {
+            opp-hz = /bits/ 64 <1100000000>;
+            opp-microvolt = <1000000 1000000 1000000>;
+            status = "okay";
+        };
+
+        opp08 {
+            opp-hz = /bits/ 64 <1200000000>;
+            opp-microvolt = <1000000 1000000 1000000>;
+            status = "okay";
+        };
+#endif
+    };
+
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_IDAC)
+    ipu_ss: ipu_ss {
+        compatible = "sgs,ipu_ss";
+        operating-points = <
+            /* kHz     uV */
+            900000   1060000
+            840000   1020000
+            800000   1000000
+            700000   940000
+            600000   930000
+            500000   920000
+            >;
+        status = "okay";
+    };
+    ipu_ff: ipu_ff {
+        compatible = "sgs,ipu_ff";
+        operating-points = <
+            /* kHz     uV */
+            900000   990000
+            840000   960000
+            800000   930000
+            700000   880000
+            600000   870000
+            500000   870000
+            >;
+        status = "okay";
+    };
+#endif
+
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_VID)
+    ipu_ss: ipu_ss {
+        compatible = "sgs,ipu_ss";
+        operating-points = <
+            /* kHz     uV */
+            900000   1000000
+            840000   1000000
+            800000   1000000
+            700000   1000000
+            600000   900000
+            500000   900000
+            >;
+        status = "okay";
+    };
+    ipu_ff: ipu_ff {
+        compatible = "sgs,ipu_ff";
+        operating-points = <
+            /* kHz     uV */
+            900000   950000
+            840000   950000
+            800000   950000
+            700000   950000
+            600000   850000
+            500000   850000
+            >;
+        status = "okay";
+    };
+#endif
+};

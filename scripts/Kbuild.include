@@ -264,13 +264,11 @@ if_changed_dep = $(if $(strip $(any-prereq) $(arg-check) ),                  \
 	$(cmd_and_fixdep), @:)
 
 ifndef CONFIG_TRIM_UNUSED_KSYMS
-
 cmd_and_fixdep =                                                             \
 	$(echo-cmd) $(cmd_$(1));                                             \
 	scripts/basic/fixdep $(depfile) $@ '$(make-cmd)' > $(dot-target).tmp;\
 	rm -f $(depfile);                                                    \
 	mv -f $(dot-target).tmp $(dot-target).cmd;
-
 else
 
 # Filter out exported kernel symbol names from the preprocessor output.

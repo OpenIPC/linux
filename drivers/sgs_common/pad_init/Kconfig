@@ -1,0 +1,7 @@
+config SGS_PAD_INIT
+    tristate "PAD_INIT driver"
+    help
+       enable support for Sgs PAD_INIT driver
+
+    default n
+

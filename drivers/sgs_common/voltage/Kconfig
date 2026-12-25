@@ -1,0 +1,24 @@
+config SGS_VOLTAGE
+	bool "SGS Voltage Controller Driver"
+	select REGULATOR
+	default n
+	help
+	  Say Y here to enable the driver for the voltage controller.
+	  If unsure, say N.
+
+config SGS_VOLTAGE_DUALOS
+	bool "SGS Voltage Controller Driver with Dual-OS"
+	depends on SGS_VOLTAGE
+	depends on SGS_DUALOS
+	default y
+
+choice
+	prompt "Voltage Regulator Type"
+	depends on SGS_VOLTAGE
+config SGS_VOLTAGE_VID
+	bool "VID"
+	select REGULATOR_GPIO if !SGS_VOLTAGE_DUALOS
+
+config SGS_VOLTAGE_IDAC
+	bool "IDAC"
+endchoice

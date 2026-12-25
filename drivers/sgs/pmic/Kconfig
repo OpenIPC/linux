@@ -1,0 +1,31 @@
+menuconfig SGS_PMIC
+    bool "Sgs PMIC control"
+    default n
+
+
+config SGS_PMIC
+    bool "Sgs PMIC driver"
+    select PWM
+    help
+        enable support for PMIC driver
+
+config SGS_PMIC_ICP1301
+    bool "Support ICP1301 PMIC driver"
+    depends on SGS_PMIC
+    default y
+    help
+        Support laiyuan ICP1301 PMIC driver
+
+config SGS_PMIC_IP6103
+    bool "Support IP6103 PMIC driver"
+    depends on SGS_PMIC
+    default y
+    help
+        Support IP6103 PMIC driver
+
+config SGS_PMIC_IDAC
+    bool "Support IDAC driver"
+    depends on SGS_PMIC
+    default y
+    help
+        Support sgs IDAC driver

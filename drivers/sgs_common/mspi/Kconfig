@@ -1,0 +1,13 @@
+config SGS_MSPI
+    tristate "Sgs MSPI driver"
+    default n
+    help
+    Enable support for SPI master driver
+
+config SGS_MSPIDEV
+    tristate "SGS SPI device driver"
+    depends on SGS_MSPI
+    default n
+    help
+    Enable support for SPI device driver
+

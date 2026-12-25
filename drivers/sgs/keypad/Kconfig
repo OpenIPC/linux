@@ -1,0 +1,6 @@
+config SGS_KEYPAD
+    depends on SGS_GPIO
+    tristate "Sgs Keypad driver"
+    default n
+    help
+        Sgs KEYPAD driver function

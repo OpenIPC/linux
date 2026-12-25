@@ -1,0 +1,84 @@
+/*
+* ifliegen-ssc034b-s01a-padmux.dtsi.dtsi- Sgs
+*
+* Copyright (c) [2019~2025] Sgs Technology Ltd.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+
+#include "../../../../drivers/sgs_common/gpio/hal/ifliegen/pub/padmux.h"
+#include "../../../../drivers/sgs_common/gpio/hal/ifliegen/pub/gpio.h"
+#include "../../../../drivers/sgs_common/padmux/hal/ifliegen/pub/drv_puse.h"
+#include "../../../../drivers/sgs_common/include/drv_pad_init.h"
+
+/ {
+    soc {
+         padmux {
+            compatible = "sgs,padmux";
+            schematic =
+                <PAD_I2C1_SCL            PINMUX_FOR_I2C1_MODE_1           MDRV_PUSE_I2C1_SCL>,
+                <PAD_I2C1_SDA            PINMUX_FOR_I2C1_MODE_1           MDRV_PUSE_I2C1_SDA>,
+                <PAD_PWM0                PINMUX_FOR_I2C2_MODE_2           MDRV_PUSE_I2C2_SCL>,
+                <PAD_PWM1                PINMUX_FOR_I2C2_MODE_2           MDRV_PUSE_I2C2_SDA>,
+                <PAD_SAR_GPIO0           PINMUX_FOR_GPIO_MODE             MDRV_PUSE_USB0_VBUS>,
+                <PAD_FUART_RX            PINMUX_FOR_PWM0_MODE_3           MDRV_PUSE_PWM0>,
+                #if 1
+                //SDMMC0
+                <PAD_SD_D1               PINMUX_FOR_SD_MODE_1           MDRV_PUSE_SDIO0_D1>,
+                <PAD_SD_D0               PINMUX_FOR_SD_MODE_1           MDRV_PUSE_SDIO0_D0>,
+                <PAD_SD_CLK              PINMUX_FOR_SD_MODE_1           MDRV_PUSE_SDIO0_CLK>,
+                <PAD_SD_CMD              PINMUX_FOR_SD_MODE_1           MDRV_PUSE_SDIO0_CMD>,
+                <PAD_SD_D3               PINMUX_FOR_SD_MODE_1           MDRV_PUSE_SDIO0_D3>,
+                <PAD_SD_D2               PINMUX_FOR_SD_MODE_1           MDRV_PUSE_SDIO0_D2>,
+                <PAD_FUART_RTS           PINMUX_FOR_GPIO_MODE           MDRV_PUSE_SDIO0_PWR>,
+                #ifdef CONFIG_SGS_SELECT_EMMC //emmc rst
+                <PAD_PM_SD_CDZ           PINMUX_FOR_EMMC_RST_MODE_1     MDRV_PUSE_SDIO0_CDZ>,
+                #else //sd cdz
+                <PAD_PM_SD_CDZ           PINMUX_FOR_SD0_CDZ_MODE_1      MDRV_PUSE_SDIO0_CDZ>,
+                #endif // sd or emmc end
+                #endif
+                #if 0 // Audio I2S RTX_mode 4
+                <PAD_SD_D0               PINMUX_FOR_I2S_RX_MODE_4       MDRV_PUSE_I2S0_TX_WCK>,
+                <PAD_SD_D1               PINMUX_FOR_I2S_RX_MODE_4       MDRV_PUSE_I2S0_TX_BCK>,
+                <PAD_SD_D2               PINMUX_FOR_I2S_RX_MODE_4       MDRV_PUSE_I2S0_RX_SDI>,
+                <PAD_SD_D3               PINMUX_FOR_I2S_RX_MODE_4       MDRV_PUSE_I2S0_TX_SDO>,
+                #endif
+                #if 0 // Audio I2S RTX_mode 3
+                <PAD_FUART_RX            PINMUX_FOR_I2S_RX_MODE_3       MDRV_PUSE_I2S0_TX_WCK>,
+                <PAD_FUART_TX            PINMUX_FOR_I2S_RX_MODE_3       MDRV_PUSE_I2S0_TX_BCK>,
+                <PAD_FUART_CTS           PINMUX_FOR_I2S_RX_MODE_3       MDRV_PUSE_I2S0_RX_SDI>,
+                <PAD_FUART_RTS           PINMUX_FOR_I2S_RX_MODE_3       MDRV_PUSE_I2S0_TX_SDO>,
+                #endif
+                #if 0 // Audio DMIC 4CH_mode 4
+                <PAD_SPI0_DI             PINMUX_FOR_DMIC_4CH_MODE_4     MDRV_PUSE_DMIC0_D1>,
+                <PAD_SPI0_CK             PINMUX_FOR_DMIC_4CH_MODE_4     MDRV_PUSE_DMIC0_CLK>,
+                <PAD_SPI0_DO             PINMUX_FOR_DMIC_4CH_MODE_4     MDRV_PUSE_DMIC0_D0>,
+                #endif
+                #if 1 // Audio lineout amp pad
+                <PAD_FUART_TX            PINMUX_FOR_GPIO_MODE             MDRV_PUSE_AIO_AMP_PWR>,
+                #endif
+                #if 0 //emac ephy led
+                <PAD_PWM0                PINMUX_FOR_LED0_MODE_2           MDRV_PUSE_ETH0_LED_GPIO_GREEN>,
+                <PAD_PWM0                PINMUX_FOR_LED1_MODE_2           MDRV_PUSE_ETH0_LED_GPIO_ORANGE>,
+                #endif //emac ephy led end
+                <GPIO_NR                 PINMUX_FOR_UNKNOWN_MODE          MDRV_PUSE_NA>;
+            status = "okay";
+        };
+
+        pad_init {
+            compatible = "sgs,pad-init";
+            schematic =
+                <GPIO_NR     GPIO_DIR_NA    GPIO_LEVEL_NA     PAD_PULL_DEFAULT    PAD_DRV_DEFAULT>;
+            status = "okay";
+        };
+    };
+};

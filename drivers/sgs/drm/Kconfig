@@ -1,0 +1,13 @@
+config SGS_DRM
+	tristate "DRM Support for Sgs"
+	select DRM_KMS_HELPER
+	select VIDEOMODE_HELPERS
+	select DRM_GEM_CMA_HELPER
+	select DRM_KMS_CMA_HELPER
+	select DRM_PANEL
+	select DRM_DW_HDMI
+	select DRM_KMS_FB_HELPER
+	depends on DRM
+	help
+	  enable sgs drm graphics support
+

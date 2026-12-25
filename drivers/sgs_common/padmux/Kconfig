@@ -1,0 +1,7 @@
+config SGS_PADMUX
+    tristate "Sgs PADMUX driver"
+    help
+       enable support for Sgs PADMUX driver
+
+    default y
+

@@ -1,0 +1,5 @@
+config SGS_DUMMY_BATTERY
+	tristate "Sgs dummy battery driver"
+	default n
+	help
+	  "dummy battery driver for Android not battery device"

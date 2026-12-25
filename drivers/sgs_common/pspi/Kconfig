@@ -1,0 +1,6 @@
+config SGS_PSPI
+    tristate "Sgs PSPI driver"
+    default n
+    help
+    Enable support for PSPI driver
+

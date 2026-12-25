@@ -1,0 +1,5 @@
+config SGS_CAPTURE
+    tristate "Sgs Capture driver"
+    help
+       enable support for Capture driver
+

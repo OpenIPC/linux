@@ -1,0 +1,4 @@
+config SGS_FCIE
+    bool "Sgs FCIE Driver"
+    default n
+

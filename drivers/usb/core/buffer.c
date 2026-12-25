@@ -16,6 +16,9 @@
 #include <linux/usb.h>
 #include <linux/usb/hcd.h>
 
+#ifdef CONFIG_ARCH_SGS
+#include "usb_common_sgs.h"
+#endif
 
 /*
  * DMA-Coherent Buffers
@@ -28,6 +31,9 @@ static size_t pool_max[HCD_BUFFER_POOLS] = {
 
 void __init usb_init_pool_max(void)
 {
+#if defined(CONFIG_ARCH_SGS) && (_USB_128_ALIGMENT)
+	pool_max[0] = 0;	/* Don't use this pool */
+#else
 	/*
 	 * The pool_max values must never be smaller than
 	 * ARCH_KMALLOC_MINALIGN.
@@ -40,6 +46,7 @@ void __init usb_init_pool_max(void)
 		pool_max[0] = 0;	/* Don't use this pool */
 	else
 		BUILD_BUG();		/* We don't allow this */
+#endif
 }
 
 /* SETUP primitives */

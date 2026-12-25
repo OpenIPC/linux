@@ -33,6 +33,15 @@
 #include <linux/of_irq.h>
 #include <linux/spinlock.h>
 
+
+#ifdef CONFIG_ARCH_SGS
+#define SGS_MAX_GPIO  128
+#define SGS_GPIO_KEY_STATE_INDEX(x) (x >> 5)
+/* bitmap to save gpio state */
+int key_status[SGS_MAX_GPIO/(sizeof(int)*8)] = {0};
+static DEFINE_MUTEX(key_status_mutex);
+#endif
+
 struct gpio_button_data {
 	const struct gpio_keys_button *button;
 	struct input_dev *input;
@@ -357,18 +366,43 @@ static struct attribute_group gpio_keys_attr_group = {
 
 static void gpio_keys_gpio_report_event(struct gpio_button_data *bdata)
 {
-	const struct gpio_keys_button *button = bdata->button;
-	struct input_dev *input = bdata->input;
-	unsigned int type = button->type ?: EV_KEY;
-	int state;
+    const struct gpio_keys_button *button = bdata->button;
+    struct input_dev *input = bdata->input;
+    unsigned int type = button->type ?: EV_KEY;
+    int state;
 
-	state = gpiod_get_value_cansleep(bdata->gpiod);
-	if (state < 0) {
-		dev_err(input->dev.parent,
-			"failed to get gpio state: %d\n", state);
+    state = gpiod_get_value_cansleep(bdata->gpiod);
+    if (state < 0) {
+        dev_err(input->dev.parent,
+                "failed to get gpio state: %d\n", state);
+        return;
+    }
+#ifdef CONFIG_ARCH_SGS
+    BUG_ON(button->gpio > SGS_MAX_GPIO);
+
+    //if(key_status[SGS_GPIO_KEY_STATE_INDEX(button->gpio)]==state)
+	mutex_lock(&key_status_mutex);
+    if( !(((key_status[SGS_GPIO_KEY_STATE_INDEX(button->gpio)] >> (button->gpio % sizeof(key_status[0]))) ^ state) & 0x1) )
+	{
+		pr_debug("false trigger, state: %d\n", state);
+		mutex_unlock(&key_status_mutex);
 		return;
 	}
 
+	if(state)
+	{
+		irq_set_irq_type(bdata->irq,IRQF_TRIGGER_RISING);
+		key_status[SGS_GPIO_KEY_STATE_INDEX(button->gpio)] |=  (1 << (button->gpio % sizeof(key_status[0])));
+	}
+	else
+	{
+		irq_set_irq_type(bdata->irq,IRQF_TRIGGER_FALLING);
+		key_status[SGS_GPIO_KEY_STATE_INDEX(button->gpio)] &=  ~(1 << (button->gpio % sizeof(key_status[0])));
+	}
+
+	mutex_unlock(&key_status_mutex);
+	pr_debug("gpio_keys_gpio_report_event: code = %d state=%d\r\n", button->code, state);
+#endif
 	if (type == EV_ABS) {
 		if (state)
 			input_event(input, type, button->code, button->value);
@@ -388,6 +422,7 @@ static void gpio_keys_gpio_work_func(struct work_struct *work)
 	if (bdata->button->wakeup)
 		pm_relax(bdata->input->dev.parent);
 }
+
 
 static irqreturn_t gpio_keys_gpio_isr(int irq, void *dev_id)
 {
@@ -476,6 +511,7 @@ static int gpio_keys_setup_key(struct platform_device *pdev,
 	unsigned long irqflags;
 	int irq;
 	int error;
+	int state;
 
 	bdata->input = input;
 	bdata->button = button;
@@ -529,8 +565,28 @@ static int gpio_keys_setup_key(struct platform_device *pdev,
 		INIT_DELAYED_WORK(&bdata->work, gpio_keys_gpio_work_func);
 
 		isr = gpio_keys_gpio_isr;
-		irqflags = IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING;
+#ifdef CONFIG_ARCH_SGS
+		state = gpiod_get_value_cansleep(bdata->gpiod);
+		if (state < 0) {
+			dev_err(input->dev.parent,
+				"failed to get gpio state: %d\n", state);
+			return state;
+		}
 
+		if(state)
+		{
+			irqflags = IRQF_TRIGGER_RISING;
+			key_status[SGS_GPIO_KEY_STATE_INDEX(button->gpio)] |=  (1 << (button->gpio % sizeof(key_status[0])));
+		}
+		else
+		{
+			irqflags = IRQF_TRIGGER_FALLING;
+			key_status[SGS_GPIO_KEY_STATE_INDEX(button->gpio)] &=  ~(1 << (button->gpio % sizeof(key_status[0])));
+		}
+
+#else
+		irqflags = IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING;
+#endif
 	} else {
 		if (!button->irq) {
 			dev_err(dev, "No IRQ specified\n");

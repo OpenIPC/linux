@@ -18,7 +18,17 @@
 
 #include <trace/events/irq.h>
 
+#if defined(CONFIG_MP_IRQ_TRACE)
+#include "../../drivers/sgs/include/ms_msys.h"
+#endif
+
 #include "internals.h"
+
+#if defined(CONFIG_ARCH_SGS)
+#if defined(CONFIG_SGS_SWLA)
+#include "sgs_swla.h"
+#endif
+#endif
 
 /**
  * handle_bad_irq - handle spurious and unhandled irqs
@@ -137,13 +147,33 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 	irqreturn_t retval = IRQ_NONE;
 	unsigned int irq = desc->irq_data.irq;
 	struct irqaction *action;
-
+#if defined(CONFIG_MP_IRQ_TRACE)
+       MSYS_IRQ_INFO irq_info;
+#endif
 	for_each_action_of_desc(desc, action) {
 		irqreturn_t res;
 
 		trace_irq_handler_entry(irq, action);
+#if defined(CONFIG_ARCH_SGS) && defined(CONFIG_SGS_SWLA)
+		sys_swla_log_add_irq(irq, SS_SWLA_LOG_START);
+#endif
+#if defined(CONFIG_MP_IRQ_TRACE)
+            if(irq > 32)
+            {
+                irq_info.IRQNumber = irq;
+                irq_info.timeStart = sched_clock();
+            }
+#endif
 		res = action->handler(irq, action->dev_id);
+
+#if defined(CONFIG_MP_IRQ_TRACE)
+		if(irq > 32)
+			irq_info.timeEnd = sched_clock();
+#endif
 		trace_irq_handler_exit(irq, action, res);
+#if defined(CONFIG_ARCH_SGS) && defined(CONFIG_SGS_SWLA)
+		sys_swla_log_add_irq(irq, SS_SWLA_LOG_STOP);
+#endif
 
 		if (WARN_ONCE(!irqs_disabled(),"irq %u handler %pF enabled interrupts\n",
 			      irq, action->handler))
@@ -173,7 +203,16 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 
 		retval |= res;
 	}
-
+#if defined(CONFIG_MP_IRQ_TRACE)
+	if(irq > 32)
+	{
+            if (irq_info.timeEnd - irq_info.timeStart > 1000000)
+            {
+                ms_records_irq(&irq_info);
+                ms_record_large_latency_in_top(&irq_info);
+            }
+	}
+#endif
 	return retval;
 }
 

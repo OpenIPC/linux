@@ -1,0 +1,3 @@
+if (ARCH_PCUPID)
+source "drivers/sgs/copro/pcupid/Kconfig"
+endif

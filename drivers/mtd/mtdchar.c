@@ -920,6 +920,34 @@ static int mtdchar_ioctl(struct file *file, u_int cmd, u_long arg)
 		break;
 	}
 
+	case MEMGETBBTBLKINFO:
+	{
+		struct sgs_bbt_info_user st_bbt_info_user;
+		int ret;
+                loff_t offs;
+
+                #define    FACTORY_BAD_BLOCK        0x00
+                #define    GOOD_BLOCK               0x0f
+
+		if (copy_from_user(&st_bbt_info_user, argp,
+				   sizeof(struct sgs_bbt_info_user)))
+			return -EFAULT;
+
+                offs = st_bbt_info_user.u32_offset;
+                ret = mtd_block_isbad(mtd, offs);
+		if (ret <= 0)
+                        ret = GOOD_BLOCK;
+                else if (ret > 0)
+                        ret = FACTORY_BAD_BLOCK;
+
+		st_bbt_info_user.u8_type = ret;
+
+		if (copy_to_user(argp, &st_bbt_info_user,
+				 sizeof(struct sgs_bbt_info_user)))
+			return -EFAULT;
+		break;
+	}
+
 	case OTPSELECT:
 	{
 		int mode;

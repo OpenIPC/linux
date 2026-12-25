@@ -486,7 +486,7 @@ int r8712_usbctrl_vendorreq(struct intf_priv *pintfpriv, u8 request, u16 value,
 	struct dvobj_priv *pdvobjpriv = (struct dvobj_priv *)
 					 pintfpriv->intf_dev;
 	struct usb_device *udev = pdvobjpriv->pusbdev;
-	/* For mstar platform, mstar suggests the address for USB IO
+	/* For sgs platform, sgs suggests the address for USB IO
 	 * should be 16 bytes alignment. Trying to fix it here.
 	 */
 	u8 *palloc_buf, *pIo_buf;

@@ -1,0 +1,86 @@
+menuconfig SGS_GYRO
+    tristate "SGS Gyro Driver Support"
+    default n
+    help
+        Support gyro for disalgo.
+
+if SGS_GYRO
+
+# Limit: only support one device on souffle chip
+#config  SUPPORT_MAXNUM_OF_GYRODEV
+#        int "can support the max number of gyro devices"
+#    default 4
+#    depends on SGS_GYRO_TRANSFER_I2C || SGS_GYRO_TRANSFER_SPI
+#
+#menu "GYRO transfer choice"
+#
+#config SGS_GYRO_TRANSFER_I2C
+#    bool "Use I2C"
+#    depends on I2C
+#    default n
+#    help
+#        Use i2c to transfer data.
+#
+#config SGS_GYRO_TRANSFER_SPI
+#    bool "Use SPI"
+#    depends on SPI_MASTER
+#    default y
+#    help
+#        Use spi to transfer data.
+#
+#endmenu
+
+choice
+    prompt "GYRO transfer choice"
+    default SGS_GYRO_TRANSFER_SPI
+
+config SGS_GYRO_TRANSFER_I2C
+	bool "Use I2C"
+    depends on I2C
+	help
+		Use i2c to transfer data.
+
+config SGS_GYRO_TRANSFER_SPI
+	bool "Use SPI"
+    depends on SPI_MASTER
+	help
+		Use spi to transfer data.
+
+endchoice
+
+choice
+    prompt "GYRO chip choice"
+    default SGS_GYRO_CHIP_ICG20660
+
+config SGS_GYRO_CHIP_ICG20660
+    bool "ICG20660"
+    help
+        Use ICG20660
+
+config SGS_GYRO_CHIP_ICM40607
+    bool "ICM40607"
+    help
+        Use ICM40607
+
+endchoice
+
+config SGS_GYRO_IOCTL
+    bool "Enable gyro ioctl"
+    default n
+    help
+        Enable gyro ioctl driver for user mode
+
+config SGS_GYRO_SYSFS
+    bool "Enable gyro sysfs"
+    default n
+    help
+        Enable gyro sysfs nodes for debug
+
+config SGS_GYRO_DEBUG_ON
+    bool "Show debug info"
+    default n
+    help
+        Show debug info
+
+endif # SGS_GYRO #
+

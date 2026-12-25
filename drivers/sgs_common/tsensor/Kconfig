@@ -1,0 +1,7 @@
+config SGS_TSENSOR
+	tristate "SGS T-sensor driver"
+	select THERMAL
+	select THERMAL_WRITABLE_TRIPS
+	select THERMAL_GOV_USER_SPACE
+	select CPU_THERMAL
+	default n

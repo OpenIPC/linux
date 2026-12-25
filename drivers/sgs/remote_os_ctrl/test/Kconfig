@@ -1,0 +1,4 @@
+config SGS_LIGHTNING_BOOT_TEST_SUPPORT
+    bool "Support Lightning boot test driver"
+    depends on SGS_LIGHTNING
+    default n

@@ -1,0 +1,116 @@
+/*
+ * hal_uart_cfg.h- Sgs
+ *
+ * Copyright (c) [2019~2025] Sgs Technology Ltd.
+ *
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License version 2 for more details.
+ *
+ */
+
+#ifndef __HAL_UART_CFG_H__
+#define __HAL_UART_CFG_H__
+
+struct select_map
+{
+    unsigned char select;
+    unsigned long uart_base;
+};
+
+static struct select_map hal_uart_chiptop_select[] = {
+    {
+        .select    = 1,
+        .uart_base = BASE_REG_RIU_PA + (0x1102 << 9), // fuart
+    },
+    {
+        .select    = 2,
+        .uart_base = BASE_REG_RIU_PA + (0x1108 << 9), // uart0
+    },
+    {
+        .select    = 3,
+        .uart_base = BASE_REG_RIU_PA + (0x1109 << 9), // uart1
+    },
+    {
+        .select    = 4,
+        .uart_base = BASE_REG_RIU_PA + (0x110A << 9), // uart2
+    },
+    {
+        .select    = 5,
+        .uart_base = BASE_REG_RIU_PA + (0x110B << 9), // uart3
+    },
+    {
+        .select    = 6,
+        .uart_base = BASE_REG_RIU_PA + (0x110C << 9), // uart4
+    },
+};
+
+#define HAL_UART_CHIPTOP_SELECT_MAX (sizeof(hal_uart_chiptop_select) / sizeof(struct select_map))
+
+struct reg_set
+{
+    unsigned long  base;
+    unsigned short mask;
+    unsigned short shift;
+};
+
+static struct reg_set hal_uart_chiptop_digmux[] = {
+    // reg_uart_sel0
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x53 << 2),
+        .mask  = 0xF,
+        .shift = 0,
+    },
+    // reg_uart_sel1
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x53 << 2),
+        .mask  = 0xF,
+        .shift = 4,
+    },
+    // reg_uart_sel2
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x53 << 2),
+        .mask  = 0xF,
+        .shift = 8,
+    },
+    // ret_uart_sel3
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x53 << 2),
+        .mask  = 0xF,
+        .shift = 12,
+    },
+    // reg_uart_sel4
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x54 << 2),
+        .mask  = 0xF,
+        .shift = 0,
+    },
+    // reg_uart_sel5
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x54 << 2),
+        .mask  = 0xF,
+        .shift = 4,
+    },
+    // reg_uart_sel6
+    {
+        .base  = BASE_REG_RIU_PA + (0x101E << 9) + (0x59 << 2),
+        .mask  = 0xF,
+        .shift = 0,
+    }};
+
+#define HAL_UART_CHIPTOP_DIGMUX_NUM (sizeof(hal_uart_chiptop_digmux) / sizeof(struct reg_set))
+
+// force_irq
+#define HAL_UART_REG_FORCE_IRQ     (BASE_REG_INTRCTL_PA + REG_ID_52)
+#define HAL_UART_REG_FORCE_IRQ_BIT (BIT3)
+#define HAL_UART_CONSOLE_IO_ADDR   (0x1F221000)
+// force_rx_disable
+#define HAL_UART_REG_FORCE_RX_DISABLE ((0x1F000000) + (0x101E << 9) + (0x57 << 2))
+
+#endif /* __HAL_UART_CFG_H__ */

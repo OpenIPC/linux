@@ -1,0 +1,5 @@
+config SGS_CPU_PROFILER
+        bool "Sgs cpu profiler tool"
+        help
+          Enable sgs cpu profiler tool
+        default n

@@ -1,0 +1,24 @@
+config SGS_DUALOS
+    bool "SGS Dual-OS"
+    select SGS_RPMSG
+
+choice
+    prompt "Select types of SGS Dual-OS"
+    depends on SGS_DUALOS
+
+    config LH_RTOS
+        bool "Enable Hypervisor" if ARCH_MULTI_V7
+        help
+          Enable LH + RTOS.
+
+    config SGS_AMP
+        bool "Enable SGS AMP" if ARCH_MULTI_V7
+        help
+          Enable SGS AMP.
+endchoice
+
+config DISABLE_DUALOS_NODE
+    bool "Disable Dual-OS node"
+    depends on SGS_DUALOS
+    default n
+

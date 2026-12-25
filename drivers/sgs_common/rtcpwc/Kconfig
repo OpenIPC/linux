@@ -1,0 +1,48 @@
+config SGS_RTC
+    select RTC_CLASS
+    tristate "Sgs RTC Driver"
+    default n
+
+config SGS_RTC_DUALOS
+    bool "Sgs RTC Driver with Dual-OS"
+    depends on SGS_RTC
+    depends on SGS_DUALOS
+    default y
+
+config SGS_RTC_WITH_PWC
+    bool "Sgs RTC With PWC"
+    depends on SGS_RTC
+    default y
+
+choice
+    prompt "Sgs PWC IO Mode"
+    depends on SGS_RTC_WITH_PWC && INPUT
+    default SGS_PWC_IO_INTERRUPT
+
+config SGS_PWC_IO_POLLING
+    bool "Polling Mode"
+
+config SGS_PWC_IO_INTERRUPT
+    bool "Interrupt Mode"
+
+endchoice
+
+config SGS_RTC_WITH_ALARM
+    bool "Sgs RTC With Alarm"
+    depends on SGS_RTC
+    default y
+
+config SGS_RTC_WITH_HRALARM
+    bool "Sgs RTC With hralarm"
+    depends on SGS_RTC
+    default n
+
+config SGS_RTC_WITH_OFFSET
+    bool "Sgs RTC With Offset"
+    depends on SGS_RTC
+    default y
+
+config PM_CLK_SRC_24M
+    bool "Supports the removal of the RTC 32K crystal oscillator"
+    default n
+

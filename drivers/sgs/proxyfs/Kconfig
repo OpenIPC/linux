@@ -1,0 +1,5 @@
+config SGS_PROXYFS
+    tristate "SGS Proxyfs Server"
+    depends on SGS_DUALOS
+    default n
+
