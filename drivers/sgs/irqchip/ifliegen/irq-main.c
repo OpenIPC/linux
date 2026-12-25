@@ -252,6 +252,7 @@ static int sgs_main_irq_set_type(struct irq_data *data, unsigned int flow_type)
 
 static struct irq_chip sgs_main_intc_irqchip = {
     .name         = "SGS_MAIN_INTC",
+    .flags        = IRQCHIP_SKIP_SET_WAKE,
     .irq_ack      = sgs_main_irq_ack,
     .irq_eoi      = sgs_main_irq_eoi,
     .irq_mask     = sgs_main_irq_mask,

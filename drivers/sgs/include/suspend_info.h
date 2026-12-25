@@ -41,5 +41,6 @@ typedef struct
 } suspend_keep_info;
 
 extern suspend_keep_info *get_suspend_info(void);
+extern bool               sgs_suspend_to_ram;
 
 #endif // __SUSPEND_INFO_H__

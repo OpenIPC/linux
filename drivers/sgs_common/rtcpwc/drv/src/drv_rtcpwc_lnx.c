@@ -1080,6 +1080,9 @@ static int drv_rtcpwc_probe(struct platform_device *pdev)
 static int drv_rtcpwc_suspend(struct device *dev)
 {
     struct sgs_rtc_info *info = dev_get_drvdata(dev);
+
+    if (!sgs_suspend_to_ram)
+        return 0;
 #ifdef CONFIG_SGS_MCU
     mcu_write_config();
 #endif /* CONFIG_SGS_MCU */
@@ -1096,6 +1099,9 @@ static int drv_rtcpwc_resume(struct device *dev)
     u16 wakeup;
 #endif
     struct sgs_rtc_info *info = dev_get_drvdata(dev);
+
+    if (!sgs_suspend_to_ram)
+        return 0;
 
     hal_rtc_resume(&info->rtc_hal);
 

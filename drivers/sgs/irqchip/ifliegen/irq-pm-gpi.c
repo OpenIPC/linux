@@ -192,6 +192,7 @@ static int sgs_pm_gpi_irq_set_type(struct irq_data *d, unsigned int type)
 
 struct irq_chip sgs_pm_gpi_chip = {
     .name         = "SGS_PM_GPI_INTC",
+    .flags        = IRQCHIP_SKIP_SET_WAKE,
     .irq_ack      = sgs_pm_gpi_irq_ack,
     .irq_eoi      = sgs_pm_gpi_irq_eoi,
     .irq_mask     = sgs_pm_gpi_irq_mask,
