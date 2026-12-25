@@ -30,6 +30,7 @@
 #include <asm/page.h>
 
 #include "of_private.h"
+#include "dtoverlay.h"
 
 /*
  * of_fdt_limit_memory - limit the number of regions in the /memory node
@@ -1243,6 +1244,18 @@ bool __init early_init_dt_scan(void *params)
 	return true;
 }
 
+static void __init of_dtoverlay(void)
+{
+	void *dt = of_dtoverlay_apply((void *)initial_boot_params,
+				      early_init_dt_alloc_memory_arch);
+
+	if (dt == (void *)initial_boot_params)
+		return;
+	initial_boot_params = dt;
+	of_dtoverlay_reserved_mem(dt);
+	of_fdt_crc32 = crc32_be(~0, dt, fdt_totalsize(dt));
+}
+
 /**
  * unflatten_device_tree - create tree of device_nodes from flat blob
  *
@@ -1253,6 +1266,7 @@ bool __init early_init_dt_scan(void *params)
  */
 void __init unflatten_device_tree(void)
 {
+	of_dtoverlay();
 	__unflatten_device_tree(initial_boot_params, NULL, &of_root,
 				early_init_dt_alloc_memory_arch, false);
 
