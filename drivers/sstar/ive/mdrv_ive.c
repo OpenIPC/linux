@@ -45,6 +45,7 @@
 #define MDRV_IVE_NAME           "mstar_ive"
 #define MDRV_IVE_MINOR                          (0)
 #define MDRV_IVE_CLASS_NAME     "mstar_ive_class"
+#define IVE_CLOSE_TIMEOUT_MS                    (1000)
 
 #if !defined(CONFIG_CHIP_INFINITY2)  //Only used by I5, I6E, except infinity 2
 //-------------------------------------------------------------------------------------------------
@@ -210,24 +211,27 @@ void mdrv_ive_drv_isr_post_proc(struct work_struct *wq)
     // Enter cirtical section
     mutex_lock(&dev_data->mutex);
 
+    if (dev_data->drv_handle.dev_state != IVE_DRV_STATE_DONE) {
+        mutex_unlock(&dev_data->mutex);
+        return;
+    }
+
     file_data = ive_drv_post_process(&dev_data->drv_handle);
 
 #if !defined(CONFIG_CHIP_INFINITY2)  //Only used by I5, I6E, except infinity 2
     mdrv_ive_clock_dis(dev_data);
 #endif
 
-    // Leave critical section
-    mutex_unlock(&dev_data->mutex);
-
-    if (file_data == NULL) {
+    // set ready and wake up waiting thread/process
+    if (file_data != NULL) {
+        IVE_MSG(IVE_MSG_DBG, "post porcess 0x%p\n", &file_data->wait_queue);
+        wake_up(&file_data->wait_queue);
+    } else {
         IVE_MSG(IVE_MSG_ERR, "isr post process get NULL of file_data!!\n");
-        return;
     }
 
-    IVE_MSG(IVE_MSG_DBG, "post porcess 0x%p\n", &file_data->wait_queue);
-
-    // set ready and wake up waiting thread/process
-    wake_up_interruptible(&file_data->wait_queue);
+    // Leave critical section
+    mutex_unlock(&dev_data->mutex);
 }
 
 /*******************************************************************************************************************
@@ -249,7 +253,6 @@ irqreturn_t  mdrv_ive_drv_isr(int irq, void* data)
     state = ive_drv_isr_handler(irq, &dev_data->drv_handle);
     switch(state) {
         case IVE_DRV_STATE_DONE:
-            INIT_WORK(&dev_data->work_queue, mdrv_ive_drv_isr_post_proc);
             schedule_work(&dev_data->work_queue);
             return IRQ_HANDLED;
 
@@ -337,6 +340,21 @@ int mdrv_ive_drv_release(struct inode *inode, struct file *filp)
     ive_dev_data  *dev_data = file_data->dev_data;
 
     IVE_MSG(IVE_MSG_DBG, "filp: 0x%p\n", filp);
+
+    // Let the HW finish the request of this file
+    wait_event_timeout(file_data->wait_queue,
+                       file_data->state == IVE_FILE_STATE_READY || file_data->state == IVE_FILE_STATE_DONE,
+                       msecs_to_jiffies(IVE_CLOSE_TIMEOUT_MS));
+
+    mutex_lock(&dev_data->mutex);
+    disable_irq(dev_data->irq);
+    if (ive_drv_cancel(&dev_data->drv_handle, file_data)) {
+#if !defined(CONFIG_CHIP_INFINITY2)  //Only used by I5, I6E, except infinity 2
+        mdrv_ive_clock_dis(dev_data);
+#endif
+    }
+    enable_irq(dev_data->irq);
+    mutex_unlock(&dev_data->mutex);
 
     // Release memory
     devm_kfree(&dev_data->pdev->dev, file_data);
@@ -516,6 +534,7 @@ static int mdrv_ive_drv_probe(struct platform_device *pdev)
     }
 
     mutex_init(&dev_data->mutex);
+    INIT_WORK(&dev_data->work_queue, mdrv_ive_drv_isr_post_proc);
 
     // Init dev_data
     dev_data->pdev = pdev;
