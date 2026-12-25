@@ -439,7 +439,7 @@ int infinity_aes_crypt_pub(struct infinity_aes_op *op, u64 in_addr, u64 out_addr
     if (err == FALSE)
     {
         printk("AES timeout\n");
-        return -1;
+        return -ETIMEDOUT;
     }
     return op->len;
 }
@@ -534,7 +534,7 @@ static void infinity_encrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
         crypto_cipher_encrypt_one(op->cip, out, in);
         return;
     }
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
     op->src   = (void *)in;
     op->dst   = (void *)out;
@@ -547,7 +547,7 @@ static void infinity_encrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
     {
         printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
     }
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
 }
 
 static void infinity_decrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
@@ -561,7 +561,7 @@ static void infinity_decrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
         crypto_cipher_decrypt_one(op->cip, out, in);
         return;
     }
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
     op->src   = (void *)in;
     op->dst   = (void *)out;
@@ -575,7 +575,7 @@ static void infinity_decrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
     {
         printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
     }
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
 }
 
 static int fallback_init_cip(struct crypto_tfm *tfm)
@@ -618,9 +618,9 @@ static int infinity_cbc_decrypt(struct skcipher_request *req)
         return 0;
     }
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -635,7 +635,7 @@ static int infinity_cbc_decrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -649,7 +649,7 @@ static int infinity_cbc_decrypt(struct skcipher_request *req)
         }
     }
 finish:
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
@@ -670,9 +670,9 @@ static int infinity_cbc_encrypt(struct skcipher_request *req)
     }
 
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -686,7 +686,7 @@ static int infinity_cbc_encrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -703,7 +703,7 @@ static int infinity_cbc_encrypt(struct skcipher_request *req)
     }
 
 finish:
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
@@ -724,9 +724,9 @@ static int infinity_ecb_decrypt(struct skcipher_request *req)
     }
 
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -738,7 +738,7 @@ static int infinity_ecb_decrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -751,7 +751,7 @@ static int infinity_ecb_decrypt(struct skcipher_request *req)
         }
     }
 finish:
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 static int infinity_ecb_encrypt(struct skcipher_request *req)
@@ -772,9 +772,9 @@ static int infinity_ecb_encrypt(struct skcipher_request *req)
 
     memset(&walk, 0, sizeof(walk));
 
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -786,7 +786,7 @@ static int infinity_ecb_encrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -800,7 +800,7 @@ static int infinity_ecb_encrypt(struct skcipher_request *req)
     }
 
 finish:
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
@@ -823,9 +823,9 @@ static int infinity_ctr_encrypt(struct skcipher_request *req)
     }
     memset(&walk, 0, sizeof(walk));
 
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while (walk.nbytes >= AES_BLOCK_SIZE)
     {
@@ -842,7 +842,7 @@ static int infinity_ctr_encrypt(struct skcipher_request *req)
         ret = infinity_aes_crypt(op);
         if (ret < 0)
         {
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
         nbytes = walk.nbytes - ret; // the remain data
@@ -871,7 +871,7 @@ static int infinity_ctr_encrypt(struct skcipher_request *req)
         ret      = infinity_aes_crypt(op);
         if (ret < 0)
         {
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
         nbytes = walk.nbytes - ret;
@@ -885,7 +885,7 @@ static int infinity_ctr_encrypt(struct skcipher_request *req)
     }
 
 finish:
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 

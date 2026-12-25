@@ -133,7 +133,7 @@ int infinity_sha_update(u64 in, u32 len, u32 *state, u32 count, u8 sha_mode)
         printk(KERN_ERR "Error.sha_mode(%d max:%d) value is undefined.\n", sha_mode, E_SHA_256_ONCE_MODE);
         return 1;
     }
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
     if (sha_mode == E_SHA_256_MODE || sha_mode == E_SHA_256_ONCE_MODE)
     {
@@ -184,7 +184,7 @@ int infinity_sha_update(u64 in, u32 len, u32 *state, u32 count, u8 sha_mode)
             state[6], state[7]);
     HAL_SHA_Clear();
     HAL_SHA_Reset();
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
 
     return 0;
 }
@@ -228,11 +228,11 @@ static int infinity_sha256_update(struct shash_desc *desc, const u8 *data, unsig
             data += p;
             len -= p;
 
-            spin_lock(&sha_lock);
+            spin_lock_bh(&sha_lock);
             memcpy(ALLOC_DMEM.aesdma_vir_SHABuf_addr, sctx->buf, SHA256_BLOCK_SIZE);
             infinity_sha_update(Chip_Phys_to_MIU(ALLOC_DMEM.aesdma_phy_SHABuf_addr), SHA256_BLOCK_SIZE, sctx->state,
                                 infinity_count, E_SHA_256_MODE);
-            spin_unlock(&sha_lock);
+            spin_unlock_bh(&sha_lock);
 
             infinity_count += SHA256_BLOCK_SIZE;
         }
@@ -247,11 +247,11 @@ static int infinity_sha256_update(struct shash_desc *desc, const u8 *data, unsig
                 int opblocks =
                     (blocks < (SHA_MEMOEY_MAX / SHA256_BLOCK_SIZE)) ? (blocks) : (SHA_MEMOEY_MAX / SHA256_BLOCK_SIZE);
 
-                spin_lock(&sha_lock);
+                spin_lock_bh(&sha_lock);
                 memcpy(ALLOC_DMEM.aesdma_vir_SHABuf_addr, data, SHA256_BLOCK_SIZE * opblocks);
                 infinity_sha_update(Chip_Phys_to_MIU(ALLOC_DMEM.aesdma_phy_SHABuf_addr), SHA256_BLOCK_SIZE * opblocks,
                                     sctx->state, infinity_count, E_SHA_256_MODE);
-                spin_unlock(&sha_lock);
+                spin_unlock_bh(&sha_lock);
 
                 data += opblocks * SHA256_BLOCK_SIZE;
                 infinity_count += (opblocks * SHA256_BLOCK_SIZE);
