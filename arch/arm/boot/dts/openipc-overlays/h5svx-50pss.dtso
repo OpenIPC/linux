@@ -7,4 +7,12 @@
 
 &sdio0 {
 	status = "okay";
+	max-frequency = <25000000>;
+	post-power-on-delay-ms = <100>;
+	pm_runtime_enable;
+	pwr_en_inverted;
+};
+/* sdio1 shares pad 9 (GPIO1_1) with this board's IR-cut control pin; disabled so the two don't contend for the pad. */
+&sdio1 {
+	status = "disabled";
 };
