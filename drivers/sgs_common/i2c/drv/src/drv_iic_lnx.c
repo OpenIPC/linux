@@ -1644,6 +1644,11 @@ static void drv_i2c_create_sysfs(struct i2c_control *i2c_ctrl)
     }
 }
 
+static const struct i2c_adapter_quirks drv_i2c_dma_quirks = {
+    .max_read_len  = MIIC_DMA_ALLOC_SIZE - MIIC_DMA_MIU_BASE_OFFSET,
+    .max_write_len = MIIC_DMA_ALLOC_SIZE - MIIC_DMA_MIU_BASE_OFFSET,
+};
+
 static int drv_i2c_dma_init(struct platform_device *para_pdev, struct i2c_control *para_i2c_ctrl)
 {
     s32                      ret     = 0;
@@ -1676,6 +1681,7 @@ static int drv_i2c_dma_init(struct platform_device *para_pdev, struct i2c_contro
         dma_addr->dma_miu_addr += MIIC_DMA_MIU_BASE_OFFSET;
         dma_addr->dma_phys_addr += MIIC_DMA_MIU_BASE_OFFSET;
         dma_addr->dma_virt_addr += MIIC_DMA_MIU_BASE_OFFSET;
+        para_i2c_ctrl->adapter.quirks = &drv_i2c_dma_quirks;
     }
 
     if (para_i2c_ctrl->use_dma && (para_i2c_ctrl->irq_num == 0))
