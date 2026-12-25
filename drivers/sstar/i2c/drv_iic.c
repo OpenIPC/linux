@@ -1040,8 +1040,7 @@ s32 sstar_i2c_master_async_xfer(struct i2c_adapter *para_adapter, struct i2c_msg
     if (!i2c_ctrl->async_msg.async_callback)
     {
         err_msg("async callback NULL, please setting first\n");
-        ret = -EBUSY;
-        goto err_out;
+        return -EBUSY;
     }
 
     if (msgs->len > MIIC_DMA_MAX_LEN)
@@ -1193,8 +1192,7 @@ s32 sstar_i2c_wnwrite_async_xfer(struct i2c_adapter *para_adapter, struct i2c_ms
     if (!i2c_ctrl->async_msg.async_callback)
     {
         err_msg("async callback NULL, please setting first\n");
-        ret = -EBUSY;
-        goto err_out;
+        return -EBUSY;
     }
 
     if (msgs->len > MIIC_DMA_MAX_LEN)
