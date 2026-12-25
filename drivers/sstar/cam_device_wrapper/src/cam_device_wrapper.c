@@ -391,7 +391,7 @@ static int _CamFileOpsopen(struct inode *inode, struct file *file)
         cam_dev_debug("loop major:%d, baseminor:%d, count:%d.\n", pos->major, pos->baseminor, pos->count);
         if (pos->major == major)
         {
-            if (pos->baseminor <= minor && pos->baseminor + pos->count >= minor)
+            if (pos->baseminor <= minor && pos->baseminor + pos->count > minor)
             {
                 pHandle               = CamOsMemAlloc(sizeof(CamFileHandle_t));
                 pHandle->file         = file;
@@ -547,6 +547,7 @@ void CamUnRegisterChrdev(unsigned int major, char *name)
         if (pos->major == major)
         {
             FoundInternalData = pos;
+            CAM_OS_LIST_DEL(&FoundInternalData->opsList);
             break;
         }
     }
@@ -554,11 +555,8 @@ void CamUnRegisterChrdev(unsigned int major, char *name)
     if (FoundInternalData)
     {
         __unregister_chrdev(FoundInternalData->major, FoundInternalData->baseminor, FoundInternalData->count, name);
+        CamOsMemRelease(FoundInternalData);
     }
-    CamOsTsemDown(&g_fileOpsListSemlock);
-    CAM_OS_LIST_DEL(&FoundInternalData->opsList);
-    CamOsTsemUp(&g_fileOpsListSemlock);
-    CamOsMemRelease(FoundInternalData);
 }
 int CamRegisterChrdev(unsigned int major, unsigned int baseminor, unsigned int count, const char *name,
                       struct CamFileops *fops)
@@ -571,7 +569,7 @@ int CamRegisterChrdev(unsigned int major, unsigned int baseminor, unsigned int c
     {
         if (pos->major == major)
         {
-            if (baseminor >= pos->baseminor && baseminor <= pos->baseminor + pos->count)
+            if (baseminor < pos->baseminor + pos->count && pos->baseminor < baseminor + count)
             {
                 CamOsTsemUp(&g_fileOpsListSemlock);
                 return -EBUSY;
@@ -580,14 +578,19 @@ int CamRegisterChrdev(unsigned int major, unsigned int baseminor, unsigned int c
     }
     CamOsTsemUp(&g_fileOpsListSemlock);
 
+    internalData = CamOsMemAlloc(sizeof(CamOsFileopsInternalData_t));
+    if (!internalData)
+    {
+        return -ENOMEM;
+    }
     retval = __register_chrdev(major, baseminor, count, name, &g_CamFileops);
     if (retval < 0)
     {
+        CamOsMemRelease(internalData);
         goto out;
     }
-    internalData            = CamOsMemAlloc(sizeof(CamOsFileopsInternalData_t));
     fops->ops_data          = (void *)internalData;
-    internalData->major     = retval;
+    internalData->major     = major ? major : retval;
     internalData->baseminor = baseminor;
     internalData->count     = count;
     internalData->fileOps   = fops;
