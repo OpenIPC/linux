@@ -557,8 +557,8 @@ BOOL _HAL_MSPI_Trigger(struct mstar_spi *bs)
     MSPI_WRITE(MSPI_RBF_SIZE_OFFSET,0x0);
 
     if (!timeout) {
-        mspi_dbgmsg("timeout\n");
-        //goto out;
+        printk(KERN_ERR "[MSPI] timeout\n");
+        return FALSE;
     }
 
     // check operation complete
@@ -595,7 +595,10 @@ BOOL HAL_MSPI_Read(struct mstar_spi *bs, MSPI_CH eChannel, U8 *pData, U16 u16Siz
         }
         _HAL_MSPI_RWBUFSize(bs,MSPI_READ_INDEX, j);
 
-        _HAL_MSPI_Trigger(bs);
+        if (!_HAL_MSPI_Trigger(bs)) {
+            mutex_unlock(&hal_mspi_lock);
+            return FALSE;
+        }
 
         for(u8Index = 0; u8Index < j; u8Index++) {
 
@@ -629,6 +632,7 @@ BOOL HAL_MSPI_Read(struct mstar_spi *bs, MSPI_CH eChannel, U8 *pData, U16 u16Siz
 BOOL HAL_MSPI_Write(struct mstar_spi *bs, MSPI_CH eChannel, U8 *pData, U16 u16Size)
 {
     U8  u8Index = 0;
+    BOOL ret;
     U16 u16TempBuf = 0;
     mutex_lock(&hal_mspi_lock);
     _HAL_MSPI_CheckandSetBaseAddr( eChannel);
@@ -645,10 +649,10 @@ BOOL HAL_MSPI_Write(struct mstar_spi *bs, MSPI_CH eChannel, U8 *pData, U16 u16Si
     }
 
     _HAL_MSPI_RWBUFSize(bs,MSPI_WRITE_INDEX, u16Size);
-    _HAL_MSPI_Trigger(bs);
+    ret = _HAL_MSPI_Trigger(bs);
     // set write data size
     mutex_unlock(&hal_mspi_lock);
-    return TRUE;
+    return ret;
 }
 
 //------------------------------------------------------------------------------
@@ -762,27 +766,27 @@ void MDrv_MSPI_ChipSelect(struct mstar_spi *bs,U8 u8Channel,  BOOL Enable, U8 u8
 /// @param u16Size \ b OTU : read data size
 /// @return the errorno of operation
 //-------------------------------------------------------------------------------------------------
-U8 MDrv_MSPI_Read(struct mstar_spi *bs, U8 u8Channel, U8 *pData, U16 u16Size)
+U8 MDrv_MSPI_Read(struct mstar_spi *bs, U8 u8Channel, U8 *pData, U32 u32Size)
 {
     //MSPI_ErrorNo errorno = E_MSPI_OK;
 
-    U8  u8Index = 0;
-    U8  u8TempFrameCnt=0;
+    U32 u32Index = 0;
+    U32 u32TempFrameCnt=0;
     U8  U8TempLastFrameCnt=0;
-    int  ret = 0;
+    int  ret = TRUE;
     if(pData == NULL) {
         return E_MSPI_NULL;
     }
-    u8TempFrameCnt = u16Size/MAX_WRITE_BUF_SIZE; //Cut data to frame by max frame size
-    U8TempLastFrameCnt = u16Size%MAX_WRITE_BUF_SIZE; //Last data less than a MAX_WRITE_BUF_SIZE fame
-    for (u8Index = 0; u8Index < u8TempFrameCnt; u8Index++) {
-        ret = HAL_MSPI_Read(bs,(MSPI_CH)u8Channel,pData+u8Index*MAX_WRITE_BUF_SIZE,MAX_WRITE_BUF_SIZE);
+    u32TempFrameCnt = u32Size/MAX_WRITE_BUF_SIZE; //Cut data to frame by max frame size
+    U8TempLastFrameCnt = u32Size%MAX_WRITE_BUF_SIZE; //Last data less than a MAX_WRITE_BUF_SIZE fame
+    for (u32Index = 0; u32Index < u32TempFrameCnt; u32Index++) {
+        ret = HAL_MSPI_Read(bs,(MSPI_CH)u8Channel,pData+u32Index*MAX_WRITE_BUF_SIZE,MAX_WRITE_BUF_SIZE);
         if (!ret) {
             return E_MSPI_OPERATION_ERROR;
         }
     }
     if(U8TempLastFrameCnt) {
-        ret = HAL_MSPI_Read(bs,(MSPI_CH)u8Channel,pData+u8TempFrameCnt*MAX_WRITE_BUF_SIZE,U8TempLastFrameCnt);
+        ret = HAL_MSPI_Read(bs,(MSPI_CH)u8Channel,pData+u32TempFrameCnt*MAX_WRITE_BUF_SIZE,U8TempLastFrameCnt);
     }
     if (!ret) {
         return E_MSPI_OPERATION_ERROR;
@@ -795,17 +799,17 @@ U8 MDrv_MSPI_Read(struct mstar_spi *bs, U8 u8Channel, U8 *pData, U16 u16Size)
 /// @param u16Size \ b OTU : write data size
 /// @return the errorno of operation
 //------------------------------------------------------------------------------
-U8 MDrv_MSPI_Write(struct mstar_spi *bs,U8 u8Channel, U8 *pData, U16 u16Size)
+U8 MDrv_MSPI_Write(struct mstar_spi *bs,U8 u8Channel, U8 *pData, U32 u32Size)
 {
-    U8  u8Index = 0;
-    U8  u8TempFrameCnt=0;
+    U32 u32Index = 0;
+    U32 u32TempFrameCnt=0;
     U8  U8TempLastFrameCnt=0;
-    BOOL  ret = false;
-    u8TempFrameCnt = u16Size/MAX_WRITE_BUF_SIZE; //Cut data to frame by max frame size
-    U8TempLastFrameCnt = u16Size%MAX_WRITE_BUF_SIZE; //Last data less than a MAX_WRITE_BUF_SIZE fame
-    for (u8Index = 0; u8Index < u8TempFrameCnt; u8Index++)
+    BOOL  ret = TRUE;
+    u32TempFrameCnt = u32Size/MAX_WRITE_BUF_SIZE; //Cut data to frame by max frame size
+    U8TempLastFrameCnt = u32Size%MAX_WRITE_BUF_SIZE; //Last data less than a MAX_WRITE_BUF_SIZE fame
+    for (u32Index = 0; u32Index < u32TempFrameCnt; u32Index++)
     {
-        ret = HAL_MSPI_Write(bs, (MSPI_CH)u8Channel,pData+u8Index*MAX_WRITE_BUF_SIZE,MAX_WRITE_BUF_SIZE);
+        ret = HAL_MSPI_Write(bs, (MSPI_CH)u8Channel,pData+u32Index*MAX_WRITE_BUF_SIZE,MAX_WRITE_BUF_SIZE);
         if (!ret) {
             return E_MSPI_OPERATION_ERROR;
         }
@@ -813,7 +817,7 @@ U8 MDrv_MSPI_Write(struct mstar_spi *bs,U8 u8Channel, U8 *pData, U16 u16Size)
 
     if(U8TempLastFrameCnt)
     {
-        ret = HAL_MSPI_Write(bs, (MSPI_CH)u8Channel,pData+u8TempFrameCnt*MAX_WRITE_BUF_SIZE,U8TempLastFrameCnt);
+        ret = HAL_MSPI_Write(bs, (MSPI_CH)u8Channel,pData+u32TempFrameCnt*MAX_WRITE_BUF_SIZE,U8TempLastFrameCnt);
     }
 
     if (!ret) {
@@ -1233,12 +1237,14 @@ static int mstar_spi_start_transfer(struct spi_device *spi,
 
 	if(bs->tx_buf != NULL){
 	    mspi_dbgmsg("bs->tx_buf=%x,%x\n",bs->tx_buf[0],bs->tx_buf[1]);
-	    MDrv_MSPI_Write(bs, _hal_msp.eCurrentCH,(U8 *)bs->tx_buf,(U16)bs->len);
+	    if (MDrv_MSPI_Write(bs, _hal_msp.eCurrentCH,(U8 *)bs->tx_buf,bs->len) != E_MSPI_OK)
+	        return -EIO;
     }
 
 	if(bs->rx_buf != NULL){
 
-		MDrv_MSPI_Read(bs,_hal_msp.eCurrentCH,(U8 *)bs->rx_buf,(U16)bs->len);
+		if (MDrv_MSPI_Read(bs,_hal_msp.eCurrentCH,(U8 *)bs->rx_buf,bs->len) != E_MSPI_OK)
+		    return -EIO;
 
 		mspi_dbgmsg("bs->rx_buf=%x,%x\n",bs->rx_buf[0],bs->rx_buf[1]);
     }
@@ -1313,6 +1319,9 @@ static int mstar_spi_transfer_one(struct spi_master *master,
 	}
 
 out:
+	if (err)
+		MDrv_MSPI_ChipSelect(bs,_hal_msp.eCurrentCH,0,0);
+
 	/* Clear FIFOs, and disable the HW block */
 	mesg->status = err;
 	spi_finalize_current_message(master);
