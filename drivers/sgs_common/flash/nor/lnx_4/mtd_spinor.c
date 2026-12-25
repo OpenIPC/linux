@@ -953,7 +953,7 @@ static int sgs_spinor_probe(struct platform_device *pdev)
         spinor_chip->mtd._write       = sgs_spinor_write;
         spinor_chip->mtd._panic_write = sgs_spinor_panic_write;
         spinor_chip->mtd._reboot      = sgs_spinor_reboot;
-        spinor_chip->mtd.erasesize    = st_flash_nor_info.sector_size;
+        spinor_chip->mtd.erasesize    = mdrv_spinor_erase_size(&spinor_chip->handle);
 #ifdef CONFIG_SGS_WRITE_PROTECT
         spinor_chip->mtd._lock      = sgs_spinor_lock;
         spinor_chip->mtd._unlock    = sgs_spinor_unlock;
