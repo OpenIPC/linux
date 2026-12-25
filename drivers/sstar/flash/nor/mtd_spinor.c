@@ -337,7 +337,7 @@ static int sstar_spinor_probe(struct platform_device *pdev)
         spinor_chip->mtd._erase       = sstar_spinor_erase;
         spinor_chip->mtd._read        = sstar_spinor_read;
         spinor_chip->mtd._write       = sstar_spinor_write;
-        spinor_chip->mtd.erasesize    = st_flash_nor_info.sector_size;
+        spinor_chip->mtd.erasesize    = mdrv_spinor_erase_size(&spinor_chip->handle);
         spi_nor_msg(KERN_DEBUG
                     "mtd .name = %s, .size = 0x%.8x (%uMiB)\n"
                     " .erasesize = 0x%.8x .numeraseregions = %d\n",

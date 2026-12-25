@@ -342,6 +342,23 @@ static void drv_spinor_show_protect_status(struct spinor_handle *handle, spinor_
     }
 }
 
+static u8 drv_spinor_block_is_64k(spinor_info_t *info)
+{
+    return info->blk_bytes_cnt == 0x10000 && info->sector_byte_cnt && !(info->blk_bytes_cnt % info->sector_byte_cnt);
+}
+
+u32 mdrv_spinor_erase_size(struct spinor_handle *handle)
+{
+    spinor_info_t *info;
+
+    if (!handle->nri)
+        return 0;
+
+    info = &handle->nri->spinor_info;
+
+    return drv_spinor_block_is_64k(info) ? info->blk_bytes_cnt : info->sector_byte_cnt;
+}
+
 void mdrv_spinor_info(struct spinor_handle *handle, flash_nor_info_t *pst_flash_nor_info)
 {
     spinor_info_t *pspinor_info = NULL;
@@ -826,7 +843,7 @@ u8 mdrv_spinor_erase(struct spinor_handle *handle, u32 address, u32 size)
 
     while (0 != size)
     {
-        if (!(address & (info->blk_bytes_cnt - 1)) && (size >= info->blk_bytes_cnt))
+        if (drv_spinor_block_is_64k(info) && !(address & (info->blk_bytes_cnt - 1)) && (size >= info->blk_bytes_cnt))
         {
             if (ERR_SPINOR_SUCCESS != drv_spinor_erase(handle, SPI_NOR_CMD_64BE, address))
             {
@@ -868,6 +885,7 @@ u8 mdrv_spinor_read_to_xzdec(struct spinor_handle *handle, u32 u32_address, u8 *
 EXPORT_SYMBOL_GPL(mdrv_spinor_read_to_xzdec);
 #endif
 
+EXPORT_SYMBOL_GPL(mdrv_spinor_erase_size);
 EXPORT_SYMBOL_GPL(mdrv_spinor_info);
 EXPORT_SYMBOL_GPL(mdrv_spinor_setup_by_default);
 EXPORT_SYMBOL_GPL(mdrv_spinor_setup_by_nri);

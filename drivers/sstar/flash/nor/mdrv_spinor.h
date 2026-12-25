@@ -113,6 +113,7 @@ struct spinor_handle
     struct spiflash_msg msg;
 };
 
+u32  mdrv_spinor_erase_size(struct spinor_handle *handle);
 void mdrv_spinor_info(struct spinor_handle *handle, flash_nor_info_t *pst_flash_nor_info);
 void mdrv_spinor_setup_by_default(struct spinor_handle *handle);
 
