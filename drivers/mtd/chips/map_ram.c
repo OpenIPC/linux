@@ -20,10 +20,11 @@ static int mapram_write (struct mtd_info *, loff_t, size_t, size_t *, const u_ch
 static int mapram_erase (struct mtd_info *, struct erase_info *);
 static void mapram_nop (struct mtd_info *);
 static struct mtd_info *map_ram_probe(struct map_info *map);
+#if !defined(CONFIG_ARCH_SSTAR)
 static int mapram_point (struct mtd_info *mtd, loff_t from, size_t len,
 			 size_t *retlen, void **virt, resource_size_t *phys);
 static int mapram_unpoint(struct mtd_info *mtd, loff_t from, size_t len);
-
+#endif
 
 static struct mtd_chip_driver mapram_chipdrv = {
 	.probe	= map_ram_probe,
@@ -69,9 +70,13 @@ static struct mtd_info *map_ram_probe(struct map_info *map)
 	mtd->_read = mapram_read;
 	mtd->_write = mapram_write;
 	mtd->_panic_write = mapram_write;
+#if defined(CONFIG_ARCH_SSTAR)
+	mtd->_sync = mapram_nop;
+#else
 	mtd->_point = mapram_point;
 	mtd->_sync = mapram_nop;
 	mtd->_unpoint = mapram_unpoint;
+#endif
 	mtd->flags = MTD_CAP_RAM;
 	mtd->writesize = 1;
 
@@ -83,6 +88,7 @@ static struct mtd_info *map_ram_probe(struct map_info *map)
 	return mtd;
 }
 
+#if !defined(CONFIG_ARCH_SSTAR)
 static int mapram_point(struct mtd_info *mtd, loff_t from, size_t len,
 			size_t *retlen, void **virt, resource_size_t *phys)
 {
@@ -101,6 +107,7 @@ static int mapram_unpoint(struct mtd_info *mtd, loff_t from, size_t len)
 {
 	return 0;
 }
+#endif
 
 static int mapram_read (struct mtd_info *mtd, loff_t from, size_t len, size_t *retlen, u_char *buf)
 {

@@ -161,11 +161,20 @@ config PSTORE_ZONE
 	  The common layer for pstore/blk (and pstore/ram in the future)
 	  to manage storage in zones.
 
+config PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
+	bool "Record order by counter instead of timestamp."
+	depends on PSTORE_ZONE
+	depends on ARCH_SSTAR
+	help
+	  By default, pstore record holds timestamp and it was used to mark
+	  the latest record. For those platforms without RTC funtionality,
+	  it will cause problem to locate the latest record and rewrite the
+	  record without erase.
+
 config PSTORE_BLK
 	tristate "Log panic/oops to a block device"
 	depends on PSTORE
 	depends on BLOCK
-	depends on BROKEN
 	select PSTORE_ZONE
 	default n
 	help

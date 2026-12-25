@@ -1,0 +1,9 @@
+config SSTAR_VOLTAGE_IDAC_CTRL
+    bool "Sstar Voltage IDAC Control"
+    depends on MS_GPIO && !SSTAR_VOLTAGE_CTRL
+    default y
+
+config SSTAR_VOLTAGE_IDAC_STEP_BY_STEP
+    bool "Sstar Voltage IDAC Control Step By Step"
+    depends on SSTAR_VOLTAGE_IDAC_CTRL
+    default y

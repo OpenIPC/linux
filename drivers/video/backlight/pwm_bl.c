@@ -458,6 +458,22 @@ static int pwm_backlight_initial_power_state(const struct pwm_bl_data *pb)
 	return active ? FB_BLANK_UNBLANK: FB_BLANK_POWERDOWN;
 }
 
+#ifdef CONFIG_ARCH_SSTAR
+static void pwm_backlight_init_state(const struct pwm_device *pwm, struct pwm_state *state)
+{
+	struct pwm_args args;
+
+	/* First get the current state. */
+	*state = pwm->state;
+	/* Then fill it with the reference config */
+	args = pwm->args;
+
+	state->duty_cycle = (state->duty_cycle * args.period) / state->period;
+	state->period = args.period;
+	state->polarity = args.polarity;
+}
+#endif
+
 static int pwm_backlight_probe(struct platform_device *pdev)
 {
 	struct platform_pwm_backlight_data *data = dev_get_platdata(&pdev->dev);
@@ -531,7 +547,11 @@ static int pwm_backlight_probe(struct platform_device *pdev)
 	dev_dbg(&pdev->dev, "got pwm for backlight\n");
 
 	/* Sync up PWM state. */
+#ifdef CONFIG_ARCH_SSTAR
+	pwm_backlight_init_state(pb->pwm, &state);
+#else
 	pwm_init_state(pb->pwm, &state);
+#endif
 
 	/*
 	 * The DT case will set the pwm_period_ns field to 0 and store the

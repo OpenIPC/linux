@@ -30,12 +30,10 @@
 #include <linux/random.h>
 #include <linux/pm_qos.h>
 #include <linux/kobject.h>
-
 #include <linux/uaccess.h>
 #include <asm/byteorder.h>
-
-#include "hub.h"
 #include "otg_productlist.h"
+#include "hub.h"
 
 #define USB_VENDOR_GENESYS_LOGIC		0x05e3
 #define USB_VENDOR_SMSC				0x0424
@@ -115,6 +113,7 @@ EXPORT_SYMBOL_GPL(ehci_cf_port_reset_rwsem);
 static void hub_release(struct kref *kref);
 static int usb_reset_and_verify_device(struct usb_device *udev);
 static int hub_port_disable(struct usb_hub *hub, int port1, int set_state);
+
 static bool hub_port_warm_reset_required(struct usb_hub *hub, int port1,
 		u16 portstatus);
 
@@ -2199,7 +2198,12 @@ void usb_disconnect(struct usb_device **pdev)
 	struct usb_device *udev = *pdev;
 	struct usb_hub *hub = NULL;
 	int port1 = 1;
-
+#ifdef CONFIG_ARCH_SSTAR
+	struct usb_device *hdev = udev->parent;
+	struct usb_hcd *hcd = bus_to_hcd(udev->bus);
+	bool is_root = false;
+	int retval;
+#endif
 	/* mark the device as inactive, so any further urb submissions for
 	 * this device (and any of its children) will fail immediately.
 	 * this quiesces everything except pending urbs.
@@ -2207,7 +2211,17 @@ void usb_disconnect(struct usb_device **pdev)
 	usb_set_device_state(udev, USB_STATE_NOTATTACHED);
 	dev_info(&udev->dev, "USB disconnect, device number %d\n",
 			udev->devnum);
+#ifdef CONFIG_ARCH_SSTAR
+	if (hdev && hdev->devpath[0] == '0')
+		is_root = true;
 
+	if (test_bit(1, &hcd->adjust_async_ladr)) {
+		if (hdev && hdev->devpath[0] == '0') {
+			clear_bit(1, &hcd->adjust_async_ladr);
+			dev_info(&udev->dev, "%s remove adjust_async_ladr flag\n", __FUNCTION__);
+		}
+	}
+#endif
 	/*
 	 * Ensure that the pm runtime code knows that the USB device
 	 * is in the process of being disconnected.
@@ -2267,6 +2281,24 @@ void usb_disconnect(struct usb_device **pdev)
 	hub_free_dev(udev);
 
 	put_device(&udev->dev);
+#ifdef CONFIG_ARCH_SSTAR
+	/* roothub ehci reset patch */
+	if ((hcd->ehc_base != 0) && is_root && hcd->rh_registered) {
+		hcd->driver->stop(hcd);
+		retval = hcd->driver->reset(hcd);
+		if (retval < 0) {
+			dev_err(hcd->self.controller, "can't setup: %d\n",retval);
+			return;
+		}
+		retval = hcd->driver->start(hcd);
+		if (retval < 0) {
+			dev_err(hcd->self.controller, "startup error %d\n", retval);
+			return;
+		}
+		dev_info(hcd->self.controller, "reset ehci mac completed\n");
+	}
+#endif
+
 }
 
 #ifdef CONFIG_USB_ANNOUNCE_NEW_DEVICES
@@ -2789,12 +2821,12 @@ static int hub_port_wait_reset(struct usb_hub *hub, int port1,
 	u16 portchange;
 	u32 ext_portstatus = 0;
 
+
 	for (delay_time = 0;
 			delay_time < HUB_RESET_TIMEOUT;
 			delay_time += delay) {
 		/* wait to give the device a chance to reset */
 		msleep(delay);
-
 		/* read and decode port status */
 		if (hub_is_superspeedplus(hub->hdev))
 			ret = hub_ext_port_status(hub, port1,
@@ -2929,7 +2961,6 @@ static int hub_port_reset(struct usb_hub *hub, int port1,
 						"port_wait_reset: err = %d\n",
 						status);
 		}
-
 		/* Check for disconnect or reset */
 		if (status == 0 || status == -ENOTCONN || status == -ENODEV) {
 			usb_clear_port_feature(hub->hdev, port1,
@@ -2969,7 +3000,6 @@ static int hub_port_reset(struct usb_hub *hub, int port1,
 				warm = true;
 			}
 		}
-
 		dev_dbg(&port_dev->dev,
 				"not enabled, trying %sreset again...\n",
 				warm ? "warm " : "");
@@ -3025,8 +3055,12 @@ static int port_is_power_on(struct usb_hub *hub, unsigned portstatus)
 		if (portstatus & USB_SS_PORT_STAT_POWER)
 			ret = 1;
 	} else {
+#ifndef CONFIG_ARCH_SSTAR
 		if (portstatus & USB_PORT_STAT_POWER)
 			ret = 1;
+#else
+		ret = 1;
+#endif
 	}
 
 	return ret;
@@ -3699,6 +3733,7 @@ static int hub_handle_remote_wakeup(struct usb_hub *hub, unsigned int port,
 			connect_change = 1;
 	} else {
 		ret = -ENODEV;
+
 		hub_port_disable(hub, port, 1);
 	}
 	dev_dbg(&port_dev->dev, "resume, status %d\n", ret);
@@ -4427,8 +4462,15 @@ static int hub_port_disable(struct usb_hub *hub, int port1, int set_state)
 			ret = hub_set_port_link_state(hub, port_dev->portnum,
 						      USB_SS_PORT_LS_U3);
 		} else {
+#ifdef CONFIG_ARCH_SSTAR
+			struct usb_hcd *hcd = bus_to_hcd(hdev->bus);
+#endif
 			ret = usb_clear_port_feature(hdev, port1,
 					USB_PORT_FEAT_ENABLE);
+#ifdef CONFIG_ARCH_SSTAR
+			if (hcd->usb_phy && !hdev->parent)
+				usb_phy_notify_disconnect(hcd->usb_phy, hub->hdev->speed);
+#endif
 		}
 	}
 	if (port_dev->child && set_state)
@@ -4448,7 +4490,6 @@ static int hub_port_disable(struct usb_hub *hub, int port1, int set_state)
 int usb_port_disable(struct usb_device *udev)
 {
 	struct usb_hub *hub = usb_hub_to_struct_hub(udev->parent);
-
 	return hub_port_disable(hub, udev->portnum, 0);
 }
 
@@ -4614,8 +4655,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 	enum usb_device_speed	oldspeed = udev->speed;
 	const char		*speed;
 	int			devnum = udev->devnum;
-	const char		*driver_name;
-	bool			do_new_scheme;
+	const char              *driver_name;
+	bool                    do_new_scheme;
 
 	/* root hub ports have a slightly longer reset period
 	 * (from USB 2.0 spec, section 7.1.7.5)
@@ -4636,6 +4677,7 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 	retval = hub_port_reset(hub, port1, udev, delay, false);
 	if (retval < 0)		/* error or disconnect */
 		goto fail;
+
 	/* success, speed is known */
 
 	retval = -ENODEV;
@@ -4787,7 +4829,6 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 			udev->descriptor.bMaxPacketSize0 =
 					buf->bMaxPacketSize0;
 			kfree(buf);
-
 			retval = hub_port_reset(hub, port1, udev, delay, false);
 			if (retval < 0)		/* error or disconnect */
 				goto fail;
@@ -5169,7 +5210,14 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
 		unit_load = 150;
 	else
 		unit_load = 100;
-
+#ifdef CONFIG_ARCH_SSTAR
+	if (portchange & (USB_PORT_STAT_C_CONNECTION | USB_PORT_STAT_C_ENABLE)) {
+		if (hdev->devpath[0] == '0') {
+			dev_info(&port_dev->dev, "%s: add adjust_async_ladr flag\n", __FUNCTION__);
+			set_bit(1, &hcd->adjust_async_ladr);
+		}
+	}
+#endif
 	status = 0;
 
 	for (i = 0; i < PORT_INIT_TRIES; i++) {
@@ -5323,6 +5371,7 @@ loop:
 			msleep(hub_power_on_good_delay(hub));
 		}
 	}
+
 	if (hub->hdev->parent ||
 			!hcd->driver->port_handed_over ||
 			!(hcd->driver->port_handed_over)(hcd, port1)) {
@@ -5333,6 +5382,7 @@ loop:
 
 done:
 	hub_port_disable(hub, port1, 1);
+
 	if (hcd->driver->relinquish_port && !hub->hdev->parent) {
 		if (status != -ENOTCONN && status != -ENODEV)
 			hcd->driver->relinquish_port(hcd, port1);

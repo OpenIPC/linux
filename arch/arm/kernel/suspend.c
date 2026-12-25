@@ -76,12 +76,21 @@ void __cpu_suspend_save(u32 *ptr, u32 ptrsz, u32 sp, u32 *save_ptr)
 {
 	u32 *ctx = ptr;
 
+#ifndef CONFIG_ARCH_SSTAR
 	*save_ptr = virt_to_phys(ptr);
 
 	/* This must correspond to the LDM in cpu_resume() assembly */
 	*ptr++ = virt_to_phys(idmap_pgd);
 	*ptr++ = sp;
 	*ptr++ = virt_to_phys(cpu_do_resume);
+#else
+	*save_ptr = phys_to_idmap(virt_to_phys(ptr));
+
+	/* This must correspond to the LDM in cpu_resume() assembly */
+	*ptr++ = phys_to_idmap(virt_to_phys(idmap_pgd));
+	*ptr++ = sp;
+	*ptr++ = phys_to_idmap(virt_to_phys(cpu_do_resume));
+#endif
 
 	cpu_do_suspend(ptr);
 
@@ -115,7 +124,11 @@ static int cpu_suspend_alloc_sp(void)
 	if (WARN_ON(!ctx_ptr))
 		return -ENOMEM;
 	sleep_save_sp.save_ptr_stash = ctx_ptr;
+#ifndef CONFIG_ARCH_SSTAR
 	sleep_save_sp.save_ptr_stash_phys = virt_to_phys(ctx_ptr);
+#else
+	sleep_save_sp.save_ptr_stash_phys = phys_to_idmap(virt_to_phys(ctx_ptr));
+#endif
 	sync_cache_w(&sleep_save_sp);
 	return 0;
 }

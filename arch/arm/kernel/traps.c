@@ -48,6 +48,10 @@ static const char *handler[]= {
 	"undefined instruction",
 };
 
+#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+extern unsigned long signal_hyp_vm_died(void);
+#endif
+
 void *vectors_page;
 
 #ifdef CONFIG_DEBUG_USER
@@ -253,6 +257,9 @@ void show_stack(struct task_struct *tsk, unsigned long *sp, const char *loglvl)
 	dump_backtrace(NULL, tsk, loglvl);
 	barrier();
 }
+#ifdef CONFIG_ARCH_SSTAR
+EXPORT_SYMBOL(show_stack);
+#endif
 
 #ifdef CONFIG_PREEMPT
 #define S_PREEMPT " PREEMPT"
@@ -367,6 +374,10 @@ void die(const char *str, struct pt_regs *regs, int err)
 
 	if (__die(str, err, regs))
 		sig = 0;
+
+#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+    signal_hyp_vm_died();
+#endif
 
 	oops_end(flags, regs, sig);
 }

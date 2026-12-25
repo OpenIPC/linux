@@ -23,6 +23,8 @@ enum mmc_blk_status {
 	MMC_BLK_NEW_REQUEST,
 };
 
+extern int use_sdio;
+extern int factory_mode;
 struct mmc_command {
 	u32			opcode;
 	u32			arg;
@@ -162,6 +164,11 @@ struct mmc_request {
 	bool			cap_cmd_during_tfr;
 
 	int			tag;
+
+#ifdef CONFIG_MMC_CRYPTO
+	const struct bio_crypt_ctx *crypto_ctx;
+	int			crypto_key_slot;
+#endif
 };
 
 struct mmc_card;

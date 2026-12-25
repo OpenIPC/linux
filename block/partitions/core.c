@@ -11,6 +11,9 @@
 #include <linux/blktrace_api.h>
 #include <linux/raid/detect.h>
 #include "check.h"
+#if defined(CONFIG_SSTAR_EMMC_PARTITION)
+#include "sstar.h"
+#endif
 
 static int (*check_part[])(struct parsed_partitions *) = {
 	/*
@@ -81,6 +84,9 @@ static int (*check_part[])(struct parsed_partitions *) = {
 #endif
 #ifdef CONFIG_SYSV68_PARTITION
 	sysv68_partition,
+#endif
+#ifdef CONFIG_SSTAR_EMMC_PARTITION
+	sstar_emmc_partition,
 #endif
 	NULL
 };

@@ -1,0 +1,4 @@
+config SSTAR_RIU_DBG
+	bool "Sigmastar RIU Debug Driver"
+	default y
+

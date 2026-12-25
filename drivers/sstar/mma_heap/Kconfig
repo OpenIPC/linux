@@ -1,0 +1,8 @@
+config MSTAR_MMAHEAP
+bool  "MMA HEAP"
+select SSTAR_MIU
+default n
+
+help
+    SStar MMA HEAP driver function
+

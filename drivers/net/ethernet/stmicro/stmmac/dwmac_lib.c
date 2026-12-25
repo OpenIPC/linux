@@ -10,8 +10,14 @@
 #include <linux/iopoll.h>
 #include "common.h"
 #include "dwmac_dma.h"
+#if defined(CONFIG_ARCH_SSTAR)
+#include "stmmac_private.h"
+#endif
 
 #define GMAC_HI_REG_AE		0x80000000
+#if defined(CONFIG_ARCH_SSTAR)
+stmmac_callback_handle_t g_callbackHander;
+#endif
 
 int dwmac_dma_reset(void __iomem *ioaddr)
 {
@@ -280,3 +286,21 @@ void stmmac_get_mac_addr(void __iomem *ioaddr, unsigned char *addr,
 	addr[5] = (hi_addr >> 8) & 0xff;
 }
 EXPORT_SYMBOL_GPL(stmmac_get_mac_addr);
+
+#if defined(CONFIG_ARCH_SSTAR)
+int stmmac_register_callback(stmmac_callback_handle_t* pHander)
+{
+    if (pHander->private_read == NULL || pHander->private_write == NULL || pHander->private_hw_auto_phase == NULL)
+    {
+        printk("[%s @ %d] Found null pointer\r\n", __FUNCTION__, __LINE__);
+        return -1;
+    }
+    else
+    {
+        printk("[%s @ %d] Register callback done.\r\n", __FUNCTION__, __LINE__);
+        memcpy(&g_callbackHander, pHander, sizeof(stmmac_callback_handle_t));
+    }
+    return 0;
+}
+EXPORT_SYMBOL_GPL(stmmac_register_callback);
+#endif

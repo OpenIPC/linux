@@ -14,6 +14,7 @@
 #include <linux/atomic.h>
 #include <linux/cpumask.h>
 #include <linux/rcupdate.h>
+#include <linux/android_kabi.h>
 
 struct workqueue_struct;
 
@@ -106,6 +107,8 @@ struct work_struct {
 #ifdef CONFIG_LOCKDEP
 	struct lockdep_map lockdep_map;
 #endif
+	ANDROID_KABI_RESERVE(1);
+	ANDROID_KABI_RESERVE(2);
 };
 
 #define WORK_DATA_INIT()	ATOMIC_LONG_INIT((unsigned long)WORK_STRUCT_NO_POOL)
@@ -119,6 +122,9 @@ struct delayed_work {
 	/* target workqueue and CPU ->timer uses to queue ->work */
 	struct workqueue_struct *wq;
 	int cpu;
+
+	ANDROID_KABI_RESERVE(1);
+	ANDROID_KABI_RESERVE(2);
 };
 
 struct rcu_work {
@@ -646,12 +652,12 @@ extern bool freeze_workqueues_busy(void);
 extern void thaw_workqueues(void);
 #endif /* CONFIG_FREEZER */
 
-#ifdef CONFIG_SYSFS
+#if defined(CONFIG_SYSFS) && !defined(CONFIG_WQ_SYSFS_DISABLE)
 int workqueue_sysfs_register(struct workqueue_struct *wq);
-#else	/* CONFIG_SYSFS */
+#else	/* !CONFIG_SYSFS || CONFIG_WQ_SYSFS_DISABLE */
 static inline int workqueue_sysfs_register(struct workqueue_struct *wq)
 { return 0; }
-#endif	/* CONFIG_SYSFS */
+#endif	/* CONFIG_SYSFS && !CONFIG_WQ_SYSFS_DISABLE */
 
 #ifdef CONFIG_WQ_WATCHDOG
 void wq_watchdog_touch(int cpu);

@@ -37,6 +37,9 @@
 #include <asm/vdso.h>
 
 #include "signal.h"
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+#include "ms_msys.h"
+#endif
 
 #if defined(CONFIG_STACKPROTECTOR) && !defined(CONFIG_STACKPROTECTOR_PER_TASK)
 #include <linux/stackprotector.h>
@@ -71,6 +74,10 @@ void arch_cpu_idle(void)
 		arm_pm_idle();
 	else
 		cpu_do_idle();
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	sstar_irq_debug_ignore();
+#endif
+
 	raw_local_irq_enable();
 }
 

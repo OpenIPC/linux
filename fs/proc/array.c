@@ -449,6 +449,9 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	u64 cgtime, gtime;
 	unsigned long rsslim = 0;
 	unsigned long flags;
+#if defined(CONFIG_PARAVIRT) && (defined(CONFIG_LH_RTOS) || defined(CONFIG_LINUX_ON_SS_HYPERVISOR))
+	struct task_cputime cputime;
+#endif
 
 	state = *get_task_state(task);
 	vsize = eip = esp = 0;
@@ -510,7 +513,19 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 
 			min_flt += sig->min_flt;
 			maj_flt += sig->maj_flt;
+#if defined(CONFIG_PARAVIRT) && (defined(CONFIG_LH_RTOS) || defined(CONFIG_LINUX_ON_SS_HYPERVISOR))
+			/* Replace thread_group_cputime_adjusted with thread_group_cputime
+			   because cputime_adjust proportionally allocates sum_exec_runtime
+			   to utime and stime, which includes steal time. When steal time is
+			   non-zero, cputime_adjust may load to an overestimation of CPU
+			   usage for the task.
+			*/
+			thread_group_cputime(task, &cputime);
+			utime = cputime.utime;
+			stime = cputime.stime;
+#else
 			thread_group_cputime_adjusted(task, &utime, &stime);
+#endif
 			gtime += sig->gtime;
 		}
 
@@ -526,7 +541,17 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	if (!whole) {
 		min_flt = task->min_flt;
 		maj_flt = task->maj_flt;
+#if defined(CONFIG_PARAVIRT) && (defined(CONFIG_LH_RTOS) || defined(CONFIG_LINUX_ON_SS_HYPERVISOR))
+		/* Replace task_cputime_adjusted with task_cputime
+		   because cputime_adjust proportionally allocates sum_exec_runtime
+		   to utime and stime, which includes steal time. When steal time is
+		   non-zero, cputime_adjust may load to an overestimation of CPU
+		   usage for the task.
+		*/
+		task_cputime(task, &utime, &stime);
+#else
 		task_cputime_adjusted(task, &utime, &stime);
+#endif
 		gtime = task_gtime(task);
 	}
 

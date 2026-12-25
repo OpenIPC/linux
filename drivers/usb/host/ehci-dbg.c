@@ -6,7 +6,6 @@
 /* this file is part of ehci-hcd.c */
 
 #ifdef CONFIG_DYNAMIC_DEBUG
-
 /*
  * check the values in the HCSPARAMS register
  * (host controller _Structural_ parameters)
@@ -327,7 +326,65 @@ static const struct file_operations debug_registers_fops = {
 	.release	= debug_close,
 	.llseek		= default_llseek,
 };
+#ifdef CONFIG_ARCH_SSTAR
+enum {
+	SSTAR_EHCI_DEBUG_OFF,
+	SSTAR_EHCI_DEBUG_ONLY_REG,
+	SSTAR_EHCI_DEBUG_ONLY_STAT,
+	SSTAR_EHCI_DEBUG_ONLY_QH,
+	SSTAR_EHCI_DEBUG_ONLY_TRANSACTION_TYPE,
+	SSTAR_EHCI_DEBUG_ALL,
+};
+static u32 debug_on = SSTAR_EHCI_DEBUG_OFF;
+static int sstar_debug_on_show(struct seq_file *s, void *unused)
+{
+	seq_printf(s, "debug_on\tintroductions\n");
+	seq_printf(s, "   0\t\tclose debug output\n");
+	seq_printf(s, "   %d\t\tonly show regiters\n", SSTAR_EHCI_DEBUG_ONLY_REG);
+	seq_printf(s, "   %d\t\tonly show statistics\n", SSTAR_EHCI_DEBUG_ONLY_STAT);
+	seq_printf(s, "   %d\t\tonly show qh line\n", SSTAR_EHCI_DEBUG_ONLY_QH);
+	seq_printf(s, "   %d\t\tonly show transaction type\n", SSTAR_EHCI_DEBUG_ONLY_TRANSACTION_TYPE);
+	seq_printf(s, "   %d\t\tshow all\n", SSTAR_EHCI_DEBUG_ALL);
+    return 0;
+}
 
+static ssize_t sstar_debug_on_write(struct file *file, const char __user *ubuf, size_t count, loff_t *ppos)
+{
+	struct seq_file *s = file->private_data;
+	struct usb_bus  *bus = s->private;
+	char             buf[32] = {0};
+	int              ret;
+	struct usb_hcd   *hcd;
+	struct ehci_hcd	 *ehci;
+
+	hcd = bus_to_hcd(bus);
+	ehci = hcd_to_ehci(hcd);
+
+	if (copy_from_user(&buf, ubuf, min_t(size_t, sizeof(buf) - 1, count)))
+		return -EFAULT;
+
+	ret = kstrtouint(buf, 0, &debug_on);
+	if (ret)
+	{
+		return ret;
+	}
+	ehci_info(ehci, "Debug on level: %d\n", debug_on);
+	return count;
+}
+
+static int sstar_debug_on_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sstar_debug_on_show, inode->i_private);
+}
+
+static const struct file_operations sstar_debug_on_fops = {
+	.open    = sstar_debug_on_open,
+	.write   = sstar_debug_on_write,
+	.read    = seq_read,
+	.llseek  = seq_lseek,
+	.release = single_release,
+};
+#endif
 static struct dentry *ehci_debug_root;
 
 struct debug_buffer {
@@ -395,6 +452,25 @@ static void qh_lines(struct ehci_hcd *ehci, struct ehci_qh *qh,
 	}
 	scratch = hc32_to_cpup(ehci, &hw->hw_info1);
 	hw_curr = (mark == '*') ? hc32_to_cpup(ehci, &hw->hw_current) : 0;
+#ifdef CONFIG_ARCH_SSTAR
+	temp = scnprintf(next, size,
+			"\n  Qh/%px qh_dma:%x,qh_next:%px,hw_next:%x,"
+			"state:%d,dev_addr=%d %cs ep%d hw_info1=%08x hw_info2=%08x (hw_token=%08x%c %s nak%d)"
+			"[hw_current=%08x hw_qtd_next=%08x hw_buf[0]=%08x hw_next(include type)=%08x]",
+			qh, (u32)qh->qh_dma, qh->qh_next.qh, (hc32_to_cpup(ehci, &hw->hw_next) & 0xffffffe0),
+			qh->qh_state, scratch & 0x007f,
+			speed_char (scratch),
+			(scratch >> 8) & 0x000f,
+			scratch, hc32_to_cpup(ehci, &hw->hw_info2),
+			hc32_to_cpup(ehci, &hw->hw_token), mark,
+			(cpu_to_hc32(ehci, QTD_TOGGLE) & hw->hw_token)
+				? "data1" : "data0",
+			(hc32_to_cpup(ehci, &hw->hw_alt_next) >> 1) & 0x0f,
+			hc32_to_cpup(ehci, &hw->hw_current),
+			hc32_to_cpup(ehci, &hw->hw_qtd_next),
+			hc32_to_cpup(ehci, &hw->hw_buf[0]),
+			hc32_to_cpup(ehci, &hw->hw_next));
+#else
 	temp = scnprintf(next, size,
 			"qh/%p dev%d %cs ep%d %08x %08x (%08x%c %s nak%d)"
 			" [cur %08x next %08x buf[0] %08x]",
@@ -409,6 +485,7 @@ static void qh_lines(struct ehci_hcd *ehci, struct ehci_qh *qh,
 			hc32_to_cpup(ehci, &hw->hw_current),
 			hc32_to_cpup(ehci, &hw->hw_qtd_next),
 			hc32_to_cpup(ehci, &hw->hw_buf[0]));
+#endif
 	size -= temp;
 	next += temp;
 
@@ -443,6 +520,16 @@ static void qh_lines(struct ehci_hcd *ehci, struct ehci_qh *qh,
 			type = "?";
 			break;
 		}
+#ifdef CONFIG_ARCH_SSTAR
+		temp = scnprintf(next, size,
+				"\n\tQtd/%px%c%6s,urb=%px,qtd_dma=%08x,hw_next:0x%x,hw_token=%08x[Tog:%d,"
+				"Byte=%d,IOC:%d,C_PAGE:%x,CERR:%x,PID:%x,Status:%x],"
+				"hw_buf[0]=%08x",
+				td, mark, type, td->urb,(u32)td->qtd_dma, td->hw_next, scratch, (scratch >> 31) & 0x0001,
+				(scratch >> 16) & 0x7fff, (scratch >> 15) & 0x0001, (scratch >> 12) & 0x0007,
+				(scratch >> 10) & 0x0003, (scratch >> 10) & 0x0003, (scratch) & 0x00ff,
+				hc32_to_cpup(ehci, &td->hw_buf[0]));
+#else
 		temp = scnprintf(next, size,
 				"\n\t%p%c%s len=%d %08x urb %p"
 				" [td %08x buf[0] %08x]",
@@ -452,6 +539,7 @@ static void qh_lines(struct ehci_hcd *ehci, struct ehci_qh *qh,
 				td->urb,
 				(u32) td->qtd_dma,
 				hc32_to_cpup(ehci, &td->hw_buf[0]));
+#endif
 		size -= temp;
 		next += temp;
 		if (temp == size)
@@ -899,9 +987,18 @@ static ssize_t fill_registers_buffer(struct debug_buffer *buf)
 		ehci->stats.lost_iaa);
 	size -= temp;
 	next += temp;
+#ifdef CONFIG_ARCH_SSTAR
+	scnprintf(next, size, "qtd total %ld complete %ld\n",
+		ehci->stats.qtd_total, ehci->stats.qtd_complete);
+	size -= temp;
+	next += temp;
 
+	temp = scnprintf(next, size, "submit %ld complete %ld unlink %ld\n",
+		ehci->stats.submitted, ehci->stats.complete, ehci->stats.unlink);
+#else
 	temp = scnprintf(next, size, "complete %ld unlink %ld\n",
 		ehci->stats.complete, ehci->stats.unlink);
+#endif
 	size -= temp;
 	next += temp;
 #endif
@@ -1037,13 +1134,278 @@ static inline void create_debug_files(struct ehci_hcd *ehci)
 			    &debug_periodic_fops);
 	debugfs_create_file("registers", S_IRUGO, ehci->debug_dir, bus,
 			    &debug_registers_fops);
+#ifdef CONFIG_ARCH_SSTAR
+	debugfs_create_file("debug_on", S_IRUGO, ehci->debug_dir, bus,
+			    &sstar_debug_on_fops);
+#endif
 }
 
 static inline void remove_debug_files(struct ehci_hcd *ehci)
 {
 	debugfs_remove_recursive(ehci->debug_dir);
 }
+#ifdef CONFIG_ARCH_SSTAR
+static void
+dump_port(const char *label, int port, u32 status)
+{
+	char	*sig;
 
+	/* signaling state */
+	switch (status & (3 << 10)) {
+	case 0 << 10:
+		sig = "se0";
+		break;
+	case 1 << 10: /* low speed */
+		sig = "k";
+		break;
+	case 2 << 10:
+		sig = "j";
+		break;
+	default:
+		sig = "?";
+		break;
+	}
+
+	printk(KERN_ERR"%s port:%d status %06x %d %s%s%s%s%s%s "
+		"sig=%s%s%s%s%s%s%s%s%s%s%s",
+		label, port, status,
+		status >> 25, /*device address */
+		(status & PORT_SSTS) >> 23 == PORTSC_SUSPEND_STS_ACK ?
+						" ACK" : "",
+		(status & PORT_SSTS) >> 23 == PORTSC_SUSPEND_STS_NYET ?
+						" NYET" : "",
+		(status & PORT_SSTS) >> 23 == PORTSC_SUSPEND_STS_STALL ?
+						" STALL" : "",
+		(status & PORT_SSTS) >> 23 == PORTSC_SUSPEND_STS_ERR ?
+						" ERR" : "",
+		(status & PORT_POWER) ? " POWER" : "",
+		(status & PORT_OWNER) ? " OWNER" : "",
+		sig,
+		(status & PORT_LPM) ? " LPM" : "",
+		(status & PORT_RESET) ? " RESET" : "",
+		(status & PORT_SUSPEND) ? " SUSPEND" : "",
+		(status & PORT_RESUME) ? " RESUME" : "",
+		(status & PORT_OCC) ? " OCC" : "",
+		(status & PORT_OC) ? " OC" : "",
+		(status & PORT_PEC) ? " PEC" : "",
+		(status & PORT_PE) ? " PE" : "",
+		(status & PORT_CSC) ? " CSC" : "",
+		(status & PORT_CONNECT) ? " CONNECT" : "");
+}
+static void
+dump_status(const char *label, u32 status)
+{
+	printk(KERN_ERR"%s status %04x%s%s%s%s%s%s%s%s%s%s%s",
+		label, status,
+		(status & STS_PPCE_MASK) ? " PPCE" : "",
+		(status & STS_ASS) ? " Async" : "",
+		(status & STS_PSS) ? " Periodic" : "",
+		(status & STS_RECL) ? " Recl" : "",
+		(status & STS_HALT) ? " Halt" : "",
+		(status & STS_IAA) ? " IAA" : "",
+		(status & STS_FATAL) ? " FATAL" : "",
+		(status & STS_FLR) ? " FLR" : "",
+		(status & STS_PCD) ? " PCD" : "",
+		(status & STS_ERR) ? " ERR" : "",
+		(status & STS_INT) ? " INT" : "");
+}
+
+static void
+dump_intr(const char *label, u32 enable)
+{
+	printk(KERN_ERR"%s intrenable %02x%s%s%s%s%s%s%s",
+		label, enable,
+		(enable & STS_PPCE_MASK) ? " PPCE" : "",
+		(enable & STS_IAA) ? " IAA" : "",
+		(enable & STS_FATAL) ? " FATAL" : "",
+		(enable & STS_FLR) ? " FLR" : "",
+		(enable & STS_PCD) ? " PCD" : "",
+		(enable & STS_ERR) ? " ERR" : "",
+		(enable & STS_INT) ? " INT" : "");
+}
+//static const char *const fls_strings[] = { "1024", "512", "256", "??" };
+
+static void
+dump_command(const char *label, u32 command)
+{
+	printk(KERN_ERR"%s command %07x %s%s%s%s%s%s=%d ithresh=%d%s%s%s%s "
+		"period=%s%s %s",
+		label, command,
+		(command & CMD_HIRD) ? " HIRD" : "",
+		(command & CMD_PPCEE) ? " PPCEE" : "",
+		(command & CMD_FSP) ? " FSP" : "",
+		(command & CMD_ASPE) ? " ASPE" : "",
+		(command & CMD_PSPE) ? " PSPE" : "",
+		(command & CMD_PARK) ? " park" : "(park)",
+		CMD_PARK_CNT(command),
+		(command >> 16) & 0x3f,
+		(command & CMD_LRESET) ? " LReset" : "",
+		(command & CMD_IAAD) ? " IAAD" : "",
+		(command & CMD_ASE) ? " Async" : "",
+		(command & CMD_PSE) ? " Periodic" : "",
+		fls_strings[(command >> 2) & 0x3],
+		(command & CMD_RESET) ? " Reset" : "",
+		(command & CMD_RUN) ? "RUN" : "HALT");
+}
+
+void dump_ehci_registers(const char *label, struct ehci_hcd *ehci)
+{
+	unsigned	i;
+
+	if ((debug_on != SSTAR_EHCI_DEBUG_ONLY_REG) && (debug_on != SSTAR_EHCI_DEBUG_ALL))
+		return;
+
+	printk(KERN_ERR"%s capbase %08x hcs %08x hcc %08x async %08x uframe %04x\n",label,
+		ehci_readl(ehci, &ehci->caps->hc_capbase),
+		ehci_readl(ehci, &ehci->caps->hcs_params),
+		ehci_readl(ehci, &ehci->caps->hcc_params),
+		ehci_readl(ehci, &ehci->regs->async_next),
+		ehci_read_frame_index(ehci));
+
+	/* Operational Registers */
+	dump_status(label, ehci_readl(ehci, &ehci->regs->status));
+	dump_command(label, ehci_readl(ehci, &ehci->regs->command));
+	dump_intr(label, ehci_readl(ehci, &ehci->regs->intr_enable));
+
+	for (i = 1; i <= HCS_N_PORTS(ehci->hcs_params); i++) {
+		dump_port(label, i,ehci_readl(ehci, &ehci->regs->port_status[i - 1]));
+		if (i == HCS_DEBUG_PORT(ehci->hcs_params) && ehci->debug) {
+			printk(KERN_ERR"    debug control %08x\n",
+					ehci_readl(ehci,
+						&ehci->debug->control));
+		}
+	}
+
+	if (!list_empty(&ehci->async_unlink)) {
+		printk(KERN_ERR"async unlink qh %p\n",
+				list_first_entry(&ehci->async_unlink,
+						struct ehci_qh, unlink_node));
+	}
+
+	return;
+}
+
+void dump_async(const char *label, struct ehci_hcd 	*ehci)
+{
+	unsigned		temp, size = PAGE_SIZE;
+	char			*buf, *next;
+	struct ehci_qh		*qh;
+	int i;
+
+	if ((debug_on != SSTAR_EHCI_DEBUG_ONLY_QH) && (debug_on != SSTAR_EHCI_DEBUG_ALL))
+		return;
+
+	buf = kzalloc(size, GFP_KERNEL);
+	if (!buf)
+		return;
+
+	next = buf;
+	for (qh = ehci->async; size > 0 && qh; qh = qh->qh_next.qh)
+		qh_lines(ehci, qh, &next, &size);
+	if (!list_empty(&ehci->async_unlink) && size > 0) {
+		temp = scnprintf(next, size, "\nunlink =\n");
+		size -= temp;
+		next += temp;
+
+		list_for_each_entry(qh, &ehci->async_unlink, unlink_node) {
+			if (size <= 0)
+				break;
+			qh_lines(ehci, qh, &next, &size);
+		}
+	}
+	printk(KERN_ERR"\n%s", label);
+
+	for (i = 0; i < next - buf; i++) {
+		printk(KERN_CONT "%c", buf[i]);
+	}
+
+	kfree(buf);
+}
+
+void dump_qtd_list (
+	const char *label,
+	struct ehci_hcd		*ehci,
+	struct urb		*urb,
+	struct list_head	*qtd_list
+) {
+	struct list_head	*entry, *temp;
+	struct ehci_qtd *qtd;
+
+	if ((debug_on != SSTAR_EHCI_DEBUG_ONLY_QH) && (debug_on != SSTAR_EHCI_DEBUG_ALL))
+		return;
+
+	printk(KERN_ERR"\n%s ", label);
+	if (urb)
+		printk(KERN_ERR"  URB:%px type:%s, dir:%s, transfer_dma:%08x length:%d, flags:%x, ep_num:%d, max_pkt:%d\n",
+		    urb, usb_pipecontrol (urb->pipe) ? "control": usb_pipebulk(urb->pipe) ? "bulk" : "interrupt",
+		    usb_pipein(urb->pipe) ? "in":"out",
+		    (u32)urb->transfer_dma, urb->transfer_buffer_length, urb->transfer_flags,
+		    usb_endpoint_num(&urb->ep->desc), usb_endpoint_maxp(&urb->ep->desc));
+	list_for_each_safe (entry, temp, qtd_list) {
+		qtd = list_entry (entry, struct ehci_qtd, qtd_list);
+		printk(KERN_ERR"\tQtd/%px hw_next=%08x hw_alt_next=%08x hw_token=%08x hw_buf[0]=%08x\n", qtd,
+			hc32_to_cpup(ehci, &qtd->hw_next),
+			hc32_to_cpup(ehci, &qtd->hw_alt_next),
+			hc32_to_cpup(ehci, &qtd->hw_token),
+			hc32_to_cpup(ehci, &qtd->hw_buf[0]));
+		if (qtd->hw_buf[1])
+			printk(KERN_ERR"\t    hw_buf[1]=%08x hw_buf[2]=%08x hw_buf[3]=%08x hw_buf[4]=%08x\n",
+				hc32_to_cpup(ehci, &qtd->hw_buf[1]),
+				hc32_to_cpup(ehci, &qtd->hw_buf[2]),
+				hc32_to_cpup(ehci, &qtd->hw_buf[3]),
+				hc32_to_cpup(ehci, &qtd->hw_buf[4]));
+	}
+}
+
+void dump_ehci_statistics(const char *label, struct ehci_hcd *ehci)
+{
+#ifdef EHCI_STATS
+	if ((debug_on != SSTAR_EHCI_DEBUG_ONLY_STAT) && (debug_on != SSTAR_EHCI_DEBUG_ALL))
+		return;
+
+	printk(KERN_ERR"%s irq normal %ld err %ld iaa %ld (lost %ld)\n",
+		label, ehci->stats.normal, ehci->stats.error, ehci->stats.iaa,
+		ehci->stats.lost_iaa);
+
+	printk(KERN_ERR"%s submit %ld complete %ld unlink %ld\n",
+		label, ehci->stats.submitted, ehci->stats.complete, ehci->stats.unlink);
+
+	printk(KERN_ERR"%s qtd total %ld complete %ld\n",
+		label, ehci->stats.qtd_total, ehci->stats.qtd_complete);
+#endif
+}
+
+void dump_transaction_msg(const char *label, struct ehci_hcd	*ehci, struct urb *urb) {
+	struct usb_ctrlrequest *ctrl;
+
+	if ((debug_on != SSTAR_EHCI_DEBUG_ONLY_TRANSACTION_TYPE) && (debug_on != SSTAR_EHCI_DEBUG_ALL))
+		return;
+
+	if (urb) {
+		if (usb_pipecontrol (urb->pipe)) {
+			ctrl = (struct usb_ctrlrequest *)urb->setup_packet;
+			printk(KERN_ERR"%s ", label);
+			printk(KERN_ERR"URB %px buf %08x length %d\n", urb, (u32)urb->transfer_dma, urb->transfer_buffer_length);
+			printk(KERN_ERR
+				"control req%02x.%02x v%04x i%04x l%d\n",
+				ctrl->bRequestType, ctrl->bRequest,
+				ctrl->wValue, ctrl->wIndex, ctrl->wLength);
+		}
+
+		if (usb_pipeint (urb->pipe)) {
+			printk(KERN_ERR"%s ", label);
+			printk(KERN_ERR"Interrupt ep%d%s urb %px buf %08x length %d\n", usb_pipeendpoint(urb->pipe), usb_pipein(urb->pipe) ? "in" : "out", urb,
+			(u32)urb->transfer_dma, urb->transfer_buffer_length);
+		}
+
+		if (usb_pipebulk (urb->pipe)) {
+			printk(KERN_ERR"%s ", label);
+			printk(KERN_ERR"Bulk ep%d%s urb %px buf %08x length %d\n", usb_pipeendpoint(urb->pipe), usb_pipein(urb->pipe) ? "in" : "out", urb,
+			(u32)urb->transfer_dma, urb->transfer_buffer_length);
+		}
+	}
+}
+#endif
 #else /* CONFIG_DYNAMIC_DEBUG */
 
 static inline void dbg_hcs_params(struct ehci_hcd *ehci, char *label) { }

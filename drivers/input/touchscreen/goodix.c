@@ -27,10 +27,17 @@
 #include <linux/slab.h>
 #include <linux/acpi.h>
 #include <linux/of.h>
+#ifdef CONFIG_ARCH_SSTAR
+#include <linux/namei.h>
+#endif
 #include <asm/unaligned.h>
 
-#define GOODIX_GPIO_INT_NAME		"irq"
-#define GOODIX_GPIO_RST_NAME		"reset"
+#ifdef CONFIG_ARCH_SSTAR
+#include <linux/gpio.h>
+#endif /* CONFIG_ARCH_SSTAR */
+
+#define GOODIX_GPIO_INT_NAME	"irq"
+#define GOODIX_GPIO_RST_NAME	"reset"
 
 #define GOODIX_MAX_HEIGHT		4096
 #define GOODIX_MAX_WIDTH		4096
@@ -68,6 +75,9 @@
 #define ACPI_GPIO_SUPPORT
 #endif
 
+#ifdef CONFIG_ARCH_SSTAR
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+#endif
 struct goodix_ts_data;
 
 enum goodix_irq_pin_access_method {
@@ -820,10 +830,12 @@ static int goodix_add_acpi_gpio_mappings(struct goodix_ts_data *ts)
 	return devm_acpi_dev_add_driver_gpios(dev, gpio_mapping);
 }
 #else
+#ifndef CONFIG_ARCH_SSTAR
 static int goodix_add_acpi_gpio_mappings(struct goodix_ts_data *ts)
 {
 	return -EINVAL;
 }
+#endif /* CONFIG_ARCH_SSTAR */
 #endif /* CONFIG_X86 && CONFIG_ACPI */
 
 /**
@@ -836,12 +848,52 @@ static int goodix_get_gpio_config(struct goodix_ts_data *ts)
 	int error;
 	struct device *dev;
 	struct gpio_desc *gpiod;
+#ifdef CONFIG_ARCH_SSTAR
+	u32 gpio_rst;
+	u32 gpio_int;
+#else
 	bool added_acpi_mappings = false;
+
+#endif /* CONFIG_ARCH_SSTAR */
 
 	if (!ts->client)
 		return -EINVAL;
 	dev = &ts->client->dev;
 
+
+#ifdef CONFIG_ARCH_SSTAR
+	if (of_property_read_u32(dev->of_node, GOODIX_GPIO_RST_NAME, &gpio_rst))
+		return -EINVAL;
+	gpiod = gpio_to_desc(gpio_rst);
+	if (IS_ERR(gpiod)) {
+		error = PTR_ERR(gpiod);
+		if (error != -EPROBE_DEFER)
+			dev_dbg(dev, "Failed to get %s GPIO: %d\n",
+				GOODIX_GPIO_RST_NAME, error);
+		return error;
+	}
+	ts->gpiod_rst = gpiod;
+
+	if (of_property_read_u32(dev->of_node, GOODIX_GPIO_INT_NAME, &gpio_int))
+		return -EINVAL;
+	gpiod = gpio_to_desc(gpio_int);
+	if (IS_ERR(gpiod)) {
+		error = PTR_ERR(gpiod);
+		if (error != -EPROBE_DEFER)
+			dev_dbg(dev, "Failed to get %s GPIO: %d\n",
+				GOODIX_GPIO_INT_NAME, error);
+		return error;
+	}
+	ts->gpiod_int = gpiod;
+
+	error = devm_gpio_request(dev, gpio_rst, GOODIX_GPIO_RST_NAME);
+	if (error)
+		dev_err(dev, "request reset gpio failed, error : %d\n", error);
+
+	error = devm_gpio_request(dev, gpio_int, GOODIX_GPIO_INT_NAME);
+	if (error)
+		dev_err(dev, "request int gpio failed, error : %d\n", error);
+#else
 	ts->avdd28 = devm_regulator_get(dev, "AVDD28");
 	if (IS_ERR(ts->avdd28)) {
 		error = PTR_ERR(ts->avdd28);
@@ -889,6 +941,7 @@ retry_get_irq_gpio:
 	}
 
 	ts->gpiod_rst = gpiod;
+#endif /* CONFIG_ARCH_SSTAR */
 
 	switch (ts->irq_pin_access_method) {
 	case IRQ_PIN_ACCESS_ACPI_GPIO:
@@ -910,7 +963,11 @@ retry_get_irq_gpio:
 	default:
 		if (ts->gpiod_int && ts->gpiod_rst) {
 			ts->reset_controller_at_probe = true;
+#ifdef CONFIG_ARCH_SSTAR
+			ts->load_cfg_from_disk = false;
+#else
 			ts->load_cfg_from_disk = true;
+#endif
 			ts->irq_pin_access_method = IRQ_PIN_ACCESS_GPIO;
 		}
 	}
@@ -1142,6 +1199,134 @@ err_release_cfg:
 	complete_all(&ts->firmware_loading_complete);
 }
 
+#ifdef CONFIG_ARCH_SSTAR
+ssize_t gtcfg_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	int ret = 0;
+	char *srcbuf = NULL;
+	char tmpbuf[256] = {0};
+	struct goodix_ts_data *ts;
+
+	ts = (struct goodix_ts_data*)dev_get_drvdata(dev);
+	if (!ts) {
+		dev_err(dev,"no driver data\n");
+		return -EINVAL;
+	}
+	srcbuf = (char*)kzalloc(256*5,GFP_KERNEL);
+	if (!srcbuf) {
+		dev_err(dev,"kzalloc tmpbuf failed\n");
+		return -ENOMEM;
+	}
+	sprintf(tmpbuf,"ts_irqnum:%d\n",ts->client->irq);
+	strcat(srcbuf,tmpbuf);
+	sprintf(tmpbuf,"ts_intpin:%d\n",desc_to_gpio(ts->gpiod_int));
+	strcat(srcbuf,tmpbuf);
+	sprintf(tmpbuf,"ts_rstpin:%d\n",desc_to_gpio(ts->gpiod_rst));
+	strcat(srcbuf,tmpbuf);
+
+	ret = sprintf(buf,"%s",srcbuf);
+	kfree(srcbuf);
+
+	return ret;
+}
+
+ssize_t gtcfg_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	long ret = 0;
+	char filepath[256];
+	char *str = NULL;
+	char *tmpbuf = NULL;
+	struct file* filp = NULL;
+	struct path p;
+	struct kstat ks;
+	unsigned long filesize = 0;
+	unsigned long long offset = 0;
+	mm_segment_t oldfs;
+	struct firmware cfg;
+	struct goodix_ts_data *ts;
+
+	ts = (struct goodix_ts_data*)dev_get_drvdata(dev);
+	if (!ts) {
+		dev_err(dev,"no driver data\n");
+		return -EINVAL;
+	}
+	if (buf) {
+		strcpy(filepath,buf);
+		str = filepath;
+		while ((*str != ' ') && (*str != '\r') && (*str != '\n'))
+			str++;
+		*str = '\0';
+
+		oldfs = get_fs();
+		set_fs(KERNEL_DS);
+
+		filp = filp_open(filepath, O_RDONLY, 0);
+		if (IS_ERR(filp)) {
+			dev_err(dev,"Open File fail [%s]\n",filepath);
+			ret = PTR_ERR(filp);
+			set_fs(oldfs);
+			return ret;
+		}
+		kern_path(filepath, 0, &p);
+		vfs_getattr(&p, &ks, STATX_TYPE, AT_STATX_SYNC_AS_STAT);
+		filesize = ks.size;
+		if (filesize != GOODIX_CONFIG_911_LENGTH) {
+			dev_err(dev,"file size Invalid [%s]\n",filepath);
+			filp_close(filp,NULL);
+			set_fs(oldfs);
+			return -EINVAL;
+		}
+		set_fs(oldfs);
+
+		tmpbuf = (char*)kzalloc(filesize,GFP_KERNEL);
+		if (!tmpbuf) {
+			dev_err(dev,"alloc failed\n");
+			filp_close(filp,NULL);
+			set_fs(oldfs);
+			return -ENOMEM;
+		} else {
+			cfg.data = tmpbuf;
+			cfg.size = filesize;
+		}
+
+		oldfs = get_fs();
+		set_fs(KERNEL_DS);
+		ret = kernel_read(filp, tmpbuf, filesize, &offset);
+		if (ret == cfg.size) {
+			goodix_send_cfg(ts, cfg.data, cfg.size);
+		}
+		filp_close(filp,NULL);
+		set_fs(oldfs);
+
+		kfree(tmpbuf);
+		printk("config done\n");
+
+		return count;
+	}
+	return 0;
+}
+
+DEVICE_ATTR(gtcfg,0664,gtcfg_show,gtcfg_store);
+
+static int goodix_ts_sysfs_init(struct goodix_ts_data *ts)
+{
+	int ret = 0;
+
+	ret = device_create_file(&ts->client->dev, &dev_attr_gtcfg);
+	if (ret) {
+		dev_err(&ts->client->dev,"gt911 device create file failed\n");
+		return ret;
+	}
+	return ret;
+}
+
+static void goodix_ts_sysfs_deinit(struct goodix_ts_data *ts)
+{
+	device_remove_file(&ts->client->dev, &dev_attr_gtcfg);
+}
+#endif
+
+#ifndef CONFIG_ARCH_SSTAR
 static void goodix_disable_regulators(void *arg)
 {
 	struct goodix_ts_data *ts = arg;
@@ -1149,6 +1334,7 @@ static void goodix_disable_regulators(void *arg)
 	regulator_disable(ts->vddio);
 	regulator_disable(ts->avdd28);
 }
+#endif /* CONFIG_ARCH_SSTAR */
 
 static int goodix_ts_probe(struct i2c_client *client,
 			   const struct i2c_device_id *id)
@@ -1176,6 +1362,7 @@ static int goodix_ts_probe(struct i2c_client *client,
 	if (error)
 		return error;
 
+#ifndef CONFIG_ARCH_SSTAR
 	/* power up the controller */
 	error = regulator_enable(ts->avdd28);
 	if (error) {
@@ -1198,6 +1385,7 @@ static int goodix_ts_probe(struct i2c_client *client,
 					 goodix_disable_regulators, ts);
 	if (error)
 		return error;
+#endif /* CONFIG_ARCH_SSTAR */
 
 reset:
 	if (ts->reset_controller_at_probe) {
@@ -1252,7 +1440,11 @@ reset:
 		if (error)
 			return error;
 	}
-
+#ifdef CONFIG_ARCH_SSTAR
+	if (goodix_ts_sysfs_init(ts)) {
+		dev_err(&client->dev,"gt911 sysfs init failed\n");
+	}
+#endif
 	return 0;
 }
 
@@ -1260,6 +1452,9 @@ static int goodix_ts_remove(struct i2c_client *client)
 {
 	struct goodix_ts_data *ts = i2c_get_clientdata(client);
 
+#ifdef CONFIG_ARCH_SSTAR
+	goodix_ts_sysfs_deinit(ts);
+#endif
 	if (ts->load_cfg_from_disk)
 		wait_for_completion(&ts->firmware_loading_complete);
 

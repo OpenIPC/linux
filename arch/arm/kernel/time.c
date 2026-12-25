@@ -29,6 +29,9 @@
 #include <asm/mach/time.h>
 #include <asm/stacktrace.h>
 #include <asm/thread_info.h>
+#if defined(CONFIG_PARAVIRT) && (defined(CONFIG_LH_RTOS) || defined(CONFIG_LINUX_ON_SS_HYPERVISOR))
+#include <asm/paravirt.h>
+#endif
 
 #if defined(CONFIG_RTC_DRV_CMOS) || defined(CONFIG_RTC_DRV_CMOS_MODULE) || \
     defined(CONFIG_NVRAM) || defined(CONFIG_NVRAM_MODULE)
@@ -110,4 +113,8 @@ void __init time_init(void)
 		timer_probe();
 		tick_setup_hrtimer_broadcast();
 	}
+
+#if defined(CONFIG_PARAVIRT) && (defined(CONFIG_LH_RTOS) || defined(CONFIG_LINUX_ON_SS_HYPERVISOR))
+	pv_time_init();
+#endif
 }

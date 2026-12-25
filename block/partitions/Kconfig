@@ -268,3 +268,14 @@ config CMDLINE_PARTITION
 	help
 	  Say Y here if you want to read the partition table from bootargs.
 	  The format for the command line is just like mtdparts.
+
+config SSTAR_EMMC_PARTITION
+	bool "SigmaStar eMMC partition table support" if PARTITION_ADVANCED
+	depends on PARTITION_ADVANCED
+	depends on ARCH_SSTAR
+	default n
+	help
+	  Say Y here if you would like to be able to read the hard disk
+	  partition table format used by SigmaStar.
+	  Otherwise, say N.
+

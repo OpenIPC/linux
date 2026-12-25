@@ -19,6 +19,12 @@
 #define IRQMASK_I_BIT	PSR_I_BIT
 #endif
 
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+extern void sstar_irq_disable_debug(void);
+extern void sstar_irq_enable_debug(void);
+#endif
+
+
 #if __LINUX_ARM_ARCH__ >= 6
 
 #define arch_local_irq_save arch_local_irq_save
@@ -30,17 +36,27 @@ static inline unsigned long arch_local_irq_save(void)
 		"	mrs	%0, " IRQMASK_REG_NAME_R "	@ arch_local_irq_save\n"
 		"	cpsid	i"
 		: "=r" (flags) : : "memory", "cc");
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+        sstar_irq_disable_debug();
+#endif
+
 	return flags;
 }
 
 #define arch_local_irq_enable arch_local_irq_enable
 static inline void arch_local_irq_enable(void)
 {
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	sstar_irq_enable_debug();
+#endif
 	asm volatile(
 		"	cpsie i			@ arch_local_irq_enable"
 		:
 		:
 		: "memory", "cc");
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	sstar_irq_disable_debug();
+#endif
 }
 
 #define arch_local_irq_disable arch_local_irq_disable
@@ -80,6 +96,10 @@ static inline unsigned long arch_local_irq_save(void)
 		: "=r" (flags), "=r" (temp)
 		:
 		: "memory", "cc");
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	sstar_irq_disable_debug();
+#endif
+
 	return flags;
 }
 
@@ -168,6 +188,9 @@ static inline unsigned long arch_local_save_flags(void)
 #define arch_local_irq_restore arch_local_irq_restore
 static inline void arch_local_irq_restore(unsigned long flags)
 {
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	sstar_irq_enable_debug();
+#endif
 	asm volatile(
 		"	msr	" IRQMASK_REG_NAME_W ", %0	@ local_irq_restore"
 		:

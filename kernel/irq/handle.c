@@ -18,6 +18,14 @@
 
 #include "internals.h"
 
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+#include "../../drivers/sstar/include/ms_msys.h"
+#endif
+
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_SSTAR_SWLA)
+#include "../../drivers/sstar/include/sstar_swla.h"
+#endif
+
 #ifdef CONFIG_GENERIC_IRQ_MULTI_HANDLER
 void (*handle_arch_irq)(struct pt_regs *) __ro_after_init;
 #endif
@@ -140,6 +148,10 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 	unsigned int irq = desc->irq_data.irq;
 	struct irqaction *action;
 
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	SSTAR_IRQ_INFO irq_info;
+#endif
+
 	record_irq_time(desc);
 
 	for_each_action_of_desc(desc, action) {
@@ -153,9 +165,25 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 			lockdep_hardirq_threaded();
 
 		trace_irq_handler_entry(irq, action);
+        #if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_SSTAR_SWLA)
+        sys_swla_log_add_irq(irq, SS_SWLA_LOG_START);
+        #endif
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+		if (irq > 32) {
+			irq_info.IRQNumber = irq;
+			irq_info.timeStart = sched_clock();
+		}
+#endif
 		res = action->handler(irq, action->dev_id);
-		trace_irq_handler_exit(irq, action, res);
 
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+		if (irq > 32)
+			irq_info.timeEnd = sched_clock();
+#endif
+		trace_irq_handler_exit(irq, action, res);
+        #if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_SSTAR_SWLA)
+        sys_swla_log_add_irq(irq, SS_SWLA_LOG_STOP);
+        #endif
 		if (WARN_ONCE(!irqs_disabled(),"irq %u handler %pS enabled interrupts\n",
 			      irq, action->handler))
 			local_irq_disable();
@@ -184,7 +212,14 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 
 		retval |= res;
 	}
-
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	if (irq > 32) {
+		if (irq_info.timeEnd - irq_info.timeStart > 1000000) {
+			sstar_irq_records(&irq_info);
+			sstar_irq_record_large_latency_in_top(&irq_info);
+		}
+	}
+#endif
 	return retval;
 }
 

@@ -25,6 +25,8 @@
 #include <linux/random.h>
 #include <linux/slab.h>
 #include <linux/of.h>
+#include <linux/fs.h>
+#include <linux/proc_fs.h>
 
 #include <linux/mmc/card.h>
 #include <linux/mmc/host.h>
@@ -37,6 +39,7 @@
 
 #include "core.h"
 #include "card.h"
+#include "crypto.h"
 #include "bus.h"
 #include "host.h"
 #include "sdio_bus.h"
@@ -59,6 +62,14 @@ static const unsigned freqs[] = { 400000, 300000, 200000, 100000 };
  */
 bool use_spi_crc = 1;
 module_param(use_spi_crc, bool, 0);
+
+int use_sdio = 0;
+module_param(use_sdio, int, 0644);
+EXPORT_SYMBOL(use_sdio);
+
+int factory_mode = 0;
+module_param(factory_mode, int, 0644);
+EXPORT_SYMBOL(factory_mode);
 
 static int mmc_schedule_delayed_work(struct delayed_work *work,
 				     unsigned long delay)
@@ -916,6 +927,7 @@ void mmc_set_clock(struct mmc_host *host, unsigned int hz)
 	host->ios.clock = hz;
 	mmc_set_ios(host);
 }
+EXPORT_SYMBOL_GPL(mmc_set_clock);
 
 int mmc_execute_tuning(struct mmc_card *card)
 {
@@ -995,7 +1007,10 @@ void mmc_set_initial_state(struct mmc_host *host)
 		host->ops->hs400_enhanced_strobe(host, &host->ios);
 
 	mmc_set_ios(host);
+
+	mmc_crypto_set_initial_state(host);
 }
+EXPORT_SYMBOL_GPL(mmc_set_initial_state);
 
 /**
  * mmc_vdd_to_ocrbitnum - Convert a voltage to the OCR bit number
@@ -1259,6 +1274,7 @@ void mmc_set_timing(struct mmc_host *host, unsigned int timing)
 	host->ios.timing = timing;
 	mmc_set_ios(host);
 }
+EXPORT_SYMBOL_GPL(mmc_set_timing);
 
 /*
  * Select appropriate driver type for host.
@@ -1331,7 +1347,11 @@ void mmc_power_up(struct mmc_host *host, u32 ocr)
 	 * This delay should be sufficient to allow the power supply
 	 * to reach the minimum voltage.
 	 */
+#if CONFIG_SS_FAST_MMC
+	mmc_delay(1);//reduce to 1 for fast booting.
+#else
 	mmc_delay(host->ios.power_delay_ms);
+#endif
 
 	mmc_pwrseq_post_power_on(host);
 
@@ -1344,7 +1364,12 @@ void mmc_power_up(struct mmc_host *host, u32 ocr)
 	 * This delay must be at least 74 clock sizes, or 1 ms, or the
 	 * time required to reach a stable voltage.
 	 */
+#if CONFIG_SS_FAST_MMC
+	mmc_delay(1500);//reduce to 1 for fast booting.
+#else
+	host->ios.power_delay_ms = host->ios.power_delay_ms > 1500 ? host->ios.power_delay_ms : 1500; 
 	mmc_delay(host->ios.power_delay_ms);
+#endif
 }
 
 void mmc_power_off(struct mmc_host *host)
@@ -2156,15 +2181,23 @@ static int mmc_rescan_try_freq(struct mmc_host *host, unsigned freq)
 	/* Order's important: probe SDIO, then SD, then MMC */
 	if (!(host->caps2 & MMC_CAP2_NO_SDIO))
 		if (!mmc_attach_sdio(host))
+		{
+			pr_err("insert sdio card\n");
 			return 0;
+		}
 
 	if (!(host->caps2 & MMC_CAP2_NO_SD))
 		if (!mmc_attach_sd(host))
+		{
+			pr_err("insert sd card\n");
 			return 0;
+		}
 
 	if (!(host->caps2 & MMC_CAP2_NO_MMC))
 		if (!mmc_attach_mmc(host))
+		{
 			return 0;
+		}
 
 	mmc_power_off(host);
 	return -EIO;
@@ -2363,9 +2396,39 @@ void mmc_stop_host(struct mmc_host *host)
 	mmc_release_host(host);
 }
 
+static int factory_mode_proc_open(struct inode *inode, struct file *file)
+{
+	return 0;
+}
+
+static int factory_mode_proc_write(struct file *file, const char __user *buffer, size_t count, loff_t *pos)
+{
+ 	char mode;
+	if (count > 0)
+	{
+		if (get_user(mode, buffer))
+			return -EFAULT;
+		factory_mode = (mode != '0');
+ 	}
+	return 1;	
+}
+
+
+static const struct proc_ops factory_proc_fops = {
+	.proc_open  = factory_mode_proc_open,
+	.proc_read	= NULL,
+	.proc_write	= factory_mode_proc_write,
+	.proc_lseek	= NULL,
+	.proc_release	= NULL,
+	.proc_poll	= NULL,
+};
+
 static int __init mmc_init(void)
 {
 	int ret;
+
+	struct proc_dir_entry *dir = proc_mkdir("factorymode", NULL);
+	proc_create("factory_mode", S_IRWXUGO, dir, &factory_proc_fops);
 
 	ret = mmc_register_bus();
 	if (ret)

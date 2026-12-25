@@ -638,16 +638,14 @@ static int dwc3_tx_fifo_size_show(struct seq_file *s, void *unused)
 	struct dwc3_ep		*dep = s->private;
 	struct dwc3		*dwc = dep->dwc;
 	unsigned long		flags;
-	int			mdwidth;
+	u32			mdwidth;
 	u32			val;
 
 	spin_lock_irqsave(&dwc->lock, flags);
 	val = dwc3_core_fifo_space(dep, DWC3_TXFIFO);
 
 	/* Convert to bytes */
-	mdwidth = DWC3_MDWIDTH(dwc->hwparams.hwparams0);
-	if (DWC3_IP_IS(DWC32))
-		mdwidth += DWC3_GHWPARAMS6_MDWIDTH(dwc->hwparams.hwparams6);
+	mdwidth = dwc3_mdwidth(dwc);
 
 	val *= mdwidth;
 	val >>= 3;
@@ -662,16 +660,14 @@ static int dwc3_rx_fifo_size_show(struct seq_file *s, void *unused)
 	struct dwc3_ep		*dep = s->private;
 	struct dwc3		*dwc = dep->dwc;
 	unsigned long		flags;
-	int			mdwidth;
+	u32			mdwidth;
 	u32			val;
 
 	spin_lock_irqsave(&dwc->lock, flags);
 	val = dwc3_core_fifo_space(dep, DWC3_RXFIFO);
 
 	/* Convert to bytes */
-	mdwidth = DWC3_MDWIDTH(dwc->hwparams.hwparams0);
-	if (DWC3_IP_IS(DWC32))
-		mdwidth += DWC3_GHWPARAMS6_MDWIDTH(dwc->hwparams.hwparams6);
+	mdwidth = dwc3_mdwidth(dwc);
 
 	val *= mdwidth;
 	val >>= 3;
@@ -797,6 +793,9 @@ static int dwc3_trb_ring_show(struct seq_file *s, void *unused)
 	struct dwc3		*dwc = dep->dwc;
 	unsigned long		flags;
 	int			i;
+#ifdef CONFIG_ARCH_SSTAR
+	int			end;
+#endif
 
 	spin_lock_irqsave(&dwc->lock, flags);
 	if (dep->number <= 1) {
@@ -804,8 +803,48 @@ static int dwc3_trb_ring_show(struct seq_file *s, void *unused)
 		goto out;
 	}
 
+#ifdef CONFIG_ARCH_SSTAR
+	if (dep->trb_dequeue == dep->trb_enqueue) {
+		seq_puts(s, "--\n");
+		goto out;
+	}
+#endif
+
 	seq_puts(s, "buffer_addr,size,type,ioc,isp_imi,csp,chn,lst,hwo\n");
 
+#ifdef CONFIG_ARCH_SSTAR
+	if (dep->trb_enqueue > dep->trb_dequeue) {
+		i = dep->trb_dequeue;
+		end = dep->trb_enqueue + 1;
+	}
+	else {
+		i = 0;
+		end = dep->trb_enqueue + 1;
+	}
+show_trb:
+	for (; i < end; i++) {
+		struct dwc3_trb *trb = &dep->trb_pool[i];
+		unsigned int type = DWC3_TRBCTL_TYPE(trb->ctrl);
+
+		seq_printf(s, "%03d %08x%08x,%08x,%s,%d,%d,%d,%d,%d,%d       %c%c\n",
+				i, trb->bph, trb->bpl, trb->size,
+				dwc3_trb_type_string(type),
+				!!(trb->ctrl & DWC3_TRB_CTRL_IOC),
+				!!(trb->ctrl & DWC3_TRB_CTRL_ISP_IMI),
+				!!(trb->ctrl & DWC3_TRB_CTRL_CSP),
+				!!(trb->ctrl & DWC3_TRB_CTRL_CHN),
+				!!(trb->ctrl & DWC3_TRB_CTRL_LST),
+				!!(trb->ctrl & DWC3_TRB_CTRL_HWO),
+				dep->trb_enqueue == i ? 'E' : ' ',
+				dep->trb_dequeue == i ? 'D' : ' ');
+	}
+	if (i <= dep->trb_dequeue) {
+		i = dep->trb_dequeue;
+		end = DWC3_TRB_NUM;
+		seq_puts(s, "..\n");
+		goto show_trb;
+	}
+#else
 	for (i = 0; i < DWC3_TRB_NUM; i++) {
 		struct dwc3_trb *trb = &dep->trb_pool[i];
 		unsigned int type = DWC3_TRBCTL_TYPE(trb->ctrl);
@@ -822,6 +861,7 @@ static int dwc3_trb_ring_show(struct seq_file *s, void *unused)
 				dep->trb_enqueue == i ? 'E' : ' ',
 				dep->trb_dequeue == i ? 'D' : ' ');
 	}
+#endif
 
 out:
 	spin_unlock_irqrestore(&dwc->lock, flags);
@@ -853,6 +893,22 @@ static int dwc3_ep_info_register_show(struct seq_file *s, void *unused)
 	return 0;
 }
 
+#ifdef CONFIG_ARCH_SSTAR
+static int dwc3_ep_trb_stat_show(struct seq_file *s, void *unused)
+{
+	struct dwc3_ep		*dep = s->private;
+	struct dwc3		*dwc = dep->dwc;
+	unsigned long		flags;
+
+	spin_lock_irqsave(&dwc->lock, flags);
+	seq_printf(s, "total_trb_num: %d  isoc_miss_trb_num: %d isoc_miss_rate: %d%%\n",
+		dep->total_trb_num, dep->isoc_miss_trb_num, 100*dep->isoc_miss_trb_num/dep->total_trb_num);
+	spin_unlock_irqrestore(&dwc->lock, flags);
+
+	return 0;
+}
+#endif
+
 DEFINE_SHOW_ATTRIBUTE(dwc3_tx_fifo_size);
 DEFINE_SHOW_ATTRIBUTE(dwc3_rx_fifo_size);
 DEFINE_SHOW_ATTRIBUTE(dwc3_tx_request_queue);
@@ -863,6 +919,9 @@ DEFINE_SHOW_ATTRIBUTE(dwc3_event_queue);
 DEFINE_SHOW_ATTRIBUTE(dwc3_transfer_type);
 DEFINE_SHOW_ATTRIBUTE(dwc3_trb_ring);
 DEFINE_SHOW_ATTRIBUTE(dwc3_ep_info_register);
+#ifdef CONFIG_ARCH_SSTAR
+DEFINE_SHOW_ATTRIBUTE(dwc3_ep_trb_stat);
+#endif
 
 static const struct dwc3_ep_file_map dwc3_ep_file_map[] = {
 	{ "tx_fifo_size", &dwc3_tx_fifo_size_fops, },
@@ -875,6 +934,9 @@ static const struct dwc3_ep_file_map dwc3_ep_file_map[] = {
 	{ "transfer_type", &dwc3_transfer_type_fops, },
 	{ "trb_ring", &dwc3_trb_ring_fops, },
 	{ "GDBGEPINFO", &dwc3_ep_info_register_fops, },
+#ifdef CONFIG_ARCH_SSTAR
+	{ "trb_statistics", &dwc3_ep_trb_stat_fops, },
+#endif
 };
 
 static void dwc3_debugfs_create_endpoint_files(struct dwc3_ep *dep,

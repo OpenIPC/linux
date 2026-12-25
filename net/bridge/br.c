@@ -103,7 +103,7 @@ static int br_device_event(struct notifier_block *unused, unsigned long event, v
 		break;
 
 	case NETDEV_UP:
-		if (netif_running(br->dev) && netif_oper_up(dev)) {
+		if (netif_running(br->dev)) {
 			spin_lock_bh(&br->lock);
 			br_stp_enable_port(p);
 			notified = true;

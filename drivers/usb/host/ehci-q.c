@@ -5,6 +5,10 @@
 
 /* this file is part of ehci-hcd.c */
 
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_T3_WBTIMEOUT_PATCH)
+#include "ms_platform.h"
+#endif
+
 /*-------------------------------------------------------------------------*/
 
 /*
@@ -265,6 +269,19 @@ ehci_urb_done(struct ehci_hcd *ehci, struct urb *urb, int status)
 	}
 
 #ifdef EHCI_URB_TRACE
+#ifdef CONFIG_ARCH_SSTAR
+	ehci_info (ehci,
+		"%s %s urb %px ep%d%s status %d len %d/%d\n",
+		__func__, urb->dev->devpath, urb,
+		usb_pipeendpoint (urb->pipe),
+		usb_pipein (urb->pipe) ? "in" : "out",
+		status,
+		urb->actual_length, urb->transfer_buffer_length);
+#ifdef CONFIG_DYNAMIC_DEBUG
+	dump_ehci_statistics("@urb_done", ehci);
+	dump_async("@urb_done", ehci);
+#endif
+#else
 	ehci_dbg (ehci,
 		"%s %s urb %p ep%d%s status %d len %d/%d\n",
 		__func__, urb->dev->devpath, urb,
@@ -272,6 +289,7 @@ ehci_urb_done(struct ehci_hcd *ehci, struct urb *urb, int status)
 		usb_pipein (urb->pipe) ? "in" : "out",
 		status,
 		urb->actual_length, urb->transfer_buffer_length);
+#endif
 #endif
 
 	usb_hcd_unlink_urb_from_ep(ehci_to_hcd(ehci), urb);
@@ -409,7 +427,26 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh)
 				stopped = 1;
 				qh->unlink_reason |= QH_UNLINK_SHORT_READ;
 			}
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_SPLIT_MDATA_BLOCKING_PATCH)
+			else if((token & QTD_STS_STS)					/* SplitXstate = 1 in qTD */
+				&& (hc32_to_cpu(ehci, qh->hw->hw_info2) & QH_HUBADDR)	/* hub addr */
+				&& (hc32_to_cpu(ehci, qh->hw->hw_info2) & QH_CMASK)	/* split complite mask */
+				&& usb_pipeint(urb->pipe) && usb_pipein(urb->pipe)	/* Interrupt IN transaction */
+				&& (urb->dev->speed == USB_SPEED_LOW || urb->dev->speed == USB_SPEED_FULL)) {
+				u32 hw_token;
 
+				hw_token = hc32_to_cpu(ehci, qh->hw->hw_token);
+				/*
+				 * MDATA: should toggle
+				 * zero-size pkg: should "not" toggle
+				 */
+				//hw_token ^= QTD_TOGGLE;
+				hw_token &= (u32)(~QTD_STS_STS);
+
+				wmb ();
+				qh->hw->hw_token = cpu_to_hc32(ehci, hw_token);
+			}
+#endif
 		/* stop scanning when we reach qtds the hc is using */
 		} else if (likely (!stopped
 				&& ehci->rh_state >= EHCI_RH_RUNNING)) {
@@ -654,6 +691,12 @@ qh_urb_transaction (
 	for (;;) {
 		int this_qtd_len;
 
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_SHORT_PACKET_LOSE_INT_PATCH)
+		if (is_input && usb_pipebulk (urb->pipe) &&
+			(!(urb->transfer_flags & URB_NO_INTERRUPT)) && (!(urb->transfer_flags & URB_SHORT_NOT_OK))) {
+			token |= QTD_IOC;
+		}
+#endif
 		this_qtd_len = qtd_fill(ehci, qtd, buf, this_sg_len, token,
 				maxpacket);
 		this_sg_len -= this_qtd_len;
@@ -732,6 +775,10 @@ qh_urb_transaction (
 	/* by default, enable interrupt on urb completion */
 	if (likely (!(urb->transfer_flags & URB_NO_INTERRUPT)))
 		qtd->hw_token |= cpu_to_hc32(ehci, QTD_IOC);
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_DYNAMIC_DEBUG)
+	dump_qtd_list("@qh_urb_transaction", ehci, urb, head);
+	dump_transaction_msg("@qh_urb_transaction", ehci, urb);
+#endif
 	return head;
 
 cleanup:
@@ -1005,7 +1052,23 @@ static void qh_link_async (struct ehci_hcd *ehci, struct ehci_qh *qh)
 	qh->xacterrs = 0;
 	qh->unlink_reason = 0;
 	/* qtd completions reported later by interrupt */
+#ifdef CONFIG_ARCH_SSTAR
+	if (test_bit(1, &(ehci_to_hcd(ehci)->adjust_async_ladr)) && (qh->ps.udev->parent->devpath[0] == '0')) {
+		ehci_info(ehci, "[switch] reg is 0x%x, 0x%x, 0x%x", ehci_readl(ehci, &ehci->regs->async_next), ehci_readl(ehci, &ehci->regs->command), ehci_readl(ehci, &ehci->regs->port_status[0]));
+		if ((ehci_readl(ehci, &ehci->regs->async_next) & 0xFFF) != 0) {
+			ehci_info(ehci, "re-assign QH after connect\n");
 
+			ehci_writel(ehci, (ehci_readl(ehci, &ehci->regs->async_next) & ~(0xFFF)), &ehci->regs->async_next);
+			ehci_info(ehci, "[switch +] reg is 0x%x, 0x%x, 0x%x", ehci_readl(ehci, &ehci->regs->async_next), ehci_readl(ehci, &ehci->regs->command), ehci_readl(ehci, &ehci->regs->port_status[0]));
+		}
+		clear_bit(1, &(ehci_to_hcd(ehci)->adjust_async_ladr));
+	}
+
+#if defined(CONFIG_DYNAMIC_DEBUG)
+	dump_ehci_statistics("@qh_link_async", ehci);
+	dump_async("@qh_link_async", ehci);
+#endif
+#endif
 	enable_async(ehci);
 }
 
@@ -1066,7 +1129,9 @@ static struct ehci_qh *qh_append_tds (
 			 */
 			token = qtd->hw_token;
 			qtd->hw_token = HALT_BIT(ehci);
-
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_FRIENDLY_CUSTOMER_PATCH)
+			wmb ();
+#endif
 			dummy = qh->dummy;
 
 			dma = dummy->qtd_dma;
@@ -1116,12 +1181,21 @@ submit_async (
 	{
 		struct ehci_qtd *qtd;
 		qtd = list_entry(qtd_list->next, struct ehci_qtd, qtd_list);
+#ifdef CONFIG_ARCH_SSTAR
+		ehci_info(ehci,
+			 "%s %s urb %px ep%d%s len %d, qtd %px [qh %px] %x\n",
+			 __func__, urb->dev->devpath, urb,
+			 epnum & 0x0f, (epnum & USB_DIR_IN) ? "in" : "out",
+			 urb->transfer_buffer_length,
+			 qtd, urb->ep->hcpriv, (u32)urb->transfer_dma);
+#else
 		ehci_dbg(ehci,
 			 "%s %s urb %p ep%d%s len %d, qtd %p [qh %p]\n",
 			 __func__, urb->dev->devpath, urb,
 			 epnum & 0x0f, (epnum & USB_DIR_IN) ? "in" : "out",
 			 urb->transfer_buffer_length,
 			 qtd, urb->ep->hcpriv);
+#endif
 	}
 #endif
 
@@ -1146,6 +1220,10 @@ submit_async (
 	 */
 	if (likely (qh->qh_state == QH_STATE_IDLE))
 		qh_link_async(ehci, qh);
+
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_T3_WBTIMEOUT_PATCH)
+	Chip_Flush_MIU_Pipe();
+#endif
  done:
 	spin_unlock_irqrestore (&ehci->lock, flags);
 	if (unlikely (qh == NULL))
@@ -1271,6 +1349,13 @@ static void single_unlink_async(struct ehci_hcd *ehci, struct ehci_qh *qh)
 	prev->qh_next = qh->qh_next;
 	if (ehci->qh_scan_next == qh)
 		ehci->qh_scan_next = qh->qh_next.qh;
+
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_T3_WBTIMEOUT_PATCH)
+	/* must make sure the qh is unlinked before send IAAD to HC.
+	 * wifi driver uses urb with 32KB buffer for iperf test would makes bulk-in timeout.
+	 */
+	Chip_Flush_MIU_Pipe();
+#endif
 }
 
 static void start_iaa_cycle(struct ehci_hcd *ehci)
@@ -1400,6 +1485,9 @@ static void end_unlink_async(struct ehci_hcd *ehci)
 		return;
 
 	/* Process the idle QHs */
+#if defined(CONFIG_ARCH_SSTAR) && defined(_USB_T3_WBTIMEOUT_PATCH)
+	Chip_Flush_MIU_Pipe();	//Flush Read buffer when H/W finished
+#endif
 	ehci->async_unlinking = true;
 	while (!list_empty(&ehci->async_idle)) {
 		qh = list_first_entry(&ehci->async_idle, struct ehci_qh,

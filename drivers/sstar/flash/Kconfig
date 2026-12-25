@@ -1,0 +1,38 @@
+config SSTAR_FLASH
+        tristate 'SigmaStar FLASH'
+        default y
+
+config SSTAR_SUPPORT_FLASH_CNT
+	int "FLASH CNT"
+	depends on SSTAR_FLASH
+	default 1
+
+config SSTAR_FLASH_WRITE_BACK
+	bool "WRITE BACK"
+	depends on SSTAR_FLASH
+	default y
+
+config SSTAR_FLASH_AUTOK
+	bool "FLASH AUTOK"
+	depends on SSTAR_FLASH
+	default n
+
+config SSTAR_FLASH_PROGRAM_SUPPORT
+	bool "SUPPORT PROGRAM"
+	depends on SSTAR_FLASH
+	default n
+
+config SSTAR_NAND
+        tristate "SPINAND"
+        depends on SSTAR_FLASH
+        default n
+
+config SSTAR_NOR
+        tristate "SPINOR"
+        depends on SSTAR_FLASH
+        default n
+
+config SSTAR_SOC_ECC
+        bool "SOC ECC"
+        depends on SSTAR_FLASH && SSTAR_NAND
+	default n

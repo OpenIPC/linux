@@ -47,6 +47,10 @@
 
 #include "irq-gic-common.h"
 
+#ifdef CONFIG_SS_DUALOS
+#include "../../drivers/sstar/include/drv_dualos.h"
+#endif
+
 #ifdef CONFIG_ARM64
 #include <asm/cpufeature.h>
 
@@ -492,6 +496,78 @@ static void gic_dist_init(struct gic_chip_data *gic)
 	writel_relaxed(GICD_ENABLE, base + GIC_DIST_CTRL);
 }
 
+#if defined(CONFIG_SSTAR_LH_RTOS_VIRTIO) && !defined(CONFIG_SMP)
+#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+#define MAX_IPI 10
+#else
+#define MAX_IPI 16
+#endif
+static int ipi_irq_base __read_mostly;
+static int nr_ipi __read_mostly = MAX_IPI;
+static struct irq_desc *ipi_desc[MAX_IPI] __read_mostly;
+
+static irqreturn_t ipi_handler(int irq, void *data)
+{
+    unsigned int cpu = smp_processor_id();
+    int ipinr = irq - ipi_irq_base;
+
+    switch (ipinr)
+    {
+        case IPI_NR_RTOS_2_LINUX_RPMSG:
+        {
+            extern void sstar_lh_rtos_virtio_isr(int);
+            irq_enter();
+            sstar_lh_rtos_virtio_isr(ipinr);
+            irq_exit();
+            break;
+        }
+        default:
+            pr_crit("CPU%u: Unknown IPI message 0x%x\n", cpu, ipinr);
+            break;
+    }
+
+    return IRQ_HANDLED;
+}
+
+void gic_sgi_init(void)
+{
+    struct irq_fwspec sgi_fwspec = {
+        .fwnode         = gic_data[0].domain->fwnode,
+        .param_count    = 1,
+    };
+    int base_sgi = 0;
+    int i = 0;
+
+    /* Register all 16 SGIs */
+    base_sgi = __irq_domain_alloc_irqs(gic_data[0].domain, -1, 16,
+                       NUMA_NO_NODE, &sgi_fwspec,
+                       false, NULL);
+    if (WARN_ON(base_sgi <= 0))
+        return;
+
+    nr_ipi = min(16, MAX_IPI);
+
+    for (i = 0; i < nr_ipi; i++)
+    {
+        int err;
+
+        err = request_percpu_irq(base_sgi + i, ipi_handler,
+                                 "IPI", &irq_stat);
+        WARN_ON(err);
+
+        ipi_desc[i] = irq_to_desc(base_sgi + i);
+        irq_set_status_flags(base_sgi + i, IRQ_HIDDEN);
+    }
+
+    ipi_irq_base = base_sgi;
+
+    for (i = 0; i < nr_ipi; i++)
+    {
+        enable_percpu_irq(base_sgi + i, 0);
+    }
+}
+#endif
+
 static int gic_cpu_init(struct gic_chip_data *gic)
 {
 	void __iomem *dist_base = gic_data_dist_base(gic);
@@ -525,6 +601,10 @@ static int gic_cpu_init(struct gic_chip_data *gic)
 	}
 
 	gic_cpu_config(dist_base, 32, NULL);
+
+#if defined(CONFIG_SSTAR_LH_RTOS_VIRTIO) && !defined(CONFIG_SMP)
+    gic_sgi_init();
+#endif
 
 	writel_relaxed(GICC_INT_PRI_THRESHOLD, base + GIC_CPU_PRIMASK);
 	gic_cpu_if_up(gic);

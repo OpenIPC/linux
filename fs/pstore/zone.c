@@ -53,6 +53,9 @@ struct psz_buffer {
 struct psz_kmsg_header {
 #define PSTORE_KMSG_HEADER_MAGIC 0x4dfc3ae5 /* Just a random number */
 	uint32_t magic;
+#ifdef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
+	uint32_t total_counter;
+#endif
 	struct timespec64 time;
 	bool compressed;
 	uint32_t counter;
@@ -126,6 +129,9 @@ struct psz_context {
 	 */
 	unsigned int oops_counter;
 	unsigned int panic_counter;
+#ifdef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
+	uint32_t total_counter;
+#endif
 	atomic_t recovered;
 	atomic_t on_panic;
 
@@ -375,7 +381,9 @@ static int psz_kmsg_recover_meta(struct psz_context *cxt)
 	size_t rcnt, len;
 	struct psz_buffer *buf;
 	struct psz_kmsg_header *hdr;
+#ifndef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
 	struct timespec64 time = { };
+#endif
 	unsigned long i;
 	/*
 	 * Recover may on panic, we can't allocate any memory by kmalloc.
@@ -423,6 +431,7 @@ static int psz_kmsg_recover_meta(struct psz_context *cxt)
 			continue;
 		}
 
+#ifndef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
 		/*
 		 * we get the newest zone, and the next one must be the oldest
 		 * or unused zone, because we do write one by one like a circle.
@@ -431,6 +440,12 @@ static int psz_kmsg_recover_meta(struct psz_context *cxt)
 			time.tv_sec = hdr->time.tv_sec;
 			cxt->kmsg_write_cnt = (i + 1) % cxt->kmsg_max_cnt;
 		}
+#else
+		if (hdr->total_counter >= cxt->total_counter) {
+			cxt->total_counter = hdr->total_counter;
+			cxt->kmsg_write_cnt = (i + 1) % cxt->kmsg_max_cnt;
+		}
+#endif
 
 		if (hdr->reason == KMSG_DUMP_OOPS)
 			cxt->oops_counter =
@@ -736,6 +751,10 @@ static void psz_write_kmsg_hdr(struct pstore_zone *zone,
 		hdr->counter = ++cxt->panic_counter;
 	else
 		hdr->counter = 0;
+#ifdef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
+	hdr->total_counter = ++cxt->total_counter;
+#endif
+
 }
 
 /*
@@ -1097,6 +1116,9 @@ next_zone:
 static struct psz_context pstore_zone_cxt = {
 	.pstore_zone_info_lock =
 		__MUTEX_INITIALIZER(pstore_zone_cxt.pstore_zone_info_lock),
+#ifdef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
+	.total_counter = 0,
+#endif
 	.recovered = ATOMIC_INIT(0),
 	.on_panic = ATOMIC_INIT(0),
 	.pstore = {
@@ -1451,6 +1473,9 @@ void unregister_pstore_zone(struct pstore_zone_info *info)
 	/* Clear counters and zone state. */
 	cxt->oops_counter = 0;
 	cxt->panic_counter = 0;
+#ifdef CONFIG_PSTORE_ZONE_RECORD_ORDER_BY_COUNTER
+	cxt->total_counter = 0;
+#endif
 	atomic_set(&cxt->recovered, 0);
 	atomic_set(&cxt->on_panic, 0);
 

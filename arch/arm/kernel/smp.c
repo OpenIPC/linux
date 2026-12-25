@@ -51,6 +51,14 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/ipi.h>
 
+EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_raise);
+EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_entry);
+EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_exit);
+
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_LH_RTOS)
+#include <drv_dualos.h>
+#endif
+
 /*
  * as from 2.5, kernels no longer have an init_tasks structure
  * so we need some other way of telling a new secondary core
@@ -77,7 +85,17 @@ enum ipi_msg_type {
 	 * not be usable by the kernel. Please keep the above limited
 	 * to at most 8 entries.
 	 */
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_LH_RTOS)
+	IPI_RTOS_2_LINUX_RPMSG = IPI_NR_RTOS_2_LINUX_RPMSG,
+	IPI_LINUX_2_RTOS_RPMSG = IPI_NR_LINUX_2_RTOS_RPMSG,
+	#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+	MAX_IPI = 10
+	#else
+	MAX_IPI = 16
+	#endif
+#else
 	MAX_IPI
+#endif
 };
 
 static int ipi_irq_base __read_mostly;
@@ -165,7 +183,7 @@ int __cpu_up(unsigned int cpu, struct task_struct *idle)
 		 * to come online or time out.
 		 */
 		wait_for_completion_timeout(&cpu_running,
-						 msecs_to_jiffies(1000));
+					    msecs_to_jiffies(1000));
 
 		if (!cpu_online(cpu)) {
 			pr_crit("CPU%u: failed to come online\n", cpu);
@@ -374,8 +392,8 @@ void arch_cpu_idle_dead(void)
 	 * to be repeated to undo the effects of taking the CPU offline.
 	 */
 	__asm__("mov	sp, %0\n"
-	"	mov	fp, #0\n"
-	"	b	secondary_start_kernel"
+		"	mov	fp, #0\n"
+		"	b	secondary_start_kernel"
 		:
 		: "r" (task_stack_page(current) + THREAD_SIZE - 8));
 }
@@ -474,14 +492,13 @@ void __init smp_cpus_done(unsigned int max_cpus)
 	int cpu;
 	unsigned long bogosum = 0;
 
-	for_each_online_cpu(cpu)
+	for_each_online_cpu (cpu)
 		bogosum += per_cpu(cpu_data, cpu).loops_per_jiffy;
 
 	printk(KERN_INFO "SMP: Total of %d processors activated "
-	       "(%lu.%02lu BogoMIPS).\n",
-	       num_online_cpus(),
-	       bogosum / (500000/HZ),
-	       (bogosum / (5000/HZ)) % 100);
+			 "(%lu.%02lu BogoMIPS).\n",
+	       num_online_cpus(), bogosum / (500000 / HZ),
+	       (bogosum / (5000 / HZ)) % 100);
 
 	hyp_mode_check();
 }
@@ -523,7 +540,7 @@ void __init smp_prepare_cpus(unsigned int max_cpus)
 }
 
 static const char *ipi_types[NR_IPI] __tracepoint_string = {
-#define S(x,s)	[x] = s
+#define S(x, s) [x] = s
 	S(IPI_WAKEUP, "CPU wakeup interrupts"),
 	S(IPI_TIMER, "Timer broadcast interrupts"),
 	S(IPI_RESCHEDULE, "Rescheduling interrupts"),
@@ -548,7 +565,7 @@ void show_ipi_list(struct seq_file *p, int prec)
 		irq = irq_desc_get_irq(ipi_desc[i]);
 		seq_printf(p, "%*s%u: ", prec - 1, "IPI", i);
 
-		for_each_online_cpu(cpu)
+		for_each_online_cpu (cpu)
 			seq_printf(p, "%10u ", kstat_irqs_cpu(irq, cpu));
 
 		seq_printf(p, " %s\n", ipi_types[i]);
@@ -676,9 +693,30 @@ static void do_handle_IPI(int ipinr)
 		printk_nmi_exit();
 		break;
 
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_LH_RTOS)
+	case IPI_RTOS_2_LINUX_RPMSG: {
+		extern void sstar_lh_rtos_virtio_isr(int);
+
+		irq_enter();
+		sstar_lh_rtos_virtio_isr(ipinr);
+		irq_exit();
+		break;
+	}
+	case IPI_LINUX_2_RTOS_RPMSG: {
+#if defined(CONFIG_RPMSG_USE_SGI_TO_REPLACE_SMC_ON_GICV3)
+// NOP
+#else
+		extern void sstar_lh_rtos_virtio_reroute_smc(void);
+		irq_enter();
+		sstar_lh_rtos_virtio_reroute_smc();
+		irq_exit();
+#endif
+		break;
+	}
+#endif
+
 	default:
-		pr_crit("CPU%u: Unknown IPI message 0x%x\n",
-		        cpu, ipinr);
+		pr_crit("CPU%u: Unknown IPI message 0x%x\n", cpu, ipinr);
 		break;
 	}
 
@@ -731,12 +769,16 @@ void __init set_smp_ipi_range(int ipi_base, int n)
 	for (i = 0; i < nr_ipi; i++) {
 		int err;
 
-		err = request_percpu_irq(ipi_base + i, ipi_handler,
-					 "IPI", &irq_stat);
+		err = request_percpu_irq(ipi_base + i, ipi_handler, "IPI",
+					 &irq_stat);
 		WARN_ON(err);
 
 		ipi_desc[i] = irq_to_desc(ipi_base + i);
 		irq_set_status_flags(ipi_base + i, IRQ_HIDDEN);
+
+		/* The recheduling IPI is special... */
+		if (i == IPI_RESCHEDULE)
+			__irq_modify_status(ipi_base + i, 0, IRQ_RAW, ~0);
 	}
 
 	ipi_irq_base = ipi_base;
@@ -777,8 +819,9 @@ void smp_send_stop(void)
  */
 void panic_smp_self_stop(void)
 {
-	pr_debug("CPU %u will stop doing anything useful since another CPU has paniced\n",
-	         smp_processor_id());
+	pr_debug(
+		"CPU %u will stop doing anything useful since another CPU has paniced\n",
+		smp_processor_id());
 	set_cpu_online(smp_processor_id(), false);
 	while (1)
 		cpu_relax();
@@ -799,8 +842,8 @@ static DEFINE_PER_CPU(unsigned long, l_p_j_ref_freq);
 static unsigned long global_l_p_j_ref;
 static unsigned long global_l_p_j_ref_freq;
 
-static int cpufreq_callback(struct notifier_block *nb,
-					unsigned long val, void *data)
+static int cpufreq_callback(struct notifier_block *nb, unsigned long val,
+			    void *data)
 {
 	struct cpufreq_freqs *freq = data;
 	struct cpumask *cpus = freq->policy->cpus;
@@ -811,7 +854,7 @@ static int cpufreq_callback(struct notifier_block *nb,
 		return NOTIFY_OK;
 
 	if (!per_cpu(l_p_j_ref, first)) {
-		for_each_cpu(cpu, cpus) {
+		for_each_cpu (cpu, cpus) {
 			per_cpu(l_p_j_ref, cpu) =
 				per_cpu(cpu_data, cpu).loops_per_jiffy;
 			per_cpu(l_p_j_ref_freq, cpu) = freq->old;
@@ -823,28 +866,27 @@ static int cpufreq_callback(struct notifier_block *nb,
 		}
 	}
 
-	if ((val == CPUFREQ_PRECHANGE  && freq->old < freq->new) ||
+	if ((val == CPUFREQ_PRECHANGE && freq->old < freq->new) ||
 	    (val == CPUFREQ_POSTCHANGE && freq->old > freq->new)) {
-		loops_per_jiffy = cpufreq_scale(global_l_p_j_ref,
-						global_l_p_j_ref_freq,
-						freq->new);
+		loops_per_jiffy = cpufreq_scale(
+			global_l_p_j_ref, global_l_p_j_ref_freq, freq->new);
 
 		lpj = cpufreq_scale(per_cpu(l_p_j_ref, first),
 				    per_cpu(l_p_j_ref_freq, first), freq->new);
-		for_each_cpu(cpu, cpus)
+		for_each_cpu (cpu, cpus)
 			per_cpu(cpu_data, cpu).loops_per_jiffy = lpj;
 	}
 	return NOTIFY_OK;
 }
 
 static struct notifier_block cpufreq_notifier = {
-	.notifier_call  = cpufreq_callback,
+	.notifier_call = cpufreq_callback,
 };
 
 static int __init register_cpufreq_notifier(void)
 {
 	return cpufreq_register_notifier(&cpufreq_notifier,
-						CPUFREQ_TRANSITION_NOTIFIER);
+					 CPUFREQ_TRANSITION_NOTIFIER);
 }
 core_initcall(register_cpufreq_notifier);
 

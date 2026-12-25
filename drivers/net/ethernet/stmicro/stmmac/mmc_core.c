@@ -12,6 +12,9 @@
 #include <linux/io.h>
 #include "hwif.h"
 #include "mmc.h"
+#if defined(CONFIG_ARCH_SSTAR)
+#include "stmmac_private.h"
+#endif
 
 /* MAC Management Counters register offset */
 

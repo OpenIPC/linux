@@ -137,7 +137,7 @@ static DECLARE_BITMAP(allocated_irqs, IRQ_BITMAP_BITS);
 
 static void irq_kobj_release(struct kobject *kobj);
 
-#ifdef CONFIG_SYSFS
+#if defined(CONFIG_SYSFS) && !defined(CONFIG_IRQ_SYSFS_DISABLE)
 static struct kobject *irq_kobj_base;
 
 #define IRQ_ATTR_RO(_name) \
@@ -328,9 +328,13 @@ static int __init irq_sysfs_init(void)
 
 	return 0;
 }
+#ifdef DEFERRED_INIICALLS_MORE_SYSFS
+deferred_module_init(irq_sysfs_init);
+#else
 postcore_initcall(irq_sysfs_init);
+#endif
 
-#else /* !CONFIG_SYSFS */
+#else /* !CONFIG_SYSFS || CONFIG_IRQ_SYSFS_DISABLE */
 
 static struct kobj_type irq_kobj_type = {
 	.release	= irq_kobj_release,
@@ -339,7 +343,7 @@ static struct kobj_type irq_kobj_type = {
 static void irq_sysfs_add(int irq, struct irq_desc *desc) {}
 static void irq_sysfs_del(struct irq_desc *desc) {}
 
-#endif /* CONFIG_SYSFS */
+#endif /* CONFIG_SYSFS && !CONFIG_IRQ_SYSFS_DISABLE */
 
 static RADIX_TREE(irq_desc_tree, GFP_KERNEL);
 
@@ -672,7 +676,6 @@ int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 	int ret = 0;
 
 	irq_enter();
-
 #ifdef CONFIG_IRQ_DOMAIN
 	if (lookup)
 		irq = irq_find_mapping(domain, hwirq);
@@ -682,10 +685,12 @@ int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 	 * Some hardware gives randomly wrong interrupts.  Rather
 	 * than crashing, do something sensible.
 	 */
-	if (unlikely(!irq || irq >= nr_irqs)) {
+	if (unlikely(!irq || irq >= nr_irqs )) {
 		ack_bad_irq(irq);
 		ret = -EINVAL;
-	} else {
+	}
+	else {
+
 		generic_handle_irq(irq);
 	}
 
@@ -971,6 +976,7 @@ unsigned int kstat_irqs_cpu(unsigned int irq, int cpu)
 	return desc && desc->kstat_irqs ?
 			*per_cpu_ptr(desc->kstat_irqs, cpu) : 0;
 }
+EXPORT_SYMBOL_GPL(kstat_irqs_cpu);
 
 static bool irq_is_nmi(struct irq_desc *desc)
 {
@@ -1021,3 +1027,4 @@ unsigned int kstat_irqs_usr(unsigned int irq)
 	rcu_read_unlock();
 	return sum;
 }
+EXPORT_SYMBOL_GPL(kstat_irqs_usr);

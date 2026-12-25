@@ -18,18 +18,36 @@
 #include <linux/percpu.h>
 #include <linux/refcount.h>
 #include <linux/slab.h>
+#include <linux/syscore_ops.h>
+#include <linux/wakeup_reason.h>
+#include <trace/hooks/gic_v3.h>
+
 
 #include <linux/irqchip.h>
 #include <linux/irqchip/arm-gic-common.h>
 #include <linux/irqchip/arm-gic-v3.h>
 #include <linux/irqchip/irq-partition-percpu.h>
 
+#ifdef CONFIG_ARCH_SSTAR
+#include <linux/syscore_ops.h>
+#endif
+
 #include <asm/cputype.h>
 #include <asm/exception.h>
 #include <asm/smp_plat.h>
 #include <asm/virt.h>
 
+#include <trace/hooks/gic.h>
+
 #include "irq-gic-common.h"
+
+#ifdef CONFIG_SS_DUALOS
+#include "../../drivers/sstar/include/drv_dualos.h"
+#endif
+
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+#include "../../drivers/sstar/include/ms_msys.h"
+#endif
 
 #define GICD_INT_NMI_PRI	(GICD_INT_DEF_PRI & ~0x80)
 
@@ -42,20 +60,6 @@ struct redist_region {
 	void __iomem		*redist_base;
 	phys_addr_t		phys_base;
 	bool			single_redist;
-};
-
-struct gic_chip_data {
-	struct fwnode_handle	*fwnode;
-	void __iomem		*dist_base;
-	struct redist_region	*redist_regions;
-	struct rdists		rdists;
-	struct irq_domain	*domain;
-	u64			redist_stride;
-	u32			nr_redist_regions;
-	u64			flags;
-	bool			has_rss;
-	unsigned int		ppi_nr;
-	struct partition_desc	**ppi_descs;
 };
 
 static struct gic_chip_data gic_data __read_mostly;
@@ -707,6 +711,10 @@ static asmlinkage void __exception_irq_entry gic_handle_irq(struct pt_regs *regs
 	if ((irqnr >= 1020 && irqnr <= 1023))
 		return;
 
+#ifdef CONFIG_SSTAR_IRQ_DEBUG_TRACE
+	sstar_irq_records_count(irqnr);
+#endif
+
 	if (gic_supports_nmi() &&
 	    unlikely(gic_read_rpr() == GICD_INT_RPR_PRI(GICD_INT_NMI_PRI))) {
 		gic_handle_nmi(irqnr, regs);
@@ -725,6 +733,7 @@ static asmlinkage void __exception_irq_entry gic_handle_irq(struct pt_regs *regs
 
 	if (handle_domain_irq(gic_data.domain, irqnr, regs)) {
 		WARN_ONCE(true, "Unexpected interrupt received!\n");
+		log_abnormal_wakeup_reason("unexpected HW IRQ %u", irqnr);
 		gic_deactivate_unhandled(irqnr);
 	}
 }
@@ -743,6 +752,9 @@ static u32 gic_get_pribits(void)
 
 static bool gic_has_group0(void)
 {
+#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+	return 0;
+#else
 	u32 val;
 	u32 old_pmr;
 
@@ -765,9 +777,14 @@ static bool gic_has_group0(void)
 	gic_write_pmr(old_pmr);
 
 	return val != 0;
+#endif
 }
 
+#ifdef CONFIG_ARCH_SSTAR
+static void gic_dist_init(void)
+#else
 static void __init gic_dist_init(void)
+#endif
 {
 	unsigned int i;
 	u64 affinity;
@@ -1106,6 +1123,78 @@ static int gic_dist_supports_lpis(void)
 		!gicv3_nolpi);
 }
 
+#if defined(CONFIG_SSTAR_LH_RTOS_VIRTIO) && !defined(CONFIG_SMP)
+#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+#define MAX_IPI 10
+#else
+#define MAX_IPI 16
+#endif
+static int ipi_irq_base __read_mostly;
+static int nr_ipi __read_mostly = MAX_IPI;
+static struct irq_desc *ipi_desc[MAX_IPI] __read_mostly;
+
+static irqreturn_t ipi_handler(int irq, void *data)
+{
+    unsigned int cpu = smp_processor_id();
+    int ipinr = irq - ipi_irq_base;
+
+    switch (ipinr)
+    {
+        case IPI_NR_RTOS_2_LINUX_RPMSG:
+        {
+            extern void sstar_lh_rtos_virtio_isr(int);
+            irq_enter();
+            sstar_lh_rtos_virtio_isr(ipinr);
+            irq_exit();
+            break;
+        }
+        default:
+            pr_crit("CPU%u: Unknown IPI message 0x%x\n", cpu, ipinr);
+            break;
+    }
+
+    return IRQ_HANDLED;
+}
+
+void __init gic_sgi_init(void)
+{
+    struct irq_fwspec sgi_fwspec = {
+        .fwnode         = gic_data.fwnode,
+        .param_count    = 1,
+    };
+    int base_sgi = 0;
+    int i = 0;
+
+    /* Register all 16 SGIs */
+    base_sgi = __irq_domain_alloc_irqs(gic_data.domain, -1, 16,
+                       NUMA_NO_NODE, &sgi_fwspec,
+                       false, NULL);
+    if (WARN_ON(base_sgi <= 0))
+        return;
+
+    nr_ipi = min(16, MAX_IPI);
+
+    for (i = 0; i < nr_ipi; i++)
+    {
+        int err;
+
+        err = request_percpu_irq(base_sgi + i, ipi_handler,
+                                 "IPI", &irq_stat);
+        WARN_ON(err);
+
+        ipi_desc[i] = irq_to_desc(base_sgi + i);
+        irq_set_status_flags(base_sgi + i, IRQ_HIDDEN);
+    }
+
+    ipi_irq_base = base_sgi;
+
+    for (i = 0; i < nr_ipi; i++)
+    {
+        enable_percpu_irq(base_sgi + i, 0);
+    }
+}
+#endif
+
 static void gic_cpu_init(void)
 {
 	void __iomem *rbase;
@@ -1129,6 +1218,10 @@ static void gic_cpu_init(void)
 		writel_relaxed(~0, rbase + GICR_IGROUPR0 + i / 8);
 
 	gic_cpu_config(rbase, gic_data.ppi_nr + 16, gic_redist_wait_for_rwp);
+
+#if defined(CONFIG_SSTAR_LH_RTOS_VIRTIO) && !defined(CONFIG_SMP)
+    gic_sgi_init();
+#endif
 
 	/* initialise system registers */
 	gic_cpu_sys_reg_init();
@@ -1232,6 +1325,27 @@ static void __init gic_smp_init(void)
 				  "irqchip/arm/gicv3:starting",
 				  gic_starting_cpu, NULL);
 
+#if defined(CONFIG_LH_RTOS) && defined(CONFIG_SMP)
+	#if defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
+	/* Register 10 SGIs */
+	base_sgi = __irq_domain_alloc_irqs(gic_data.domain, -1, 10,
+					   NUMA_NO_NODE, &sgi_fwspec,
+					   false, NULL);
+	if (WARN_ON(base_sgi <= 0))
+		return;
+
+	set_smp_ipi_range(base_sgi, 10);
+	#else
+	/* Register all 16 SGIs */
+	base_sgi = __irq_domain_alloc_irqs(gic_data.domain, -1, 16,
+					   NUMA_NO_NODE, &sgi_fwspec,
+					   false, NULL);
+	if (WARN_ON(base_sgi <= 0))
+		return;
+
+	set_smp_ipi_range(base_sgi, 16);
+	#endif
+#else
 	/* Register all 8 non-secure SGIs */
 	base_sgi = __irq_domain_alloc_irqs(gic_data.domain, -1, 8,
 					   NUMA_NO_NODE, &sgi_fwspec,
@@ -1240,6 +1354,7 @@ static void __init gic_smp_init(void)
 		return;
 
 	set_smp_ipi_range(base_sgi, 8);
+#endif
 }
 
 static int gic_set_affinity(struct irq_data *d, const struct cpumask *mask_val,
@@ -1250,6 +1365,9 @@ static int gic_set_affinity(struct irq_data *d, const struct cpumask *mask_val,
 	void __iomem *reg;
 	int enabled;
 	u64 val;
+#ifdef CONFIG_SS_GIC_SET_MULTI_CPUS
+	struct irq_desc *desc = irq_to_desc(d->irq);
+#endif
 
 	if (force)
 		cpu = cpumask_first(mask_val);
@@ -1269,8 +1387,28 @@ static int gic_set_affinity(struct irq_data *d, const struct cpumask *mask_val,
 
 	offset = convert_offset_index(d, GICD_IROUTER, &index);
 	reg = gic_dist_base(d) + offset + (index * 8);
-	val = gic_mpidr_to_affinity(cpu_logical_map(cpu));
 
+#ifdef CONFIG_SS_GIC_SET_MULTI_CPUS
+	if(desc && desc->affinity_hint && cpumask_equal(mask_val, cpu_online_mask))
+	{
+		// GICD_IROUTER<n>[31]
+		// Interrupt Routing Mode. Defines how SPIs are routed in an affinity hierarchy:
+		// 0 - Interrupts routed to the PE specified by a.b.c.d. In this routing, a, b, c, and d are the
+		//     values of fields Aff3, Aff2, Aff1, and Aff0 respectively.
+		// 1 - Interrupts routed to any PE defined as a participating node.
+		//
+		// Switch to Interrupt_Routing_Mode: 1
+		val |= ((unsigned long long)1 << 31);
+	}
+	else
+	{
+		val = gic_mpidr_to_affinity(cpu_logical_map(cpu));
+	}
+#else
+	val = gic_mpidr_to_affinity(cpu_logical_map(cpu));
+#endif
+
+	trace_android_rvh_gic_v3_set_affinity(d, mask_val, &val, force, gic_dist_base(d));
 	gic_write_irouter(val, reg);
 
 	/*
@@ -1282,7 +1420,14 @@ static int gic_set_affinity(struct irq_data *d, const struct cpumask *mask_val,
 	else
 		gic_dist_wait_for_rwp();
 
+#ifdef CONFIG_SS_GIC_SET_MULTI_CPUS
+	if(desc && desc->affinity_hint && cpumask_equal(mask_val, cpu_online_mask))
+		irq_data_update_effective_affinity(d, mask_val);
+	else
+		irq_data_update_effective_affinity(d, cpumask_of(cpu));
+#else
 	irq_data_update_effective_affinity(d, cpumask_of(cpu));
+#endif
 
 	return IRQ_SET_MASK_OK_DONE;
 }
@@ -1298,6 +1443,149 @@ static int gic_retrigger(struct irq_data *data)
 }
 
 #ifdef CONFIG_CPU_PM
+#ifdef CONFIG_ARCH_SSTAR
+/* Add by gavin.xu@sigmastar.com.cn start */
+#define GICD_INT_EN_CLR_X32 0xffffffff
+
+static void gic_dist_save(void)
+{
+	unsigned int gic_irqs;
+	void __iomem *dist_base;
+	int i;
+
+	gic_irqs = GIC_LINE_NR;
+	dist_base = gic_data.dist_base;
+
+	if (!dist_base)
+		return;
+
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 16); i++)
+		gic_data.saved_spi_conf[i] =
+			readl_relaxed(dist_base + GICD_ICFGR + i * 4);
+
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 32); i++)
+		gic_data.saved_spi_enable[i] =
+			readl_relaxed(dist_base + GICD_ISENABLER + i * 4);
+
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 32); i++)
+		gic_data.saved_spi_active[i] =
+			readl_relaxed(dist_base + GICD_ISACTIVER + i * 4);
+}
+
+static void gic_dist_restore(void)
+{
+	unsigned int gic_irqs;
+	void __iomem *dist_base;
+	int i;
+
+	gic_irqs = GIC_LINE_NR;
+	dist_base = gic_data.dist_base;
+
+	if (!dist_base)
+		return;
+
+	/* disable all interrupts before configuring them. */
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 32); i++) {
+		writel_relaxed(GICD_INT_EN_CLR_X32,
+				dist_base + GICD_ICENABLER + i * 4);
+		gic_dist_wait_for_rwp();
+	}
+
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 16); i++) {
+		writel_relaxed(gic_data.saved_spi_conf[i],
+				dist_base + GICD_ICFGR + i * 4);
+		gic_dist_wait_for_rwp();
+	}
+
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 32); i++) {
+		writel_relaxed(GICD_INT_EN_CLR_X32,
+				dist_base + GICD_ICACTIVER + i * 4);
+		writel_relaxed(gic_data.saved_spi_active[i],
+				dist_base + GICD_ISACTIVER + i * 4);
+		gic_dist_wait_for_rwp();
+	}
+
+	for (i = 0; i < DIV_ROUND_UP(gic_irqs, 32); i++) {
+		writel_relaxed(GICD_INT_EN_CLR_X32,
+				dist_base + GICD_ICENABLER + i * 4);
+		writel_relaxed(gic_data.saved_spi_enable[i],
+				dist_base + GICD_ISENABLER + i * 4);
+		gic_dist_wait_for_rwp();
+	}
+
+}
+
+void gic_redist_save(void)
+{
+	int i;
+	u32 *ptr;
+	void __iomem *redist_base;
+
+	redist_base = gic_data_rdist_sgi_base();
+
+	if (!redist_base)
+		return;
+
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_enable);
+	for (i = 0; i < DIV_ROUND_UP(32, 32); i++)
+		ptr[i] = readl_relaxed(redist_base + GICD_ISENABLER + i * 4);
+
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_active);
+	for (i = 0; i < DIV_ROUND_UP(32, 32); i++)
+		ptr[i] = readl_relaxed(redist_base + GICD_ISACTIVER + i * 4);
+
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_conf);
+	for (i = 0; i < DIV_ROUND_UP(32, 16); i++)
+		ptr[i] = readl_relaxed(redist_base + GICD_ICFGR + i * 4);
+
+}
+
+void gic_redist_restore(void)
+{
+	int i;
+	u32 *ptr;
+	void __iomem *redist_base;
+
+	redist_base = gic_data_rdist_sgi_base();
+
+	if (!redist_base)
+		return;
+
+	//printk("### redist_base = %p\r\n", redist_base);
+
+	/* disable all interrupts before configuring them. */
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_enable);
+	for (i = 0; i < DIV_ROUND_UP(32, 32); i++) {
+		writel_relaxed(GICD_INT_EN_CLR_X32,
+				redist_base + GICD_ICENABLER + i * 4);
+		gic_redist_wait_for_rwp();
+	}
+
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_conf);
+	for (i = 0; i < DIV_ROUND_UP(32, 16); i++) {
+		writel_relaxed(ptr[i], redist_base + GICD_ICFGR + i * 4);
+		gic_redist_wait_for_rwp();
+	}
+
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_active);
+	for (i = 0; i < DIV_ROUND_UP(32, 32); i++) {
+		writel_relaxed(GICD_INT_EN_CLR_X32,
+				redist_base + GICD_ICACTIVER + i * 4);
+		writel_relaxed(ptr[i], redist_base + GICD_ISACTIVER + i * 4);
+		gic_redist_wait_for_rwp();
+	}
+
+	ptr = raw_cpu_ptr(gic_data.saved_ppi_enable);
+	for (i = 0; i < DIV_ROUND_UP(32, 32); i++) {
+		writel_relaxed(GICD_INT_EN_CLR_X32,
+				redist_base + GICD_ICENABLER + i * 4);
+		writel_relaxed(ptr[i], redist_base + GICD_ISENABLER + i * 4);
+		gic_redist_wait_for_rwp();
+	}
+}
+/* Add by gavin.xu@sigmastar.com.cn end */
+#endif /* CONFIG_ARCH_SSTAR */
+
 static int gic_cpu_pm_notifier(struct notifier_block *self,
 			       unsigned long cmd, void *v)
 {
@@ -1309,21 +1597,150 @@ static int gic_cpu_pm_notifier(struct notifier_block *self,
 		gic_write_grpen1(0);
 		gic_enable_redist(false);
 	}
+
+#ifdef CONFIG_ARCH_SSTAR
+	/* Add by gavin.xu@sigmastar.com.cn start */
+	//printk("### cmd = %ld ptr = %p\r\n", cmd, this_cpu_ptr(gic_data.rdists.rdist));
+	if (cmd == CPU_PM_EXIT) {
+		gic_cpu_init();
+		gic_dist_init();
+		gic_dist_restore();
+		gic_redist_restore();
+	} else if (cmd == CPU_PM_ENTER) {
+		gic_dist_save();
+		gic_redist_save();
+	}
+	/* Add by gavin.xu@sigmastar.com.cn end */
+#endif /* CONFIG_ARCH_SSTAR */
+
 	return NOTIFY_OK;
 }
 
 static struct notifier_block gic_cpu_pm_notifier_block = {
 	.notifier_call = gic_cpu_pm_notifier,
+#ifdef CONFIG_ARCH_SSTAR
+	.priority = INT_MAX,
+#endif
 };
 
+#ifdef CONFIG_ARCH_SSTAR
+static int gic_cpu_pm_init(void)
+{
+    gic_data.saved_ppi_enable = __alloc_percpu(DIV_ROUND_UP(32, 32) * 4,
+        sizeof(u32));
+    if (WARN_ON(!gic_data.saved_ppi_enable))
+        return -ENOMEM;
+
+    gic_data.saved_ppi_active = __alloc_percpu(DIV_ROUND_UP(32, 32) * 4,
+        sizeof(u32));
+    if (WARN_ON(!gic_data.saved_ppi_active))
+        goto free_ppi_enable;
+
+    gic_data.saved_ppi_conf = __alloc_percpu(DIV_ROUND_UP(32, 16) * 4,
+        sizeof(u32));
+    if (WARN_ON(!gic_data.saved_ppi_conf)) {
+        goto free_ppi_active;
+    }
+
+	cpu_pm_register_notifier(&gic_cpu_pm_notifier_block);
+
+    return 0;
+
+free_ppi_active:
+    free_percpu(gic_data.saved_ppi_active);
+free_ppi_enable:
+    free_percpu(gic_data.saved_ppi_enable);
+
+    return -ENOMEM;
+}
+#else
 static void gic_cpu_pm_init(void)
 {
 	cpu_pm_register_notifier(&gic_cpu_pm_notifier_block);
 }
-
+#endif /* CONFIG_ARCH_SSTAR */
+#else
+#ifdef CONFIG_ARCH_SSTAR
+static inline int gic_cpu_pm_init(void) { return 0; }
 #else
 static inline void gic_cpu_pm_init(void) { }
+#endif
 #endif /* CONFIG_CPU_PM */
+
+#ifdef CONFIG_PM
+#ifdef CONFIG_ARCH_SSTAR
+static void gic_show_pending(void)
+{
+	unsigned int i;
+	u32 enabled;
+	u32 pending[32];
+	void __iomem *base = gic_data.dist_base;
+
+	for (i = 0; i * 32 < GIC_LINE_NR; i++) {
+		enabled = readl_relaxed(base + GICD_ICENABLER + i * 4);
+		pending[i] = readl_relaxed(base + GICD_ISPENDR + i * 4);
+		pending[i] &= enabled;
+	}
+
+	for_each_set_bit(i, (unsigned long *)pending, GIC_LINE_NR) {
+		unsigned int irq = irq_find_mapping(gic_data.domain, i);
+		struct irq_desc *desc = irq_to_desc(irq);
+		const char *name = "null";
+
+		if (desc == NULL)
+			name = "stray irq";
+		else if (desc->action && desc->action->name)
+			name = desc->action->name;
+
+		pr_err("[%s] Pending IRQ: %d [%s]\n", __func__, irq, name);
+	}
+}
+#endif
+void gic_resume(void)
+{
+#ifdef CONFIG_ARCH_SSTAR
+	gic_show_pending();
+#endif
+	trace_android_vh_gic_resume(&gic_data);
+}
+EXPORT_SYMBOL_GPL(gic_resume);
+
+static struct syscore_ops gic_syscore_ops = {
+	.resume = gic_resume,
+};
+
+static void gic_syscore_init(void)
+{
+	register_syscore_ops(&gic_syscore_ops);
+}
+
+#ifdef CONFIG_ARCH_SSTAR
+int gic_set_wake(struct irq_data *d, unsigned int on)
+{
+	int ret = -ENXIO;
+	unsigned int reg_offset, bit_offset;
+	unsigned int gicirq = gic_irq(d);
+	struct gic_chip_data *gic_data = irq_data_get_irq_chip_data(d);
+
+	/* per-cpu interrupts cannot be wakeup interrupts */
+	//WARN_ON(gicirq < 32);
+
+	reg_offset = gicirq / 32;
+	bit_offset = gicirq % 32;
+
+	if (on)
+		gic_data->wakeup_irqs[reg_offset] |=  1 << bit_offset;
+	else
+		gic_data->wakeup_irqs[reg_offset] &=  ~(1 << bit_offset);
+
+	return ret;
+}
+#endif
+#else
+static inline void gic_syscore_init(void) { }
+void gic_resume(void) { }
+#endif
+
 
 static struct irq_chip gic_chip = {
 	.name			= "GICv3",
@@ -1333,6 +1750,9 @@ static struct irq_chip gic_chip = {
 	.irq_set_type		= gic_set_type,
 	.irq_set_affinity	= gic_set_affinity,
 	.irq_retrigger          = gic_retrigger,
+#if defined(CONFIG_PM) && defined(CONFIG_ARCH_SSTAR)
+	.irq_set_wake           = gic_set_wake,
+#endif
 	.irq_get_irqchip_state	= gic_irq_get_irqchip_state,
 	.irq_set_irqchip_state	= gic_irq_set_irqchip_state,
 	.irq_nmi_setup		= gic_irq_nmi_setup,
@@ -1351,6 +1771,9 @@ static struct irq_chip gic_eoimode1_chip = {
 	.irq_set_type		= gic_set_type,
 	.irq_set_affinity	= gic_set_affinity,
 	.irq_retrigger          = gic_retrigger,
+#if defined(CONFIG_PM) && defined(CONFIG_ARCH_SSTAR)
+	.irq_set_wake           = gic_set_wake,
+#endif
 	.irq_get_irqchip_state	= gic_irq_get_irqchip_state,
 	.irq_set_irqchip_state	= gic_irq_set_irqchip_state,
 	.irq_set_vcpu_affinity	= gic_irq_set_vcpu_affinity,
@@ -1722,10 +2145,10 @@ static int __init gic_init_bases(void __iomem *dist_base,
 {
 	u32 typer;
 	int err;
-
+#if !defined(CONFIG_LINUX_ON_SS_HYPERVISOR)
 	if (!is_hyp_mode_available())
 		static_branch_disable(&supports_deactivate_key);
-
+#endif
 	if (static_branch_likely(&supports_deactivate_key))
 		pr_info("GIC: Using split EOI/Deactivate mode\n");
 
@@ -1786,7 +2209,14 @@ static int __init gic_init_bases(void __iomem *dist_base,
 	gic_dist_init();
 	gic_cpu_init();
 	gic_smp_init();
+#ifdef CONFIG_ARCH_SSTAR
+	err = gic_cpu_pm_init();
+	if (err)
+		goto out_free;
+#else
 	gic_cpu_pm_init();
+#endif
+	gic_syscore_init();
 
 	if (gic_dist_supports_lpis()) {
 		its_init(handle, &gic_data.rdists, gic_data.domain);

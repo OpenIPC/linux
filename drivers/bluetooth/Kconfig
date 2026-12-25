@@ -425,4 +425,16 @@ config BT_HCIRSI
 	  Say Y here to compile support for HCI over Redpine into the
 	  kernel or say M to compile as a module.
 
+config BT_RTKBTUSB
+	tristate "RTK HCI USB driver"
+	depends on USB
+	help
+	  RTK Bluetooth HCI USB driver
+
+config BT_AICBTUSB
+	tristate "AIC HCI USB driver"
+	depends on USB
+	help
+	  AIC Bluetooth HCI USB driver
+
 endmenu

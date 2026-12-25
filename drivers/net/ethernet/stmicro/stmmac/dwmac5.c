@@ -9,6 +9,9 @@
 #include "dwmac5.h"
 #include "stmmac.h"
 #include "stmmac_ptp.h"
+#if defined(CONFIG_ARCH_SSTAR)
+#include "stmmac_private.h"
+#endif
 
 struct dwmac5_error_desc {
 	bool valid;

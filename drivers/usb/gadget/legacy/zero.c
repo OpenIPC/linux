@@ -63,6 +63,9 @@ static struct usb_zero_options gzero_options = {
 	.isoc_interval = GZERO_ISOC_INTERVAL,
 	.isoc_maxpacket = GZERO_ISOC_MAXPACKET,
 	.bulk_buflen = GZERO_BULK_BUFLEN,
+#ifdef CONFIG_ARCH_SSTAR
+	.bulk_buflen_vary = GZERO_BULK_BUFLEN_VARY,
+#endif
 	.qlen = GZERO_QLEN,
 	.ss_bulk_qlen = GZERO_SS_BULK_QLEN,
 	.ss_iso_qlen = GZERO_SS_ISO_QLEN,
@@ -230,6 +233,9 @@ static struct usb_configuration sourcesink_driver = {
 };
 
 module_param_named(buflen, gzero_options.bulk_buflen, uint, 0);
+#ifdef CONFIG_ARCH_SSTAR
+module_param_named(buflen_vary, gzero_options.bulk_buflen_vary, uint, S_IRUGO|S_IWUSR);
+#endif
 module_param_named(pattern, gzero_options.pattern, uint, S_IRUGO|S_IWUSR);
 MODULE_PARM_DESC(pattern, "0 = all zeroes, 1 = mod63, 2 = none");
 
@@ -293,6 +299,9 @@ static int zero_bind(struct usb_composite_dev *cdev)
 	ss_opts->isoc_mult = gzero_options.isoc_mult;
 	ss_opts->isoc_maxburst = gzero_options.isoc_maxburst;
 	ss_opts->bulk_buflen = gzero_options.bulk_buflen;
+#ifdef CONFIG_ARCH_SSTAR
+	ss_opts->bulk_buflen_vary = gzero_options.bulk_buflen_vary;
+#endif
 	ss_opts->bulk_qlen = gzero_options.ss_bulk_qlen;
 	ss_opts->iso_qlen = gzero_options.ss_iso_qlen;
 

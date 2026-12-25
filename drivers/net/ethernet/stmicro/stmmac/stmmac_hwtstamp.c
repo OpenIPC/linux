@@ -14,6 +14,9 @@
 #include <linux/delay.h>
 #include "common.h"
 #include "stmmac_ptp.h"
+#if defined(CONFIG_ARCH_SSTAR)
+#include "stmmac_private.h"
+#endif
 
 static void config_hw_tstamping(void __iomem *ioaddr, u32 data)
 {

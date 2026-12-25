@@ -150,7 +150,7 @@ static int sdio_irq_thread(void *_host)
 	 * asynchronous notification of pending SDIO card interrupts
 	 * hence we poll for them in that case.
 	 */
-	idle_period = msecs_to_jiffies(10);
+	idle_period = use_sdio ? msecs_to_jiffies(1) : msecs_to_jiffies(10);
 	period = (host->caps & MMC_CAP_SDIO_IRQ) ?
 		MAX_SCHEDULE_TIMEOUT : idle_period;
 
@@ -208,7 +208,12 @@ static int sdio_irq_thread(void *_host)
 		if (host->caps & MMC_CAP_SDIO_IRQ)
 			host->ops->enable_sdio_irq(host, 1);
 		if (!kthread_should_stop())
-			schedule_timeout(period);
+		{
+			if (ret <= 0 || 0 == use_sdio)
+			{
+				schedule_timeout(period);
+			}
+		}
 		set_current_state(TASK_RUNNING);
 	} while (!kthread_should_stop());
 

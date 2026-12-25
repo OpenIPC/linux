@@ -30,6 +30,7 @@
 #include <trace/events/power.h>
 #include <linux/compiler.h>
 #include <linux/moduleparam.h>
+#include <linux/wakeup_reason.h>
 
 #include "power.h"
 
@@ -39,6 +40,28 @@ const char * const pm_labels[] = {
 	[PM_SUSPEND_MEM] = "mem",
 };
 const char *pm_states[PM_SUSPEND_MAX];
+
+#ifdef CONFIG_SS_PROFILING_TIME
+extern void recode_timestamp_init(void);
+extern void recode_timestamp(int mark, const char* name);
+#endif
+
+#ifdef CONFIG_MP_USB_STR_PATCH
+typedef enum {
+	E_STR_NONE,
+	E_STR_IN_SUSPEND,
+	E_STR_IN_RESUME
+} EN_STR_STATUS;
+
+static EN_STR_STATUS enStrStatus=E_STR_NONE;
+
+bool is_suspending(void)
+{
+	return (enStrStatus == E_STR_IN_SUSPEND);
+}
+EXPORT_SYMBOL_GPL(is_suspending);
+#endif
+
 static const char * const mem_sleep_labels[] = {
 	[PM_SUSPEND_TO_IDLE] = "s2idle",
 	[PM_SUSPEND_STANDBY] = "shallow",
@@ -138,6 +161,7 @@ static void s2idle_loop(void)
 			break;
 		}
 
+		clear_wakeup_reasons();
 		s2idle_enter();
 	}
 
@@ -357,6 +381,7 @@ static int suspend_prepare(suspend_state_t state)
 	if (!error)
 		return 0;
 
+	log_suspend_abort_reason("One or more tasks refusing to freeze");
 	suspend_stats.failed_freeze++;
 	dpm_save_failed_step(SUSPEND_FREEZE);
 	pm_notifier_call_chain(PM_POST_SUSPEND);
@@ -386,7 +411,7 @@ void __weak arch_suspend_enable_irqs(void)
  */
 static int suspend_enter(suspend_state_t state, bool *wakeup)
 {
-	int error;
+	int error, last_dev;
 
 	error = platform_suspend_prepare(state);
 	if (error)
@@ -394,7 +419,11 @@ static int suspend_enter(suspend_state_t state, bool *wakeup)
 
 	error = dpm_suspend_late(PMSG_SUSPEND);
 	if (error) {
+		last_dev = suspend_stats.last_failed_dev + REC_FAILED_NUM - 1;
+		last_dev %= REC_FAILED_NUM;
 		pr_err("late suspend of devices failed\n");
+		log_suspend_abort_reason("late suspend of %s device failed",
+					 suspend_stats.failed_devs[last_dev]);
 		goto Platform_finish;
 	}
 	error = platform_suspend_prepare_late(state);
@@ -403,7 +432,11 @@ static int suspend_enter(suspend_state_t state, bool *wakeup)
 
 	error = dpm_suspend_noirq(PMSG_SUSPEND);
 	if (error) {
+		last_dev = suspend_stats.last_failed_dev + REC_FAILED_NUM - 1;
+		last_dev %= REC_FAILED_NUM;
 		pr_err("noirq suspend of devices failed\n");
+		log_suspend_abort_reason("noirq suspend of %s device failed",
+					 suspend_stats.failed_devs[last_dev]);
 		goto Platform_early_resume;
 	}
 	error = platform_suspend_prepare_noirq(state);
@@ -419,8 +452,10 @@ static int suspend_enter(suspend_state_t state, bool *wakeup)
 	}
 
 	error = suspend_disable_secondary_cpus();
-	if (error || suspend_test(TEST_CPUS))
+	if (error || suspend_test(TEST_CPUS)) {
+		log_suspend_abort_reason("Disabling non-boot cpus failed");
 		goto Enable_cpus;
+	}
 
 	arch_suspend_disable_irqs();
 	BUG_ON(!irqs_disabled());
@@ -439,29 +474,57 @@ static int suspend_enter(suspend_state_t state, bool *wakeup)
 		} else if (*wakeup) {
 			error = -EBUSY;
 		}
+#ifdef CONFIG_MP_USB_STR_PATCH
+		enStrStatus=E_STR_IN_RESUME;
+#endif
+#ifdef CONFIG_SS_PROFILING_TIME
+		recode_timestamp_init();
+		recode_timestamp(__LINE__, "resume+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 		syscore_resume();
 	}
 
 	system_state = SYSTEM_RUNNING;
-
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "en_irqs+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	arch_suspend_enable_irqs();
 	BUG_ON(irqs_disabled());
 
  Enable_cpus:
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "en_cpus+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	suspend_enable_secondary_cpus();
 
  Platform_wake:
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "plat_noirq+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	platform_resume_noirq(state);
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "dpm_noirq+");
+	pr_info("PM: dpm_noirq\n");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	dpm_resume_noirq(PMSG_RESUME);
 
  Platform_early_resume:
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "plat_early+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	platform_resume_early(state);
 
  Devices_early_resume:
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "dev_early+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	dpm_resume_early(PMSG_RESUME);
 
  Platform_finish:
 	platform_resume_finish(state);
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "plat_finish-");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	return error;
 }
 
@@ -491,6 +554,8 @@ int suspend_devices_and_enter(suspend_state_t state)
 	error = dpm_suspend_start(PMSG_SUSPEND);
 	if (error) {
 		pr_err("Some devices failed to suspend, or early wake event detected\n");
+		log_suspend_abort_reason(
+				"Some devices failed to suspend, or early wake event detected");
 		goto Recover_platform;
 	}
 	suspend_test_finish("suspend devices");
@@ -502,14 +567,27 @@ int suspend_devices_and_enter(suspend_state_t state)
 	} while (!error && !wakeup && platform_suspend_again(state));
 
  Resume_devices:
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "resume_end+");
+	pr_info("PM: dpm_resume_end\n");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	suspend_test_start();
 	dpm_resume_end(PMSG_RESUME);
 	suspend_test_finish("resume devices");
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "resume_end-");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	trace_suspend_resume(TPS("resume_console"), state, true);
 	resume_console();
 	trace_suspend_resume(TPS("resume_console"), state, false);
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "console-");
+#endif /* CONFIG_SS_PROFILING_TIME */
 
  Close:
+#ifdef CONFIG_SS_PROFILING_TIME
+	recode_timestamp(__LINE__, "plat_end+");
+#endif /* CONFIG_SS_PROFILING_TIME */
 	platform_resume_end(state);
 	pm_suspend_target_state = PM_SUSPEND_ON;
 	return error;
@@ -557,6 +635,9 @@ static int enter_state(suspend_state_t state)
 	}
 	if (!mutex_trylock(&system_transition_mutex))
 		return -EBUSY;
+#ifdef CONFIG_MP_USB_STR_PATCH
+        enStrStatus=E_STR_IN_SUSPEND;
+#endif
 
 	if (state == PM_SUSPEND_TO_IDLE)
 		s2idle_begin();
@@ -587,6 +668,9 @@ static int enter_state(suspend_state_t state)
 	pm_pr_dbg("Finishing wakeup.\n");
 	suspend_finish();
  Unlock:
+#ifdef CONFIG_MP_USB_STR_PATCH
+	enStrStatus=E_STR_NONE;
+#endif
 	mutex_unlock(&system_transition_mutex);
 	return error;
 }

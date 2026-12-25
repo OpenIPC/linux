@@ -19,6 +19,9 @@
 
 #include "stmmac.h"
 #include "stmmac_platform.h"
+#if defined(CONFIG_ARCH_SSTAR)
+#include "../drivers/sstar/include/ms_platform.h"
+#endif
 
 #ifdef CONFIG_OF
 

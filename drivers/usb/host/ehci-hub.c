@@ -867,6 +867,23 @@ cleanup:
 #endif /* CONFIG_USB_HCD_TEST_MODE */
 /*-------------------------------------------------------------------------*/
 
+#ifdef CONFIG_ARCH_SSTAR
+int phy_handshake(struct usb_phy* phy, u32 offset, u32 mask, u32 done, int usec)
+{
+	u32	result;
+
+	do {
+		result = usb_phy_io_read(phy, offset);
+		result &= mask;
+		if (result == done)
+			return 0;
+		udelay (1);
+		usec--;
+	} while (usec > 0);
+	return -ETIMEDOUT;
+}
+#endif
+
 int ehci_hub_control(
 	struct usb_hcd	*hcd,
 	u16		typeReq,
@@ -882,6 +899,9 @@ int ehci_hub_control(
 	unsigned long	flags;
 	int		retval = 0;
 	unsigned	selector;
+#ifdef CONFIG_ARCH_SSTAR
+	int reg_val;
+#endif
 
 	/*
 	 * Avoid underflow while calculating (wIndex & 0xff) - 1.
@@ -1087,7 +1107,12 @@ int ehci_hub_control(
 			if (retval != 0) {
 				ehci_err (ehci, "port %d reset error %d\n",
 					wIndex + 1, retval);
+#ifdef CONFIG_ARCH_SSTAR
+				spin_unlock_irqrestore (&ehci->lock, flags);
+				return -ENODEV;
+#else
 				goto error;
+#endif
 			}
 
 			/* see what we found out */
@@ -1193,6 +1218,24 @@ int ehci_hub_control(
 			temp &= ~PORT_WKCONN_E;
 			temp |= PORT_WKDISC_E | PORT_WKOC_E;
 			ehci_writel(ehci, temp | PORT_SUSPEND, status_reg);
+#ifdef CONFIG_ARCH_SSTAR
+			/* wait dp dpm ready, timeout 5ms */
+			retval = phy_handshake(hcd->usb_phy, 0x18, BIT(12) | BIT(13), 0x1 << 12, 5000);
+			if (retval)
+				ehci_err(ehci, "dp dm is not ready\n");
+
+			/* reset power good */
+			reg_val = usb_phy_io_read(hcd->usb_phy, 0x08);
+			usb_phy_io_write(hcd->usb_phy, reg_val | BIT(12), 0x08);
+			reg_val = usb_phy_io_read(hcd->usb_phy, 0x08);
+			usb_phy_io_write(hcd->usb_phy, reg_val & (~(BIT(12))), 0x08);
+
+			/* wait clk ready, timeout 2ms */
+			retval = phy_handshake(hcd->usb_phy, 0x7, BIT(6), 0x1 << 6, 2000);
+			if (retval)
+				ehci_err(ehci, "clk is not ready\n");
+#endif
+
 			if (ehci->has_tdi_phy_lpm) {
 				spin_unlock_irqrestore(&ehci->lock, flags);
 				msleep(5);/* 5ms for HCD enter low pwr mode */
@@ -1221,8 +1264,10 @@ int ehci_hub_control(
 			}
 			break;
 		case USB_PORT_FEAT_RESET:
+#ifndef CONFIG_ARCH_SSTAR
 			if (temp & (PORT_SUSPEND|PORT_RESUME))
 				goto error;
+#endif
 			/* line status bits may report this as low speed,
 			 * which can be fine if this root hub has a
 			 * transaction translator built in.

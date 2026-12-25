@@ -1,0 +1,7 @@
+config SSTAR_MIU
+
+if SSTAR_MIU
+config MIU_UT
+    bool "Sstar MIU ut"
+    default n
+endif

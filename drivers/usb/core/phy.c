@@ -13,7 +13,9 @@
 #include <linux/of.h>
 
 #include "phy.h"
-
+#ifdef CONFIG_ARCH_SSTAR
+#include <linux/platform_device.h>
+#endif
 struct usb_phy_roothub {
 	struct phy		*phy;
 	struct list_head	list;

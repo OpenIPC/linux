@@ -5,7 +5,9 @@
  */
 
 #include <linux/gpio/consumer.h>
+#include <linux/i2c.h>
 #include <linux/interrupt.h>
+#include <linux/media-bus-format.h>
 #include <linux/module.h>
 #include <linux/of_graph.h>
 #include <linux/platform_device.h>
@@ -35,10 +37,12 @@ struct lt9611 {
 
 	struct regmap *regmap;
 
+#ifndef CONFIG_SSTAR_DRM
 	struct device_node *dsi0_node;
 	struct device_node *dsi1_node;
 	struct mipi_dsi_device *dsi0;
 	struct mipi_dsi_device *dsi1;
+#endif
 	struct platform_device *audio_pdev;
 
 	bool ac_mode;
@@ -57,6 +61,11 @@ struct lt9611 {
 
 	u8 edid_buf[EDID_SEG_SIZE];
 	u32 vic;
+#ifdef CONFIG_SSTAR_DRM
+	bool hpd_polled;
+	bool is_settles;
+	u32 settles[2];
+#endif
 };
 
 #define LT9611_PAGE_CONTROL	0xff
@@ -112,6 +121,24 @@ static struct lt9611 *connector_to_lt9611(struct drm_connector *connector)
 
 static int lt9611_mipi_input_analog(struct lt9611 *lt9611)
 {
+#ifdef CONFIG_SSTAR_DRM
+	const struct reg_sequence reg_cfg[] = {
+		/* { 0x8103, 0xf8 }, */ /* Dp/Dn swap */
+		{ 0x8106, 0x60 }, /* port A rx current */
+		{ 0x8107, 0x3f }, /* eq */
+		{ 0x8108, 0x3f }, /* eq */
+		{ 0x810a, 0xfe }, /* port A ldo voltage set */
+		{ 0x810b, 0xbf }, /* enable port A lprx */
+		{ 0x8111, 0x60 }, /* port B rx current */
+		{ 0x8112, 0x3f }, /* eq */
+		{ 0x8113, 0x3f }, /* eq */
+		{ 0x8115, 0xfe }, /* port B ldo voltage set */
+		{ 0x8116, 0xbf }, /* enable port B lprx */
+
+		{ 0x811c, 0x03 }, /* PortA clk lane no-LP mode */
+		{ 0x8120, 0x03 }, /* PortB clk lane no-LP mode */
+	};
+#else
 	const struct reg_sequence reg_cfg[] = {
 		{ 0x8106, 0x40 }, /* port A rx current */
 		{ 0x810a, 0xfe }, /* port A ldo voltage set */
@@ -123,6 +150,7 @@ static int lt9611_mipi_input_analog(struct lt9611 *lt9611)
 		{ 0x811c, 0x03 }, /* PortA clk lane no-LP mode */
 		{ 0x8120, 0x03 }, /* PortB clk lane with-LP mode */
 	};
+#endif
 
 	return regmap_multi_reg_write(lt9611->regmap, reg_cfg, ARRAY_SIZE(reg_cfg));
 }
@@ -130,6 +158,34 @@ static int lt9611_mipi_input_analog(struct lt9611 *lt9611)
 static int lt9611_mipi_input_digital(struct lt9611 *lt9611,
 				     const struct drm_display_mode *mode)
 {
+#ifdef CONFIG_SSTAR_DRM
+	struct reg_sequence reg_cfg[] = {
+		{ 0x824f, 0x80 }, /* [7] = Select ad_txpll_d_clk. */
+		{ 0x8250, 0x10 }, /* signal port switch: portA:10;  portB:14 */
+		{ 0x8300, LT9611_4LANES },
+		/* { 0x8303, 0x00 }, */ /* signal port switch: portA:00;  portB:40 */
+#if 0
+		{ 0x8302, 0x03 }, /* settle */
+		{ 0x8306, 0x03 }, /* settle */
+		{ 0x830a, 0x00 }, /* 0x00 = single_port_mipi, 0x03 = dual_port_mipi */
+#endif
+	};
+
+	regmap_multi_reg_write(lt9611->regmap, reg_cfg, ARRAY_SIZE(reg_cfg));
+	if (lt9611->is_settles) {
+		regmap_write(lt9611->regmap, 0x8302, (u8)lt9611->settles[0]);
+		regmap_write(lt9611->regmap, 0x8306, (u8)lt9611->settles[1]);
+	} else {
+		regmap_write(lt9611->regmap, 0x8302, 0x03); /* settle */
+		regmap_write(lt9611->regmap, 0x8306, 0x03); /* settle */
+	}
+	if (mode->hdisplay == 3840)
+		regmap_write(lt9611->regmap, 0x830a, 0x03); /* 0x03 = dual_port_mipi */
+	else
+		regmap_write(lt9611->regmap, 0x830a, 0x00); /* 0x00 = single_port_mipi */
+
+	return 0;
+#else
 	struct reg_sequence reg_cfg[] = {
 		{ 0x8300, LT9611_4LANES },
 		{ 0x830a, 0x00 },
@@ -143,6 +199,7 @@ static int lt9611_mipi_input_digital(struct lt9611 *lt9611,
 		reg_cfg[1].def = 0x03;
 
 	return regmap_multi_reg_write(lt9611->regmap, reg_cfg, ARRAY_SIZE(reg_cfg));
+#endif
 }
 
 static void lt9611_mipi_video_setup(struct lt9611 *lt9611,
@@ -246,6 +303,21 @@ static void lt9611_pcr_setup(struct lt9611 *lt9611, const struct drm_display_mod
 static int lt9611_pll_setup(struct lt9611 *lt9611, const struct drm_display_mode *mode)
 {
 	unsigned int pclk = mode->clock;
+#ifdef CONFIG_SSTAR_DRM
+	const struct reg_sequence reg_cfg[] = {
+		/* txpll init */
+		{ 0x8123, 0x40 },
+		{ 0x8124, 0x62 },
+		{ 0x8125, 0x80 },
+		{ 0x8126, 0x55 },
+		{ 0x812c, 0x37 },
+		{ 0x812f, 0x01 },
+		{ 0x8126, 0x55 },
+		{ 0x8127, 0x66 },
+		{ 0x8128, 0x88 },
+		{ 0x812a, 0x20 }, /* for U3 */
+	};
+#else
 	const struct reg_sequence reg_cfg[] = {
 		/* txpll init */
 		{ 0x8123, 0x40 },
@@ -258,6 +330,7 @@ static int lt9611_pll_setup(struct lt9611 *lt9611, const struct drm_display_mode
 		{ 0x8127, 0x66 },
 		{ 0x8128, 0x88 },
 	};
+#endif
 
 	regmap_multi_reg_write(lt9611->regmap, reg_cfg, ARRAY_SIZE(reg_cfg));
 
@@ -356,8 +429,11 @@ static void lt9611_hdmi_tx_digital(struct lt9611 *lt9611)
 	regmap_write(lt9611->regmap, 0x8443, 0x46 - lt9611->vic);
 	regmap_write(lt9611->regmap, 0x8447, lt9611->vic);
 	regmap_write(lt9611->regmap, 0x843d, 0x0a); /* UD1 infoframe */
-
+#ifdef CONFIG_SSTAR_DRM
+	regmap_write(lt9611->regmap, 0x82d6, 0x8e); /* HMDI mode: 0x8e = HDMI, 0x0e = DVI */
+#else
 	regmap_write(lt9611->regmap, 0x82d6, 0x8c);
+#endif
 	regmap_write(lt9611->regmap, 0x82d7, 0x04);
 }
 
@@ -373,10 +449,17 @@ static void lt9611_hdmi_tx_phy(struct lt9611 *lt9611)
 		{ 0x8136, 0x00 },
 		{ 0x8137, 0x44 },
 		{ 0x813f, 0x0f },
+#ifdef CONFIG_SSTAR_DRM
+		{ 0x8140, 0x98 },
+		{ 0x8141, 0x98 },
+		{ 0x8142, 0x98 },
+		{ 0x8143, 0x98 },
+#else
 		{ 0x8140, 0xa0 },
 		{ 0x8141, 0xa0 },
 		{ 0x8142, 0xa0 },
 		{ 0x8143, 0xa0 },
+#endif
 		{ 0x8144, 0x0a },
 	};
 
@@ -439,6 +522,36 @@ static void lt9611_enable_hpd_interrupts(struct lt9611 *lt9611)
 	regmap_write(lt9611->regmap, 0x8207, 0x3f);
 }
 
+static void __maybe_unused lt9611_enable_test_pattern(struct lt9611 *lt9611)
+{
+	regmap_write(lt9611->regmap, 0x824f, 0x80); /* [7] = Select ad_txpll_d_clk */
+	regmap_write(lt9611->regmap, 0x8250, 0x20);
+}
+
+/* These function for Pattern output: start */
+static void __maybe_unused lt9611_test_pattern_gcm(struct lt9611 *lt9611, const struct drm_display_mode *mode)
+{
+	u8 pol = 0;
+
+	pol |= (mode->flags & DRM_MODE_FLAG_NHSYNC) ? 0x10 : 0;
+	pol |= (mode->flags & DRM_MODE_FLAG_NVSYNC) ? 0x20 : 0;
+	regmap_write(lt9611->regmap, 0x82a3, ((mode->htotal - mode->hsync_start) / 256)); /* de_delay */
+	regmap_write(lt9611->regmap, 0x82a4, ((mode->htotal - mode->hsync_start) % 256));
+	regmap_write(lt9611->regmap, 0x82a5, ((mode->vtotal - mode->vsync_start) % 256)); /* de_top */
+	regmap_write(lt9611->regmap, 0x82a6, (mode->hdisplay / 256));
+	regmap_write(lt9611->regmap, 0x82a7, (mode->hdisplay % 256)); /* de_cnt */
+	regmap_write(lt9611->regmap, 0x82a8, (mode->vdisplay / 256));
+	regmap_write(lt9611->regmap, 0x82a9, (mode->hdisplay % 256)); /* de_line */
+	regmap_write(lt9611->regmap, 0x82aa, (mode->htotal / 256));
+	regmap_write(lt9611->regmap, 0x82ab, (mode->htotal % 256)); /* htotal */
+	regmap_write(lt9611->regmap, 0x82ac, (mode->vtotal  / 256));
+	regmap_write(lt9611->regmap, 0x82ad, (mode->vtotal %  256)); /* vtotal */
+	regmap_write(lt9611->regmap, 0x82ae, ((mode->hsync_end - mode->hsync_start) / 256));
+	regmap_write(lt9611->regmap, 0x82af, ((mode->hsync_end - mode->hsync_start) %  256)); /* hvsa */
+	regmap_write(lt9611->regmap, 0x82b0, ((mode->vsync_end - mode->vsync_start) % 256)); /* vsa */
+	regmap_write(lt9611->regmap, 0x8247, (pol|0x07)); /* sync polarity */
+}
+
 static void lt9611_sleep_setup(struct lt9611 *lt9611)
 {
 	const struct reg_sequence sleep_setup[] = {
@@ -451,7 +564,9 @@ static void lt9611_sleep_setup(struct lt9611 *lt9611)
 		{ 0x8123, 0x80 },
 		{ 0x8130, 0x00 },
 		{ 0x8100, 0x01 }, /* bandgap power down */
+#ifndef CONFIG_SSTAR_DRM
 		{ 0x8101, 0x00 }, /* system clk power down */
+#endif
 	};
 
 	regmap_multi_reg_write(lt9611->regmap,
@@ -462,6 +577,32 @@ static void lt9611_sleep_setup(struct lt9611 *lt9611)
 static int lt9611_power_on(struct lt9611 *lt9611)
 {
 	int ret;
+#ifdef CONFIG_SSTAR_DRM
+	const struct reg_sequence seq[] = {
+		/* LT9611_System_Init */
+		{ 0x8101, 0x18 }, /* sel xtal clock */
+
+		/* timer for frequency meter */
+		{ 0x821b, 0x69 }, /* timer 2 */
+		{ 0x821c, 0x78 },
+		{ 0x82cb, 0x69 }, /* timer 1 */
+		{ 0x82cc, 0x78 },
+
+		/* irq init */
+		{ 0x8251, 0x11 },
+		{ 0x8258, 0x0a }, /* hpd irq */
+		{ 0x8259, 0x80 }, /* hpd debounce width */
+		{ 0x829e, 0xf7 }, /* video check irq */
+
+		/* power consumption for work */
+		{ 0x8004, 0xf0 },
+		{ 0x8006, 0xf0 },
+		{ 0x800a, 0x80 },
+		{ 0x800b, 0x46 },
+		{ 0x800d, 0xef },
+		{ 0x8011, 0xfa },
+	};
+#else
 	const struct reg_sequence seq[] = {
 		/* LT9611_System_Init */
 		{ 0x8101, 0x18 }, /* sel xtal clock */
@@ -486,6 +627,7 @@ static int lt9611_power_on(struct lt9611 *lt9611)
 		{ 0x800d, 0xef },
 		{ 0x8011, 0xfa },
 	};
+#endif
 
 	if (lt9611->power_on)
 		return 0;
@@ -529,6 +671,7 @@ static void lt9611_assert_5v(struct lt9611 *lt9611)
 	msleep(20);
 }
 
+#ifndef CONFIG_SSTAR_DRM
 static int lt9611_regulator_init(struct lt9611 *lt9611)
 {
 	int ret;
@@ -561,6 +704,7 @@ static int lt9611_regulator_enable(struct lt9611 *lt9611)
 
 	return 0;
 }
+#endif
 
 static struct lt9611_mode *lt9611_find_mode(const struct drm_display_mode *mode)
 {
@@ -578,20 +722,24 @@ static struct lt9611_mode *lt9611_find_mode(const struct drm_display_mode *mode)
 }
 
 /* connector funcs */
-static enum drm_connector_status
-lt9611_connector_detect(struct drm_connector *connector, bool force)
+static enum drm_connector_status __lt9611_detect(struct lt9611 *lt9611)
 {
-	struct lt9611 *lt9611 = connector_to_lt9611(connector);
 	unsigned int reg_val = 0;
 	int connected = 0;
 
 	regmap_read(lt9611->regmap, 0x825e, &reg_val);
-	connected  = (reg_val & BIT(2));
+	connected  = (reg_val & (BIT(2) | BIT(0)));
 
 	lt9611->status = connected ?  connector_status_connected :
 				connector_status_disconnected;
 
 	return lt9611->status;
+}
+
+static enum drm_connector_status
+lt9611_connector_detect(struct drm_connector *connector, bool force)
+{
+	return __lt9611_detect(connector_to_lt9611(connector));
 }
 
 static int lt9611_read_edid(struct lt9611 *lt9611)
@@ -700,7 +848,9 @@ lt9611_connector_mode_valid(struct drm_connector *connector,
 }
 
 /* bridge funcs */
-static void lt9611_bridge_enable(struct drm_bridge *bridge)
+static void
+lt9611_bridge_atomic_enable(struct drm_bridge *bridge,
+			    struct drm_bridge_state *old_bridge_state)
 {
 	struct lt9611 *lt9611 = bridge_to_lt9611(bridge);
 
@@ -709,7 +859,6 @@ static void lt9611_bridge_enable(struct drm_bridge *bridge)
 		return;
 	}
 
-	lt9611_mipi_input_analog(lt9611);
 	lt9611_hdmi_tx_digital(lt9611);
 	lt9611_hdmi_tx_phy(lt9611);
 
@@ -721,7 +870,9 @@ static void lt9611_bridge_enable(struct drm_bridge *bridge)
 	regmap_write(lt9611->regmap, 0x8130, 0xea);
 }
 
-static void lt9611_bridge_disable(struct drm_bridge *bridge)
+static void
+lt9611_bridge_atomic_disable(struct drm_bridge *bridge,
+			     struct drm_bridge_state *old_bridge_state)
 {
 	struct lt9611 *lt9611 = bridge_to_lt9611(bridge);
 	int ret;
@@ -754,12 +905,14 @@ static const struct drm_connector_funcs lt9611_bridge_connector_funcs = {
 	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
 };
 
+#ifndef CONFIG_SSTAR_DRM
 static struct mipi_dsi_device *lt9611_attach_dsi(struct lt9611 *lt9611,
 						 struct device_node *dsi_node)
 {
 	const struct mipi_dsi_device_info info = { "lt9611", 0, NULL };
 	struct mipi_dsi_device *dsi;
 	struct mipi_dsi_host *host;
+	struct device *dev = lt9611->dev;
 	int ret;
 
 	host = of_find_mipi_dsi_host_by_node(dsi_node);
@@ -768,7 +921,7 @@ static struct mipi_dsi_device *lt9611_attach_dsi(struct lt9611 *lt9611,
 		return ERR_PTR(-EPROBE_DEFER);
 	}
 
-	dsi = mipi_dsi_device_register_full(host, &info);
+	dsi = devm_mipi_dsi_device_register_full(dev, host, &info);
 	if (IS_ERR(dsi)) {
 		dev_err(lt9611->dev, "failed to create dsi device\n");
 		return dsi;
@@ -779,32 +932,24 @@ static struct mipi_dsi_device *lt9611_attach_dsi(struct lt9611 *lt9611,
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_SYNC_PULSE |
 			  MIPI_DSI_MODE_VIDEO_HSE;
 
-	ret = mipi_dsi_attach(dsi);
+	ret = devm_mipi_dsi_attach(dev, dsi);
 	if (ret < 0) {
-		dev_err(lt9611->dev, "failed to attach dsi to host\n");
-		mipi_dsi_device_unregister(dsi);
+		dev_err(dev, "failed to attach dsi to host\n");
 		return ERR_PTR(ret);
 	}
 
 	return dsi;
 }
-
-static void lt9611_bridge_detach(struct drm_bridge *bridge)
-{
-	struct lt9611 *lt9611 = bridge_to_lt9611(bridge);
-
-	if (lt9611->dsi1) {
-		mipi_dsi_detach(lt9611->dsi1);
-		mipi_dsi_device_unregister(lt9611->dsi1);
-	}
-
-	mipi_dsi_detach(lt9611->dsi0);
-	mipi_dsi_device_unregister(lt9611->dsi0);
-}
+#endif
 
 static int lt9611_connector_init(struct drm_bridge *bridge, struct lt9611 *lt9611)
 {
 	int ret;
+
+#ifdef CONFIG_SSTAR_DRM
+	if (lt9611->hpd_polled)
+		lt9611->connector.polled = DRM_CONNECTOR_POLL_CONNECT | DRM_CONNECTOR_POLL_DISCONNECT;
+#endif
 
 	ret = drm_connector_init(bridge->dev, &lt9611->connector,
 				 &lt9611_bridge_connector_funcs,
@@ -816,12 +961,13 @@ static int lt9611_connector_init(struct drm_bridge *bridge, struct lt9611 *lt961
 
 	drm_connector_helper_add(&lt9611->connector,
 				 &lt9611_bridge_connector_helper_funcs);
-	drm_connector_attach_encoder(&lt9611->connector, bridge->encoder);
 
 	if (!bridge->encoder) {
 		DRM_ERROR("Parent encoder object not found");
 		return -ENODEV;
 	}
+
+	drm_connector_attach_encoder(&lt9611->connector, bridge->encoder);
 
 	return 0;
 }
@@ -838,28 +984,7 @@ static int lt9611_bridge_attach(struct drm_bridge *bridge,
 			return ret;
 	}
 
-	/* Attach primary DSI */
-	lt9611->dsi0 = lt9611_attach_dsi(lt9611, lt9611->dsi0_node);
-	if (IS_ERR(lt9611->dsi0))
-		return PTR_ERR(lt9611->dsi0);
-
-	/* Attach secondary DSI, if specified */
-	if (lt9611->dsi1_node) {
-		lt9611->dsi1 = lt9611_attach_dsi(lt9611, lt9611->dsi1_node);
-		if (IS_ERR(lt9611->dsi1)) {
-			ret = PTR_ERR(lt9611->dsi1);
-			goto err_unregister_dsi0;
-		}
-	}
-
 	return 0;
-
-err_unregister_dsi0:
-	lt9611_bridge_detach(bridge);
-	drm_connector_cleanup(&lt9611->connector);
-	mipi_dsi_device_unregister(lt9611->dsi0);
-
-	return ret;
 }
 
 static enum drm_mode_status lt9611_bridge_mode_valid(struct drm_bridge *bridge,
@@ -867,11 +992,17 @@ static enum drm_mode_status lt9611_bridge_mode_valid(struct drm_bridge *bridge,
 						     const struct drm_display_mode *mode)
 {
 	struct lt9611_mode *lt9611_mode = lt9611_find_mode(mode);
+#ifndef CONFIG_SSTAR_DRM
 	struct lt9611 *lt9611 = bridge_to_lt9611(bridge);
+#endif
 
 	if (!lt9611_mode)
 		return MODE_BAD;
+#ifdef CONFIG_SSTAR_DRM
+	else if (lt9611_mode->intfs > 1)
+#else
 	else if (lt9611_mode->intfs > 1 && !lt9611->dsi1)
+#endif
 		return MODE_PANEL;
 	else
 		return MODE_OK;
@@ -890,7 +1021,9 @@ static void lt9611_bridge_pre_enable(struct drm_bridge *bridge)
 	lt9611->sleep = false;
 }
 
-static void lt9611_bridge_post_disable(struct drm_bridge *bridge)
+static void
+lt9611_bridge_atomic_post_disable(struct drm_bridge *bridge,
+				  struct drm_bridge_state *old_bridge_state)
 {
 	struct lt9611 *lt9611 = bridge_to_lt9611(bridge);
 
@@ -907,6 +1040,7 @@ static void lt9611_bridge_mode_set(struct drm_bridge *bridge,
 
 	lt9611_bridge_pre_enable(bridge);
 
+	lt9611_mipi_input_analog(lt9611);
 	lt9611_mipi_input_digital(lt9611, mode);
 	lt9611_pll_setup(lt9611, mode);
 	lt9611_mipi_video_setup(lt9611, mode);
@@ -921,17 +1055,7 @@ static void lt9611_bridge_mode_set(struct drm_bridge *bridge,
 
 static enum drm_connector_status lt9611_bridge_detect(struct drm_bridge *bridge)
 {
-	struct lt9611 *lt9611 = bridge_to_lt9611(bridge);
-	unsigned int reg_val = 0;
-	int connected;
-
-	regmap_read(lt9611->regmap, 0x825e, &reg_val);
-	connected  = reg_val & BIT(2);
-
-	lt9611->status = connected ?  connector_status_connected :
-				connector_status_disconnected;
-
-	return lt9611->status;
+	return __lt9611_detect(bridge_to_lt9611(bridge));
 }
 
 static struct edid *lt9611_bridge_get_edid(struct drm_bridge *bridge,
@@ -950,22 +1074,53 @@ static void lt9611_bridge_hpd_enable(struct drm_bridge *bridge)
 	lt9611_enable_hpd_interrupts(lt9611);
 }
 
+#define MAX_INPUT_SEL_FORMATS	1
+
+static u32 *
+lt9611_atomic_get_input_bus_fmts(struct drm_bridge *bridge,
+				 struct drm_bridge_state *bridge_state,
+				 struct drm_crtc_state *crtc_state,
+				 struct drm_connector_state *conn_state,
+				 u32 output_fmt,
+				 unsigned int *num_input_fmts)
+{
+	u32 *input_fmts;
+
+	*num_input_fmts = 0;
+
+	input_fmts = kcalloc(MAX_INPUT_SEL_FORMATS, sizeof(*input_fmts),
+			     GFP_KERNEL);
+	if (!input_fmts)
+		return NULL;
+
+	/* This is the DSI-end bus format */
+	input_fmts[0] = MEDIA_BUS_FMT_RGB888_1X24;
+	*num_input_fmts = 1;
+
+	return input_fmts;
+}
+
 static const struct drm_bridge_funcs lt9611_bridge_funcs = {
 	.attach = lt9611_bridge_attach,
-	.detach = lt9611_bridge_detach,
 	.mode_valid = lt9611_bridge_mode_valid,
-	.enable = lt9611_bridge_enable,
-	.disable = lt9611_bridge_disable,
-	.post_disable = lt9611_bridge_post_disable,
 	.mode_set = lt9611_bridge_mode_set,
 	.detect = lt9611_bridge_detect,
 	.get_edid = lt9611_bridge_get_edid,
 	.hpd_enable = lt9611_bridge_hpd_enable,
+
+	.atomic_enable = lt9611_bridge_atomic_enable,
+	.atomic_disable = lt9611_bridge_atomic_disable,
+	.atomic_post_disable = lt9611_bridge_atomic_post_disable,
+	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+	.atomic_reset = drm_atomic_helper_bridge_reset,
+	.atomic_get_input_bus_fmts = lt9611_atomic_get_input_bus_fmts,
 };
 
 static int lt9611_parse_dt(struct device *dev,
 			   struct lt9611 *lt9611)
 {
+#ifndef CONFIG_SSTAR_DRM
 	lt9611->dsi0_node = of_graph_get_remote_node(dev->of_node, 0, -1);
 	if (!lt9611->dsi0_node) {
 		dev_err(lt9611->dev, "failed to get remote node for primary dsi\n");
@@ -973,6 +1128,10 @@ static int lt9611_parse_dt(struct device *dev,
 	}
 
 	lt9611->dsi1_node = of_graph_get_remote_node(dev->of_node, 1, -1);
+#else
+	if (0 == of_property_read_u32_array(dev->of_node, "settles", lt9611->settles, ARRAY_SIZE(lt9611->settles)))
+		lt9611->is_settles = true;
+#endif
 
 	lt9611->ac_mode = of_property_read_bool(dev->of_node, "lt,ac-mode");
 
@@ -1125,7 +1284,7 @@ static int lt9611_probe(struct i2c_client *client,
 	if (!lt9611)
 		return -ENOMEM;
 
-	lt9611->dev = &client->dev;
+	lt9611->dev = dev;
 	lt9611->client = client;
 	lt9611->sleep = false;
 
@@ -1135,7 +1294,7 @@ static int lt9611_probe(struct i2c_client *client,
 		return PTR_ERR(lt9611->regmap);
 	}
 
-	ret = lt9611_parse_dt(&client->dev, lt9611);
+	ret = lt9611_parse_dt(dev, lt9611);
 	if (ret) {
 		dev_err(dev, "failed to parse device tree\n");
 		return ret;
@@ -1145,15 +1304,19 @@ static int lt9611_probe(struct i2c_client *client,
 	if (ret < 0)
 		goto err_of_put;
 
+#ifndef CONFIG_SSTAR_DRM
 	ret = lt9611_regulator_init(lt9611);
 	if (ret < 0)
 		goto err_of_put;
+#endif
 
 	lt9611_assert_5v(lt9611);
 
+#ifndef CONFIG_SSTAR_DRM
 	ret = lt9611_regulator_enable(lt9611);
 	if (ret)
 		goto err_of_put;
+#endif
 
 	lt9611_reset(lt9611);
 
@@ -1167,8 +1330,13 @@ static int lt9611_probe(struct i2c_client *client,
 					lt9611_irq_thread_handler,
 					IRQF_ONESHOT, "lt9611", lt9611);
 	if (ret) {
+#ifdef CONFIG_SSTAR_DRM
+		dev_warn(dev, "failed to request irq, polled instead!\n");
+		lt9611->hpd_polled = true;
+#else
 		dev_err(dev, "failed to request irq\n");
 		goto err_disable_regulators;
+#endif
 	}
 
 	i2c_set_clientdata(client, lt9611);
@@ -1181,9 +1349,42 @@ static int lt9611_probe(struct i2c_client *client,
 
 	drm_bridge_add(&lt9611->bridge);
 
+#ifndef CONFIG_SSTAR_DRM
+	/* Attach primary DSI */
+	lt9611->dsi0 = lt9611_attach_dsi(lt9611, lt9611->dsi0_node);
+	if (IS_ERR(lt9611->dsi0)) {
+		ret = PTR_ERR(lt9611->dsi0);
+		goto err_remove_bridge;
+	}
+
+	/* Attach secondary DSI, if specified */
+	if (lt9611->dsi1_node) {
+		lt9611->dsi1 = lt9611_attach_dsi(lt9611, lt9611->dsi1_node);
+		if (IS_ERR(lt9611->dsi1)) {
+			ret = PTR_ERR(lt9611->dsi1);
+			goto err_remove_bridge;
+		}
+	}
+#endif
+
 	lt9611_enable_hpd_interrupts(lt9611);
 
-	return lt9611_audio_init(dev, lt9611);
+	ret = lt9611_audio_init(dev, lt9611);
+	if (ret)
+#ifdef CONFIG_SSTAR_DRM
+		goto err_disable_regulators;
+#else
+		goto err_remove_bridge;
+#endif
+
+	return 0;
+
+#ifdef CONFIG_SSTAR_DRM
+err_disable_regulators:
+err_of_put:
+#else
+err_remove_bridge:
+	drm_bridge_remove(&lt9611->bridge);
 
 err_disable_regulators:
 	regulator_bulk_disable(ARRAY_SIZE(lt9611->supplies), lt9611->supplies);
@@ -1191,7 +1392,7 @@ err_disable_regulators:
 err_of_put:
 	of_node_put(lt9611->dsi1_node);
 	of_node_put(lt9611->dsi0_node);
-
+#endif
 	return ret;
 }
 
@@ -1202,11 +1403,12 @@ static int lt9611_remove(struct i2c_client *client)
 	disable_irq(client->irq);
 	lt9611_audio_exit(lt9611);
 	drm_bridge_remove(&lt9611->bridge);
-
+#ifndef CONFIG_SSTAR_DRM
 	regulator_bulk_disable(ARRAY_SIZE(lt9611->supplies), lt9611->supplies);
 
 	of_node_put(lt9611->dsi1_node);
 	of_node_put(lt9611->dsi0_node);
+#endif
 
 	return 0;
 }

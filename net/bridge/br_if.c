@@ -67,7 +67,7 @@ void br_port_carrier_check(struct net_bridge_port *p, bool *notified)
 	struct net_bridge *br = p->br;
 
 	if (!(p->flags & BR_ADMIN_COST) &&
-	    netif_running(dev) && netif_oper_up(dev))
+	    netif_running(dev))
 		p->path_cost = port_cost(dev);
 
 	*notified = false;
@@ -75,7 +75,7 @@ void br_port_carrier_check(struct net_bridge_port *p, bool *notified)
 		return;
 
 	spin_lock_bh(&br->lock);
-	if (netif_running(dev) && netif_oper_up(dev)) {
+	if (netif_running(dev)) {
 		if (p->state == BR_STATE_DISABLED) {
 			br_stp_enable_port(p);
 			*notified = true;
@@ -696,7 +696,7 @@ int br_add_if(struct net_bridge *br, struct net_device *dev,
 	spin_lock_bh(&br->lock);
 	changed_addr = br_stp_recalculate_bridge_id(br);
 
-	if (netif_running(dev) && netif_oper_up(dev) &&
+	if (netif_running(dev) &&
 	    (br->dev->flags & IFF_UP))
 		br_stp_enable_port(p);
 	spin_unlock_bh(&br->lock);

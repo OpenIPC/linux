@@ -316,6 +316,9 @@ static int usb_phy_generic_probe(struct platform_device *pdev)
 		}
 		nop->phy.otg->state = gpiod_get_value(nop->gpiod_vbus) ?
 			OTG_STATE_B_PERIPHERAL : OTG_STATE_B_IDLE;
+#ifdef CONFIG_ARCH_SSTAR
+		nop->vbus = gpiod_get_value(nop->gpiod_vbus);
+#endif
 	}
 
 	nop->phy.init		= usb_gen_phy_init;

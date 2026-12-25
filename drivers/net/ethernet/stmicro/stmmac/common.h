@@ -25,6 +25,9 @@
 #include "descs.h"
 #include "hwif.h"
 #include "mmc.h"
+#if defined(CONFIG_ARCH_SSTAR)
+#include "stmmac_private.h"
+#endif
 
 /* Synopsys Core versions */
 #define	DWMAC_CORE_3_40		0x34
@@ -51,11 +54,32 @@
 #define DMA_DEFAULT_TX_SIZE	512
 #define DMA_MIN_RX_SIZE		64
 #define DMA_MAX_RX_SIZE		1024
-#define DMA_DEFAULT_RX_SIZE	512
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_SSTAR_SNPS_GMAC_RXIC)
+#define DMA_DEFAULT_RX_SIZE	1024
+#else
+#define DMA_DEFAULT_RX_SIZE	1024
+#endif
+
+#if defined(CONFIG_ARCH_SSTAR) && defined(CONFIG_SSTAR_SNPS_GMAC_CODING_OPTIMIZE)
+#define STMMAC_GET_ENTRY(x, size)	((x + 1) & (size##_msk))
+#else
 #define STMMAC_GET_ENTRY(x, size)	((x + 1) & (size - 1))
+#endif
 
 #undef FRAME_FILTER_DEBUG
 /* #define FRAME_FILTER_DEBUG */
+
+#if defined(CONFIG_ARCH_SSTAR)
+struct stmmac_txq_stats {
+	unsigned long tx_pkt_n;
+	unsigned long tx_normal_irq_n;
+};
+
+struct stmmac_rxq_stats {
+	unsigned long rx_pkt_n;
+	unsigned long rx_normal_irq_n;
+};
+#endif
 
 /* Extra statistic and debug information exposed by ethtool */
 struct stmmac_extra_stats {
@@ -107,6 +131,31 @@ struct stmmac_extra_stats {
 	unsigned long normal_irq_n;
 	unsigned long rx_normal_irq_n;
 	unsigned long napi_poll;
+#if defined(CONFIG_ARCH_SSTAR)
+
+#if defined(CONFIG_SSTAR_GMAC_EXTRA_STATS)
+	unsigned long napi_poll_tx;
+	unsigned long napi_poll_rx;
+	unsigned long last_tx_dma_en_jiffies;
+	unsigned long last_rx_dma_en_jiffies;
+	unsigned long last_hw_irq_jiffies;
+	unsigned long last_hw_irq_tx_jiffies;
+	unsigned long last_hw_irq_rx_jiffies;
+	unsigned long last_napi_poll_tx_jiffies;
+	unsigned long last_napi_poll_rx_jiffies;
+	long          max_napi_poll_tx_time;//jiffies
+	long          max_napi_poll_rx_time;//jiffies
+#endif
+
+#if defined(CONFIG_SSTAR_SNPS_GMAC_RXIC)
+	unsigned long napi_poll_rx;
+	unsigned long napi_poll_rx_irq;
+	unsigned long napi_poll_rx_tmr;
+	unsigned long tx_normal_ti_irq_n;
+	unsigned long tx_normal_tbu_irq_n;
+#endif
+
+#endif
 	unsigned long tx_normal_irq_n;
 	unsigned long tx_clean;
 	unsigned long tx_set_ic_bit;
@@ -182,6 +231,11 @@ struct stmmac_extra_stats {
 	/* TSO */
 	unsigned long tx_tso_frames;
 	unsigned long tx_tso_nfrags;
+#if defined(CONFIG_ARCH_SSTAR)
+	/* per queue statistics */
+	struct stmmac_txq_stats txq_stats[MTL_MAX_TX_QUEUES];
+	struct stmmac_rxq_stats rxq_stats[MTL_MAX_RX_QUEUES];
+#endif
 };
 
 /* Safety Feature statistics exposed by ethtool */

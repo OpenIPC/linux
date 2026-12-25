@@ -335,6 +335,9 @@ config SND_SOC_AC97_CODEC
 	select SND_AC97_CODEC
 	select SND_SOC_AC97_BUS
 
+config SND_SOC_SSTAR_DUMMY_CODEC
+	tristate  "SigmaStar dummy CODEC driver"
+
 config SND_SOC_AD1836
 	tristate
 	depends on SPI_MASTER

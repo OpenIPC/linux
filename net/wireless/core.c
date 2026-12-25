@@ -1274,7 +1274,7 @@ void cfg80211_init_wdev(struct wireless_dev *wdev)
 	/* allow mac80211 to determine the timeout */
 	wdev->ps_timeout = -1;
 
-	if ((wdev->iftype == NL80211_IFTYPE_STATION ||
+	if ((/*wdev->iftype == NL80211_IFTYPE_STATION ||*/
 	     wdev->iftype == NL80211_IFTYPE_P2P_CLIENT ||
 	     wdev->iftype == NL80211_IFTYPE_ADHOC) && !wdev->use_4addr)
 		wdev->netdev->priv_flags |= IFF_DONT_BRIDGE;

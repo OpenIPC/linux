@@ -1035,7 +1035,12 @@ static int usbhid_parse(struct hid_device *hid)
 	if (!rdesc)
 		return -ENOMEM;
 
-	hid_set_idle(dev, interface->desc.bInterfaceNumber, 0, 0);
+#ifdef CONFIG_ARCH_SSTAR
+	/* Some mice get stalled by set idle, and it causes get report
+	 * descriptor fail. So we skip set idle for them.*/
+	if (!(quirks & HID_QUIRK_SKIP_SET_IDLE))
+#endif
+		hid_set_idle(dev, interface->desc.bInterfaceNumber, 0, 0);
 
 	ret = hid_get_class_descriptor(dev, interface->desc.bInterfaceNumber,
 			HID_DT_REPORT, rdesc, rsize);

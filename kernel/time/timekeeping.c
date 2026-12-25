@@ -304,6 +304,9 @@ static inline u64 timekeeping_get_delta(const struct tk_read_base *tkr)
  *
  * Unless you're the timekeeping code, you should not be using this!
  */
+#ifdef CONFIG_LH_RTOS
+#include <drv_dualos.h>
+#endif
 static void tk_setup_internals(struct timekeeper *tk, struct clocksource *clock)
 {
 	u64 interval;

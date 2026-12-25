@@ -1,0 +1,201 @@
+/*
+* ifado.dtsi - Sigmastar
+*
+* Copyright (c) [2019~2022] SigmaStar Technology.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+
+#include "../../../../include/generated/autoconf.h"
+#include "../../../../drivers/sstar/include/ifado/irqs.h"
+#include "../../../../drivers/sstar/include/ifado/gpio.h"
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+
+/ {
+    soc {
+        compatible = "simple-bus";
+        interrupt-parent = <&ms_main_intc>;
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;
+
+        sound {
+            compatible = "sstar,audio";
+            interrupts=<GIC_SPI INT_IRQ_BACH IRQ_TYPE_LEVEL_HIGH>;
+           // clocks = <&CLK_au_sys_384>;
+#ifdef CONFIG_CAM_CLK
+            camclk = <CAMCLK_bach>;
+#endif
+            // dmic bck mode
+            dmic-bck-mode = <2>;    //1:2M  2:4M
+            // i2s bck inv
+            i2s-bck-inv = <0>;   //0: normal  1:inv
+            // hpf default level
+            hpf-adc1-dmic2ch-level = <0 0x4>;//1:use this level 0: not use this level; 0xf:hpf level 0~0xf
+
+            keep_adc_power_on = <1>; // 0: disable  1:enable
+            keep_dac_power_on = <0>; // 0: disable  1:enable
+            status = "ok";
+        };
+
+        ive0: ive@0x1F2A4000 {
+            compatible = "sstar,infinity-ive";
+            reg = <0x1F2A4000 0x100>, <0x1F2A4200 0x100>;
+            interrupts = <GIC_SPI INT_IRQ_IVE_INT IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&CLK_ive>;
+            status = "ok";
+        };
+
+        dla {
+            compatible = "sstar,dla";
+            clocks = <&CLK_ipupll_clk>;
+            interrupts = <GIC_SPI INT_IRQ_DLA_TOP_0 IRQ_TYPE_LEVEL_HIGH>;
+            status = "ok";
+        };
+
+        cmdq0 {
+            compatible = "sstar,cmdq0";
+            clocks = <&CLK_mcu>; //for timeout tick
+            interrupts=<GIC_SPI INT_IRQ_CMDQ IRQ_TYPE_LEVEL_HIGH>;
+            status = "ok";
+        };
+
+        cmdq1 {
+            compatible = "sstar,cmdq1";
+            clocks = <&CLK_mcu>; //for timeout tick
+            interrupts=<GIC_SPI INT_IRQ_CMDQ IRQ_TYPE_LEVEL_HIGH>;
+            status = "ok";
+        };
+
+        cmdq2 {
+            compatible = "sstar,cmdq2";
+            clocks = <&CLK_mcu>; //for timeout tick
+            interrupts=<GIC_SPI INT_IRQ_CMDQ IRQ_TYPE_LEVEL_HIGH>;
+            status = "ok";
+        };
+
+        cmdq3 {
+            compatible = "sstar,cmdq3";
+            clocks = <&CLK_mcu>; //for timeout tick
+            interrupts=<GIC_SPI INT_IRQ_CMDQ IRQ_TYPE_LEVEL_HIGH>;
+            status = "ok";
+        };
+
+        jpe0: jpe@0x1F246E00 {
+            compatible = "sstar,cedric-jpe";
+            reg = <0x1F246E00 0x100>;
+            interrupts = <GIC_SPI INT_IRQ_JPE IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&CLK_jpe>;
+            clock-names = "CKG_jpe";
+            interrupt-names = "jpe-irq0";
+            clk-select = <0>; // 0: 480M  1: 432MHz  2: 384MHz  3: 320MHz 4: 288MHz 5:216MHz
+            status = "ok";
+        };
+
+        isp: isp {
+            compatible = "isp";
+            io_phy_addr = <0x1f000000>;
+            banks = <0x1302>;
+            interrupts = <GIC_SPI INT_IRQ_ISP IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&CLK_isp>,<&CLK_fclk1>;
+            status = "ok";
+            clock-frequency-index = <0>;
+        };
+
+        ispalgo: ispalgo {
+            compatible = "sstar,ispalgo";
+            status = "ok";
+        };
+
+        ispmid: ispmid {
+            compatible = "sstar,ispmid";
+            status = "ok";
+        };
+
+        csi: csi {
+            compatible = "sstar,csi";
+            io_phy_addr = <0x1f000000>;
+            atop_banks = <0x153F>;
+            clkgen_banks = <0x1038>;
+            interrupts=  <GIC_SPI INT_IRQ_MIPI_CSI2 IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&CLK_csi0_mac_lptx_top_i>, <&CLK_csi0_mac_top_i>, <&CLK_csi0_ns_top_i>, <&CLK_csi1_mac_lptx_top_i>, <&CLK_csi1_mac_top_i>, <&CLK_csi1_ns_top_i>;
+            status = "ok";
+            /* Config max lane number */
+            csi_sr0_lane_num = <4>;
+            csi_sr2_lane_num = <2>;
+            /* Config lane selection */
+            csi_sr0_lane_select = <3 1 2 4 5>;
+            csi_sr2_lane_select = <0 1 2>;
+            /* Config lane P/N swap */
+            csi_sr0_lane_pn_swap = <0 0 0 0 0>;
+            csi_sr2_lane_pn_swap = <0 0 0>;
+        };
+
+        vif: vif {
+            compatible = "sstar,vif";
+            status = "ok";
+            reg = <0x1F261000 0x600>, <0x1F260400 0x200>, <0x1F260600 0x200>, <0x1F207C00 0x200>, <0x1F207800 0x200>, <0x1F227400 0x200>, <0x1F207000 0x200>, <0x1F207E00 0x200>,<0x1F000000 0x400000>, <0x1F203C00 0x200>;
+            clocks = <&CLK_isp>;
+            interrupts = <GIC_SPI INT_IRQ_VIF IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_ISP_DMA IRQ_TYPE_LEVEL_HIGH>;
+        };
+
+        sensorif: sensorif {
+            compatible = "sstar,sensorif";
+            status = "ok";
+            clocks = <&CLK_sr00_mclk>, <&CLK_sr01_mclk>;
+
+            /* Config sensor 0 pad mux */
+            snr_sr0_mipi_mode         = <2>;
+            snr_sr0_mipi_mclk_mode    = <1>;
+            snr_sr0_rst_gpio          = <76>;
+            snr_sr0_pdn_gpio          = <75>;
+
+            /* Config sensor 2 pad mux */
+            snr_sr2_mipi_mode         = <1>;
+            snr_sr2_mipi_ctrl_mode    = <1>;
+            snr_sr2_mipi_mclk_mode    = <0>;
+
+            /* Config mclk 37.125MHz supported */
+            snr_sr0_mclk_37p125 = <1>;
+            snr_sr1_mclk_37p125 = <1>;
+            snr_sr2_mclk_37p125 = <1>;
+
+            snr0_mipi_i2c = <1>;
+            snr2_mipi_i2c = <2>;
+        };
+
+        venc {
+            compatible = "sstar,venc";
+            reg = <0x1F34D000 0x800>, <0x1F2C5400 0x100>, <0x1F203C00 0x100>, <0x1F207800 0x100>, <0x1F2C5400 0x100>;
+            reg-names = "vpu-bit", "venc-brige", "hw-uart0", "hw-uart1", "venc-gp";
+            interrupts = <GIC_SPI INT_IRQ_MHE_1 IRQ_TYPE_LEVEL_HIGH>;
+            interrupt-parent = <&ms_main_intc>;
+            interrupt-names = "mhe-irq";
+            clocks = <&CLK_vhe>, <&CLK_ven_sc_if>;
+            clock-names = "CKG_venc";
+            status = "ok";
+        };
+
+        scl: scl {
+            compatible = "sstar,scl";
+            clocks = <&CLK_fclk1>, <&CLK_ven_sc_if>, <&CLK_dip>;
+            clock-names = "CLK_fclk1";
+
+            interrupts = <GIC_SPI INT_IRQ_SC_TOP IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI INT_IRQ_DIP0 IRQ_TYPE_LEVEL_HIGH>;
+
+            status = "ok";
+        };
+    };
+};
+

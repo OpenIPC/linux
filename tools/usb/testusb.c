@@ -325,6 +325,7 @@ restart:
 			}
 			printf ("%s test %d --> %d (%s)\n",
 				dev->name, i, errno, buf);
+
 		} else
 			printf ("%s test %d, %4d.%.06d secs\n", dev->name, i,
 				(int) dev->param.duration.tv_sec,
@@ -336,7 +337,10 @@ restart:
 		goto restart;
 
 	close (fd);
-	return arg;
+	if (status < 0)
+		return NULL;
+	else
+		return arg;
 }
 
 static const char *usb_dir_find(void)
