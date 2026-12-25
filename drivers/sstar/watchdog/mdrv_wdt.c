@@ -50,7 +50,7 @@
 #define wdtDbg(...)
 #endif
 #define wdtErr                       printk
-#define OPTIONS                      (WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_PRETIMEOUT)
+#define OPTIONS                      (WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_PRETIMEOUT | WDIOF_MAGICCLOSE)
 #define CONFIG_WATCHDOG_ATBOOT       (0)
 #define CONFIG_WATCHDOG_DEFAULT_TIME (10) // unit=SEC
 #define REPEAT_DELAY                 500  // unit=10ms
@@ -351,6 +351,7 @@ static int sstar_wdt_probe(struct platform_device *pdev)
 
     wdt->dev    = &pdev->dev;
     wdt->margin = CONFIG_WATCHDOG_DEFAULT_TIME;
+    wdt->wdt_device = wdd;
 
     res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
     if (!res)
@@ -374,9 +375,8 @@ static int sstar_wdt_probe(struct platform_device *pdev)
     }
 
     check_osc_clk(wdt);
-    wdd->ops        = &sstar_wdt_ops;
-    wdd->info       = &sstar_wdt_ident;
-    wdt->wdt_device = wdd;
+    wdd->ops  = &sstar_wdt_ops;
+    wdd->info = &sstar_wdt_ident;
 
     platform_set_drvdata(pdev, wdt);
     watchdog_set_drvdata(wdt->wdt_device, wdt);
