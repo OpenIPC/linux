@@ -656,7 +656,8 @@ int msys_user_to_physical(unsigned long addr,unsigned long *phys)
 	}
 	up_read(&current->mm->mmap_sem);
 
-	paddr= page_to_phys(page);
+	paddr = page_to_phys(page) + offset_in_page(addr);
+	put_page(page);
 
 	*phys=paddr;
 //	if(paddr>0x21E00000)
@@ -1612,8 +1613,7 @@ static long msys_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
             if((err=msys_user_to_physical(addr,&paddr)))
                 MSYS_ERROR("IOCTL_MSYS_GET_USER_PAGE error!\n");
-
-            if(copy_to_user((void __user *)arg, (void*)&paddr, sizeof(paddr)))
+            else if (copy_to_user((void __user *)arg, (void*)&paddr, sizeof(paddr)))
             {
                 return -EFAULT;
             }
