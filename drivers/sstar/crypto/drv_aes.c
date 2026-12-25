@@ -287,13 +287,22 @@ void disableClock(void)
 #endif
 }
 
+static struct device_node *rng_node(void)
+{
+    static struct device_node *node;
+
+    if (!node)
+        node = of_find_compatible_node(NULL, NULL, "sstar,rng");
+    return node;
+}
+
 void enableRngClock(void)
 {
 #ifdef CONFIG_CAM_CLK
     int  num_parents, i;
     int *rng_clks;
 
-    if (of_find_property(psg_mdrv_rng->dev.of_node, "camclk", &num_parents))
+    if (of_find_property(rng_node(), "camclk", &num_parents))
     {
         num_parents /= sizeof(int);
         // printk( "[%s] Number : %d\n", __func__, num_parents);
@@ -311,7 +320,7 @@ void enableRngClock(void)
         for (i = 0; i < num_parents; i++)
         {
             rng_clks[i] = 0;
-            of_property_read_u32_index(psg_mdrv_rng->dev.of_node, "camclk", i, &rng_clks[i]);
+            of_property_read_u32_index(rng_node(), "camclk", i, &rng_clks[i]);
             if (!rng_clks[i])
             {
                 printk("[%s] Fail to get clk!\n", __func__);
@@ -331,7 +340,7 @@ void enableRngClock(void)
 #else
     int          num_parents = 0, i = 0;
     struct clk **random_clks;
-    num_parents = of_clk_get_parent_count(psg_mdrv_rng->dev.of_node);
+    num_parents = of_clk_get_parent_count(rng_node());
     if (num_parents > 0)
     {
         random_clks = kzalloc((sizeof(struct clk *) * num_parents), GFP_KERNEL);
@@ -343,7 +352,7 @@ void enableRngClock(void)
         // enable all clk
         for (i = 0; i < num_parents; i++)
         {
-            random_clks[i] = of_clk_get(psg_mdrv_rng->dev.of_node, i);
+            random_clks[i] = of_clk_get(rng_node(), i);
 
             clk_set_rate(random_clks[i], 480000000);
             if (IS_ERR(random_clks[i]))
@@ -368,7 +377,7 @@ void disableRngClock(void)
 #ifdef CONFIG_CAM_CLK
     int  num_parents, i;
     int *rng_clks;
-    if (of_find_property(psg_mdrv_rng->dev.of_node, "camclk", &num_parents))
+    if (of_find_property(rng_node(), "camclk", &num_parents))
     {
         num_parents /= sizeof(int);
         // printk( "[%s] Number : %d\n", __func__, num_parents);
@@ -384,7 +393,7 @@ void disableRngClock(void)
         }
         for (i = 0; i < num_parents; i++)
         {
-            of_property_read_u32_index(psg_mdrv_rng->dev.of_node, "camclk", i, &rng_clks[i]);
+            of_property_read_u32_index(rng_node(), "camclk", i, &rng_clks[i]);
             if (!rng_clks[i])
             {
                 printk("[%s] Fail to get clk!\n", __func__);
@@ -408,7 +417,7 @@ void disableRngClock(void)
 
     struct clk **random_clks;
 
-    num_parents = of_clk_get_parent_count(psg_mdrv_rng->dev.of_node);
+    num_parents = of_clk_get_parent_count(rng_node());
     if (num_parents > 0)
     {
         random_clks = kzalloc((sizeof(struct clk *) * num_parents), GFP_KERNEL);
@@ -422,7 +431,7 @@ void disableRngClock(void)
         // disable all clk
         for (i = 0; i < num_parents; i++)
         {
-            random_clks[i] = of_clk_get(psg_mdrv_rng->dev.of_node, i);
+            random_clks[i] = of_clk_get(rng_node(), i);
             if (IS_ERR(random_clks[i]))
             {
                 printk("[RNG] Fail to get clk!\n");
@@ -469,7 +478,8 @@ static irqreturn_t aes_dma_interrupt(int irq, void *argu)
 
 int sstar_aes_crypt_pub(struct sstar_aes_op *op, u64 in_addr, u64 out_addr)
 {
-    unsigned long start = 0, err = 0;
+    unsigned long start = 0;
+    int           err   = 0;
     unsigned long timeout;
     unsigned int  wait_min = 0, wait_max = 0;
     int           bIn_atomic = 0;
@@ -580,7 +590,7 @@ int sstar_aes_crypt_pub(struct sstar_aes_op *op, u64 in_addr, u64 out_addr)
     {
         if (!wait_for_completion_timeout(&_mdmadone, msecs_to_jiffies(LOOP_CNT)))
         {
-            err = -1;
+            err = -ETIMEDOUT;
         }
     }
     else
@@ -600,7 +610,7 @@ int sstar_aes_crypt_pub(struct sstar_aes_op *op, u64 in_addr, u64 out_addr)
         {
             if (time_after_eq(jiffies, timeout))
             {
-                err = -1;
+                err = -ETIMEDOUT;
                 break;
             }
             /* CAUTION: In crypto test self task, crypto_ecb_crypt use atomic operation kmap_atomic that make BUG()*/
@@ -690,7 +700,7 @@ static void sstar_encrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
 
     if (gbSupportAES256 || op->keylen == AES_KEYSIZE_128)
     {
-        spin_lock(&crypto_lock);
+        spin_lock_bh(&crypto_lock);
 
         op->src   = (void *)in;
         op->dst   = (void *)out;
@@ -704,7 +714,7 @@ static void sstar_encrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
             printk("[AESDMA][%s] sstar_aes_crypt return err:%d!\n", __FUNCTION__, ret);
         }
 
-        spin_unlock(&crypto_lock);
+        spin_unlock_bh(&crypto_lock);
         return;
     }
     /*
@@ -721,7 +731,7 @@ static void sstar_decrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
 
     if (gbSupportAES256 || op->keylen == AES_KEYSIZE_128)
     {
-        spin_lock(&crypto_lock);
+        spin_lock_bh(&crypto_lock);
 
         op->src   = (void *)in;
         op->dst   = (void *)out;
@@ -735,7 +745,7 @@ static void sstar_decrypt(struct crypto_tfm *tfm, u8 *out, const u8 *in)
             printk("[AESDMA][%s] sstar_aes_crypt return err:%d!\n", __FUNCTION__, ret);
         }
 
-        spin_unlock(&crypto_lock);
+        spin_unlock_bh(&crypto_lock);
         return;
     }
     /*
@@ -793,9 +803,9 @@ static int sstar_cbc_decrypt(struct skcipher_request *req)
         return 0;
     }
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -828,7 +838,7 @@ static int sstar_cbc_decrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] sstar_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -843,7 +853,7 @@ static int sstar_cbc_decrypt(struct skcipher_request *req)
     }
 finish:
 
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
@@ -864,9 +874,9 @@ static int sstar_cbc_encrypt(struct skcipher_request *req)
     }
 
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -898,7 +908,7 @@ static int sstar_cbc_encrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] sstar_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -915,7 +925,7 @@ static int sstar_cbc_encrypt(struct skcipher_request *req)
     }
 
 finish:
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
@@ -936,9 +946,9 @@ static int sstar_ecb_decrypt(struct skcipher_request *req)
     }
 
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -956,7 +966,7 @@ static int sstar_ecb_decrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] sstar_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -970,7 +980,7 @@ static int sstar_ecb_decrypt(struct skcipher_request *req)
     }
 finish:
 
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 static int sstar_ecb_encrypt(struct skcipher_request *req)
@@ -990,9 +1000,9 @@ static int sstar_ecb_encrypt(struct skcipher_request *req)
     }
 
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while ((nbytes = walk.nbytes))
     {
@@ -1010,7 +1020,7 @@ static int sstar_ecb_encrypt(struct skcipher_request *req)
         if (ret < 0)
         {
             printk("[AESDMA][%s] sstar_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
 
@@ -1025,7 +1035,7 @@ static int sstar_ecb_encrypt(struct skcipher_request *req)
 
 finish:
 
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
@@ -1047,9 +1057,9 @@ static int sstar_ctr_encrypt(struct skcipher_request *req)
         return 0;
     }
     memset(&walk, 0, sizeof(walk));
-    spin_lock(&crypto_lock);
+    spin_lock_bh(&crypto_lock);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = skcipher_walk_virt(&walk, req, true);
 
     while (walk.nbytes >= AES_BLOCK_SIZE)
     {
@@ -1065,7 +1075,7 @@ static int sstar_ctr_encrypt(struct skcipher_request *req)
         ret = sstar_aes_crypt(op);
         if (ret < 0)
         {
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
         nbytes = walk.nbytes - ret; // the remain data
@@ -1103,7 +1113,7 @@ static int sstar_ctr_encrypt(struct skcipher_request *req)
         ret      = sstar_aes_crypt(op);
         if (ret < 0)
         {
-            err = ret;
+            err = skcipher_walk_done(&walk, ret);
             goto finish;
         }
         nbytes = walk.nbytes - ret;
@@ -1118,7 +1128,7 @@ static int sstar_ctr_encrypt(struct skcipher_request *req)
 
 finish:
 
-    spin_unlock(&crypto_lock);
+    spin_unlock_bh(&crypto_lock);
     return err;
 }
 
