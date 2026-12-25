@@ -2234,14 +2234,14 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
     {
         size_t len;
         int error = 0;
-        char name[15];
-        unsigned int size;
+        char name[16] = "";
+        unsigned int size = 0;
         const char *str = buf;
         MSYS_DMEM_INFO mem_info;
         memset(mem_info.name,0,16);
         mem_info.phys=0;
         /* parsing input data */
-        sscanf(buf, "%s %d", name, &size);
+        sscanf(buf, "%15s %d", name, &size);
 
         printk("%s\n", name);
         printk("%d\n", size);
@@ -2842,7 +2842,7 @@ static ssize_t perf_test_memcpy(const char* buf, size_t n)
 
     bufInfo bufInfoDst = {0} , bufInfoSrc = {0};
 
-    sscanf(buf, "%s %d %s %d %d %d %d", dst, &bufInfoDst.bCache, src, &bufInfoSrc.bCache, &iteration, &size, &scheme);
+    sscanf(buf, "%15s %d %15s %d %d %d %d", dst, &bufInfoDst.bCache, src, &bufInfoSrc.bCache, &iteration, &size, &scheme);
     printk("INPUT: %s %d %s %d %d %d %d\n", dst, bufInfoDst.bCache, src, bufInfoSrc.bCache, iteration, size, scheme);
 
     if (0 == strcasecmp(dst, STR_IMI))
@@ -2980,7 +2980,7 @@ static ssize_t perf_test_cache(const char* buf, size_t n)
     void* pBuf;
     dma_addr_t phys_addr;
 
-    sscanf(buf, "%s %d %d", t1, &s32BufSize, &max_loop);
+    sscanf(buf, "%15s %d %d", t1, &s32BufSize, &max_loop);
     perf_test_malloc(&pBuf, &phys_addr, s32BufSize, 1);
     if (NULL == pBuf)
     {
@@ -3287,7 +3287,7 @@ static ssize_t perf_test_all(const char* buf, size_t n)
         printk("[%s][%d] kzalloc fail with size %d\n", __FUNCTION__, __LINE__, FILEBUF_SIZE);
         return n;
     }
-    sscanf(buf, "%s %s", temp, filename_org);
+    sscanf(buf, "%7s %127s", temp, filename_org);
 #if 1
     // cpu information
     strcpy(filename, filename_org);
@@ -3432,7 +3432,7 @@ static ssize_t perf_test_show(struct device *dev, struct device_attribute *attr,
 static ssize_t perf_test_entry(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
 {
     unsigned char token[16];
-    sscanf(buf, "%s", token);
+    sscanf(buf, "%15s", token);
     if (0 == strcasecmp(token, STR_CPUINFO))
     {
         return perf_test_cpuinfo(buf, n);
@@ -3480,10 +3480,10 @@ static ssize_t miu_protect_entry(struct device *dev, struct device_attribute *at
 
     unsigned char token[16];
 
-    sscanf(buf, "%s", token);
+    sscanf(buf, "%15s", token);
     if (0 == strcasecmp(token, "set"))
     {
-        sscanf(buf, "%s %hhu %hu %llx %llx %hhu", token, &u8Blockx, &u8ProtectId[0], &u64BusStart, &u64BusEnd, &bSetFlag);
+        sscanf(buf, "%15s %hhu %hu %llx %llx %hhu", token, &u8Blockx, &u8ProtectId[0], &u64BusStart, &u64BusEnd, &bSetFlag);
 
         printk("%s(%d) INPUT: (u8Blockx,u8ProtectId,u64BusStart,u64BusEnd,bSetFlag)=(%hhu,%hu,0x%08llx,0x%08llx,%hhu)\n", __FUNCTION__, __LINE__, u8Blockx, u8ProtectId[0], u64BusStart, u64BusEnd, bSetFlag);
 
@@ -3496,7 +3496,7 @@ static ssize_t miu_protect_entry(struct device *dev, struct device_attribute *at
     else if (0 == strcasecmp(token, "test"))
     {
         unsigned int* _va;
-        sscanf(buf, "%s %llx", token, &u64BusStart);
+        sscanf(buf, "%15s %llx", token, &u64BusStart);
 
         _va = ioremap((unsigned int)u64BusStart, 0x1000);
         printk("%s(%d) Write: MIU @ 0x%08llx, VA @ 0x%08x\n", __FUNCTION__, __LINE__, u64BusStart, (unsigned int)_va);
@@ -3505,7 +3505,7 @@ static ssize_t miu_protect_entry(struct device *dev, struct device_attribute *at
     }
     else if (0 == strcasecmp(token, "test1"))
     {
-        sscanf(buf, "%s %llx", token, &u64BusStart);
+        sscanf(buf, "%15s %llx", token, &u64BusStart);
 
         printk("%s(%d) Write: MIU @ 0x%08llx\n", __FUNCTION__, __LINE__, u64BusStart);
 
