@@ -497,8 +497,10 @@ static int infinity_cbc_decrypt(struct blkcipher_desc *desc,
 	memset(&walk, 0, sizeof(walk));
 
     AESDMA_DBG("%s %d\n",__FUNCTION__,__LINE__);
-    if (unlikely(op->keylen != AES_KEYSIZE_128))
+    if (unlikely(op->keylen != AES_KEYSIZE_128)) {
+        mutex_unlock(&_mtcrypto_lock);
         return fallback_blk_dec(desc, dst, src, nbytes);
+    }
     blkcipher_walk_init(&walk, dst, src, nbytes);
     err = blkcipher_walk_virt(desc, &walk);
 
@@ -545,8 +547,10 @@ static int infinity_cbc_encrypt(struct blkcipher_desc *desc,
 
     AESDMA_DBG("%s name %s\n",__FUNCTION__,desc->tfm->base.__crt_alg->cra_name);
 
-    if (unlikely(op->keylen != AES_KEYSIZE_128))
-        return fallback_blk_dec(desc, dst, src, nbytes);
+    if (unlikely(op->keylen != AES_KEYSIZE_128)) {
+        mutex_unlock(&_mtcrypto_lock);
+        return fallback_blk_enc(desc, dst, src, nbytes);
+    }
     blkcipher_walk_init(&walk, dst, src, nbytes);
     err = blkcipher_walk_virt(desc, &walk);
 
@@ -595,8 +599,10 @@ static int infinity_ecb_decrypt(struct blkcipher_desc *desc,
 
     AESDMA_DBG("%s name %s\n",__FUNCTION__,desc->tfm->base.__crt_alg->cra_name);
 
-    if (unlikely(op->keylen != AES_KEYSIZE_128))
+    if (unlikely(op->keylen != AES_KEYSIZE_128)) {
+        mutex_unlock(&_mtcrypto_lock);
         return fallback_blk_dec(desc, dst, src, nbytes);
+    }
     blkcipher_walk_init(&walk, dst, src, nbytes);
     err = blkcipher_walk_virt(desc, &walk);
 
@@ -640,8 +646,10 @@ static int infinity_ecb_encrypt(struct blkcipher_desc *desc,
 
     AESDMA_DBG("%s name %s\n",__FUNCTION__,desc->tfm->base.__crt_alg->cra_name);
 
-    if (unlikely(op->keylen != AES_KEYSIZE_128))
+    if (unlikely(op->keylen != AES_KEYSIZE_128)) {
+        mutex_unlock(&_mtcrypto_lock);
         return fallback_blk_enc(desc, dst, src, nbytes);
+    }
 
     blkcipher_walk_init(&walk, dst, src, nbytes);
     err = blkcipher_walk_virt(desc, &walk);
@@ -690,8 +698,10 @@ static int infinity_ctr_encrypt(struct blkcipher_desc *desc,
     AESDMA_DBG("%s name %s\n",__FUNCTION__,desc->tfm->base.__crt_alg->cra_name);
 
 
-    if (unlikely(op->keylen != AES_KEYSIZE_128))
+    if (unlikely(op->keylen != AES_KEYSIZE_128)) {
+        mutex_unlock(&_mtcrypto_lock);
         return fallback_blk_dec(desc, dst, src, nbytes);
+    }
     blkcipher_walk_init(&walk, dst, src, nbytes);
     err = blkcipher_walk_virt(desc, &walk);
 
