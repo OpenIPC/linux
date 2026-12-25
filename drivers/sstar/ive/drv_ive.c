@@ -597,8 +597,43 @@ ive_file_data* ive_drv_post_process(ive_drv_handle *handle)
     } else {
         IVE_MSG(IVE_MSG_DBG, "process: 0x%p, 0x%p, 0x%p\n", next_file_data->ioc_config.input.address[0], next_file_data->ioc_config.input.address[1], next_file_data->ioc_config.output.address[2]);
         next_file_data->state = IVE_FILE_STATE_PROCESSING;
+        handle->dev_state = IVE_DRV_STATE_PROCESSING;
         ive_drv_start(handle, &next_file_data->ioc_config);
     }
 
     return previous_file_data;
+}
+
+/*******************************************************************************************************************
+ * ive_drv_cancel
+ *   Drop the request of a file, and reset the HW if it is working on it
+ *
+ * Parameters:
+ *   handle: device handle
+ *   file_data: File data of IVE driver
+ *
+ * Return:
+ *   true if there was a request
+ */
+bool ive_drv_cancel(ive_drv_handle *handle, ive_file_data *file_data)
+{
+    ive_request_data *list_data, *tmp;
+
+    if (drv_ive_get_request(handle) == file_data) {
+        ive_hal_sw_reset(&handle->hal_handle);
+        ive_drv_post_process(handle);
+        return true;
+    }
+
+    list_for_each_entry_safe(list_data, tmp, &handle->request_list, list)
+    {
+        if (list_data->file_data == file_data)
+        {
+            list_del(&list_data->list);
+            devm_kfree(&handle->pdev->dev, list_data);
+            return true;
+        }
+    }
+
+    return false;
 }
