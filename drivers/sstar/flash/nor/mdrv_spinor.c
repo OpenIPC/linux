@@ -155,11 +155,26 @@ static u8 drv_spinor_use_ext(struct spinor_handle *handle, u8 ext)
         }
     } while (u8_retry--);
 
-    if (ext != 0xFF)
-    {
+    if (ext)
         flash_impl_printf("[FLASH] Set ext address register fail, retry 5\n");
+
+    return ERR_SPINOR_DEVICE_FAILURE;
+}
+
+static u8 drv_spinor_select_ext(struct spinor_handle *handle, u32 address)
+{
+    u8 ext = (address < SPI_NOR_16MB) ? 0 : 1;
+
+    if (ext == handle->ext_addr)
+        return ERR_SPINOR_SUCCESS;
+
+    if (ERR_SPINOR_SUCCESS != drv_spinor_use_ext(handle, ext) && ext)
+    {
+        handle->ext_addr = 0xFF;
         return ERR_SPINOR_DEVICE_FAILURE;
     }
+
+    handle->ext_addr = ext;
 
     return ERR_SPINOR_SUCCESS;
 }
@@ -226,24 +241,11 @@ static u8 drv_spinor_write_status(struct spinor_handle *handle, u8 cmd, u8 *psta
 
 static u8 drv_spinor_erase(struct spinor_handle *handle, u8 command, u32 address)
 {
-    u8 ext_addr = 0;
-
     do
     {
-        if (handle->order.address_byte != 4)
+        if (handle->order.address_byte != 4 && ERR_SPINOR_SUCCESS != drv_spinor_select_ext(handle, address))
         {
-            ext_addr = (address < SPI_NOR_16MB) ? 0 : 1;
-
-            if (ext_addr != handle->ext_addr)
-            {
-                if (ERR_SPINOR_SUCCESS != drv_spinor_use_ext(handle, ext_addr))
-                {
-                    handle->ext_addr = 0xFF;
-                    break;
-                }
-
-                handle->ext_addr = ext_addr;
-            }
+            break;
         }
 
         if (ERR_SPINOR_SUCCESS != drv_spinor_write_enable(handle)
@@ -711,9 +713,26 @@ u8 mdrv_spinor_unlock_whole_flash(struct spinor_handle *handle)
     return ERR_SPINOR_SUCCESS;
 }
 
+int mdrv_spinor_set_bank(void *priv, u8 bank)
+{
+    struct spinor_handle *handle = priv;
+
+    if (drv_spinor_use_ext(handle, bank) != ERR_SPINOR_SUCCESS)
+        return -EIO;
+
+    handle->ext_addr = 0;
+    return 0;
+}
+
+int mdrv_spinor_get_bank(void *priv)
+{
+    u8 bank;
+
+    return drv_spinor_complete_read_status(priv, SPI_NOR_CMD_RDEAR, &bank, 1) == ERR_SPINOR_SUCCESS ? bank : -EIO;
+}
+
 u8 mdrv_spinor_read(struct spinor_handle *handle, u32 address, u8 *data, u32 size)
 {
-    u8  ext_addr = 0;
     u32 read_size;
 
     while (0 != size)
@@ -727,17 +746,9 @@ u8 mdrv_spinor_read(struct spinor_handle *handle, u32 address, u8 *data, u32 siz
                 read_size = size;
             }
 
-            ext_addr = (address < SPI_NOR_16MB) ? 0 : 1;
-
-            if (ext_addr != handle->ext_addr)
+            if (ERR_SPINOR_SUCCESS != drv_spinor_select_ext(handle, address))
             {
-                if (ERR_SPINOR_SUCCESS != drv_spinor_use_ext(handle, ext_addr))
-                {
-                    handle->ext_addr = 0xFF;
-                    break;
-                }
-
-                handle->ext_addr = ext_addr;
+                break;
             }
         }
         else
@@ -763,7 +774,6 @@ u8 mdrv_spinor_read(struct spinor_handle *handle, u32 address, u8 *data, u32 siz
 
 u8 mdrv_spinor_program(struct spinor_handle *handle, u32 address, u8 *data, u32 size)
 {
-    u8             ext_addr   = 0;
     u16            write_size = 0;
     spinor_info_t *info       = NULL;
 
@@ -781,20 +791,9 @@ u8 mdrv_spinor_program(struct spinor_handle *handle, u32 address, u8 *data, u32 
             write_size = size;
         }
 
-        if (handle->order.address_byte != 4)
+        if (handle->order.address_byte != 4 && ERR_SPINOR_SUCCESS != drv_spinor_select_ext(handle, address))
         {
-            ext_addr = (address < SPI_NOR_16MB) ? 0 : 1;
-
-            if (ext_addr != handle->ext_addr)
-            {
-                if (ERR_SPINOR_SUCCESS != drv_spinor_use_ext(handle, ext_addr))
-                {
-                    handle->ext_addr = 0xFF;
-                    return ERR_SPINOR_DEVICE_FAILURE;
-                }
-
-                handle->ext_addr = ext_addr;
-            }
+            return ERR_SPINOR_DEVICE_FAILURE;
         }
 
         if (ERR_SPINOR_SUCCESS != drv_spinor_write_enable(handle))
@@ -894,6 +893,8 @@ EXPORT_SYMBOL_GPL(mdrv_spinor_hardware_init);
 EXPORT_SYMBOL_GPL(mdrv_spinor_reset);
 EXPORT_SYMBOL_GPL(mdrv_spinor_is_nri_match);
 EXPORT_SYMBOL_GPL(mdrv_spinor_unlock_whole_flash);
+EXPORT_SYMBOL_GPL(mdrv_spinor_set_bank);
+EXPORT_SYMBOL_GPL(mdrv_spinor_get_bank);
 EXPORT_SYMBOL_GPL(mdrv_spinor_read);
 EXPORT_SYMBOL_GPL(mdrv_spinor_program);
 EXPORT_SYMBOL_GPL(mdrv_spinor_erase);

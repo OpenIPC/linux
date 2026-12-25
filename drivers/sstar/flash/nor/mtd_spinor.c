@@ -34,6 +34,7 @@
 #include <drv_flash_os_impl.h>
 #include <mdrv_spinor.h>
 #include <cis.h>
+#include "nor-bank.h"
 
 #define FLASH_DBG 0
 
@@ -333,10 +334,12 @@ static int sstar_spinor_probe(struct platform_device *pdev)
         spinor_chip->mtd.writesize    = 1;
         spinor_chip->mtd.writebufsize = spinor_chip->mtd.writesize;
         spinor_chip->mtd.flags        = MTD_CAP_NORFLASH;
-        spinor_chip->mtd.size         = st_flash_nor_info.capacity;
+        spinor_chip->mtd.size         = nor_bank_size(st_flash_nor_info.capacity, &spinor_chip->handle,
+                                                      mdrv_spinor_set_bank, mdrv_spinor_get_bank);
         spinor_chip->mtd._erase       = sstar_spinor_erase;
         spinor_chip->mtd._read        = sstar_spinor_read;
         spinor_chip->mtd._write       = sstar_spinor_write;
+        nor_bank_init(&spinor_chip->mtd);
         spinor_chip->mtd.erasesize    = mdrv_spinor_erase_size(&spinor_chip->handle);
         spi_nor_msg(KERN_DEBUG
                     "mtd .name = %s, .size = 0x%.8x (%uMiB)\n"
