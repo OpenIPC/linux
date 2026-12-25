@@ -87,12 +87,12 @@ extern U8_T  gu8_SlotTuningSts[SDMMC_NUM_TOTAL];
 
 // Trace Funcion
 //-----------------------------------------------------------------------------------------------------------
+#define pr_sd_err(fmt, arg...)  CamOsPrintf(KERN_ERR fmt, ##arg)
+#define pr_sd_warn(fmt, arg...) CamOsPrintf(KERN_WARNING fmt, ##arg)
 #if (EN_SDMMC_TRFUNC)
-#define pr_sd_err(fmt, arg...)  CamOsPrintf(KERN_EMERG fmt, ##arg)
 #define pr_sd_main(fmt, arg...) CamOsPrintf(KERN_EMERG fmt, ##arg)
 #define pr_sd_dbg(fmt, arg...)  CamOsPrintf(KERN_EMERG fmt, ##arg)
 #else
-#define pr_sd_err(fmt, arg...)  CamOsPrintf(KERN_EMERG fmt, ##arg)
 #define pr_sd_main(fmt, arg...) // CamOsPrintf(fmt, ##arg)
 #define pr_sd_dbg(fmt, arg...)  // CamOsPrintf(KERN_EMERG fmt, ##arg)
 #endif
@@ -576,6 +576,27 @@ static BOOL_T _PassPrintCMD(SlotEmType eSlot, U8_T u32Cmd, U32_T u32Arg, BOOL_T 
 }
 
 //------------------------------------------------------------------------------------------------
+static BOOL_T _IsDetectNoRsp(struct mmc_host *p_mmc_host, U8_T u8Cmd, U32_T u32Arg, RspErrEmType eErr)
+{
+#if (D_OS == D_OS__LINUX)
+    if (p_mmc_host->card || (U16_T)eErr != EV_STS_NORSP)
+        return (FALSE);
+
+    switch (u8Cmd)
+    {
+        case MMC_SEND_OP_COND:
+        case SD_IO_SEND_OP_COND:
+        case SD_IO_RW_DIRECT:
+            return (TRUE);
+        case MMC_APP_CMD:
+            return (u32Arg == 0);
+    }
+#endif
+
+    return (FALSE);
+}
+
+//------------------------------------------------------------------------------------------------
 static int _RequestEndProcess(CmdEmType eCmdType, RspErrEmType eErrType, IpOrder eIP, struct mmc_data *data)
 {
     int          nErr = 0;
@@ -589,7 +610,7 @@ static int _RequestEndProcess(CmdEmType eCmdType, RspErrEmType eErrType, IpOrder
     else
     {
         pr_sd_main("=> (Err: 0x%04X)", (U16_T)eErrType);
-        nErr = (U32_T)eErrType;
+        nErr = -EIO;
 
         eErrGrp = Hal_SDMMC_ErrGroup(eErrType);
 
@@ -820,10 +841,14 @@ LABEL_SD_ERR:
     if (!data && cmd->error && !_PassPrintCMD(eSlot, u8CMD, u32Arg, bSDIODev))
     {
         // Cmd Err but Pass Print Some Cmds
-        if (cmd->error == -EILSEQ && !(u8CMD == 13 && gu8_SlotTuningSts[eIP] == 1))
+        if (_IsDetectNoRsp(p_mmc_host, u8CMD, u32Arg, eErr))
         {
-            pr_sd_err(">> [sdmmc_%u] Warn: #Cmd_%u (0x%08X)=>(E: 0x%04X)(S: 0x%08X)__(L:%u)\n", eSlot, u8CMD, u32Arg,
-                      (U16_T)eErr, cmd->resp[0], eRspSt->u32ErrLine);
+            CamOsPrintf(KERN_DEBUG ">> [sdmmc_%u] no answer to #Cmd_%u\n", eSlot, u8CMD);
+        }
+        else if (cmd->error == -EILSEQ && !(u8CMD == 13 && gu8_SlotTuningSts[eIP] == 1))
+        {
+            pr_sd_warn(">> [sdmmc_%u] Warn: #Cmd_%u (0x%08X)=>(E: 0x%04X)(S: 0x%08X)__(L:%u)\n", eSlot, u8CMD, u32Arg,
+                       (U16_T)eErr, cmd->resp[0], eRspSt->u32ErrLine);
         }
         else
         {
@@ -836,9 +861,9 @@ LABEL_SD_ERR:
         // Data Err
         if (data->error == -EILSEQ && !(u8CMD == 13 && gu8_SlotTuningSts[eIP] == 1))
         {
-            pr_sd_err(">> [sdmmc_%u] Warn: #Cmd_%u (0x%08X)=>(E: 0x%04X)(S: 0x%08X)__(L:%u)(B:%u/%u)(I:%u/%u)\n", eSlot,
-                      u8CMD, u32Arg, (U16_T)eErr, cmd->resp[0], eRspSt->u32ErrLine, u16SubBlkCnt, u16BlkCnt, u16Idx,
-                      u16ProcCnt);
+            pr_sd_warn(">> [sdmmc_%u] Warn: #Cmd_%u (0x%08X)=>(E: 0x%04X)(S: 0x%08X)__(L:%u)(B:%u/%u)(I:%u/%u)\n", eSlot,
+                       u8CMD, u32Arg, (U16_T)eErr, cmd->resp[0], eRspSt->u32ErrLine, u16SubBlkCnt, u16BlkCnt, u16Idx,
+                       u16ProcCnt);
         }
         else
         {
