@@ -25,6 +25,8 @@ s32 CamI2cOpen(tI2cHandle *pHandle, u8 nPortNum)
 
 #elif defined(__KERNEL__)
     pHandle->pAdapter = (void *)i2c_get_adapter(nPortNum);
+    if (!pHandle->pAdapter)
+        return -ENODEV;
 
 #endif
     return 0;
@@ -36,6 +38,9 @@ s32 CamI2cTransfer(tI2cHandle *pHandle, tI2cMsg *pMsg, u32 nMsgNum)
     return ms_i2c_xfer_common(pHandle->nPortNum, pMsg, nMsgNum);
 
 #elif defined(__KERNEL__)
+    if (!pHandle->pAdapter)
+        return -ENODEV;
+
     return i2c_transfer((struct i2c_adapter *)pHandle->pAdapter, pMsg, nMsgNum);
 
 #endif
@@ -47,6 +52,11 @@ s32 CamI2cClose(tI2cHandle *pHandle)
     pHandle->nPortNum = (-1);
 
 #elif defined(__KERNEL__)
+    if (pHandle->pAdapter)
+    {
+        i2c_put_adapter((struct i2c_adapter *)pHandle->pAdapter);
+        pHandle->pAdapter = NULL;
+    }
 
 #endif
     return 0;
