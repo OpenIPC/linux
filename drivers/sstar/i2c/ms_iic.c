@@ -167,6 +167,8 @@ bool _MDrv_HWI2C_ReadBytes(u8 u8Port, u16 u16SlaveCfg, u32 uAddrCnt, u8 *pRegAdd
 
     if(g_bDMAEnable[u8Port])
     {
+        if (uSize > HWI2C_DMA_BUF_SIZE)
+            return FALSE;
         _geState = E_HWI2C_DMA_READ_DATA;
         return HAL_HWI2C_DMA_ReadBytes(u16Offset, u16SlaveCfg, uAddrCnt, pRegAddr, uSize, pData);
     }
@@ -295,6 +297,8 @@ bool _MDrv_HWI2C_WriteBytes(u8 u8Port, u16 u16SlaveCfg, u32 uAddrCnt, u8 *pRegAd
 
     if(g_bDMAEnable[u8Port])
     {
+        if (uSize > HWI2C_DMA_BUF_SIZE)
+            return FALSE;
         _geState = E_HWI2C_DMA_WRITE_DATA;
         return HAL_HWI2C_DMA_WriteBytes(u16Offset, u16SlaveCfg, uAddrCnt, pRegAddr, uSize, pData);
     }
@@ -1316,6 +1320,12 @@ s32 ms_i2c_xfer_common(u8 u8Port, tI2cMsg *pmsg, int length)
     {
         // HWI2C_DBG_ERR("Port index error!\n");
         return I2C_FAIL;
+    }
+
+    for(i = 0; i < length; i++)
+    {
+        if(g_bDMAEnable[u8Port] && pmsg[i].len > HWI2C_DMA_BUF_SIZE)
+            return I2C_TOO_LONG;
     }
 
     CamOsMutexLock(&i2cMutex[u8Port]);

@@ -271,6 +271,7 @@ typedef struct _I2C_DMA
     u8  *i2c_virt_addr;
 }I2C_DMA;
 
+#define HWI2C_DMA_BUF_SIZE 4096
 extern I2C_DMA HWI2C_DMA[HWI2C_PORTM];
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -300,6 +301,7 @@ bool MDrv_HWI2C_CheckAbility(HWI2C_DMA_HW_FEATURE etype,ms_i2c_feature_fp *fp);
 #define I2C_SUCCESS 0
 #define I2C_FAIL (-1)
 #define I2C_TIMEOUT (-2)
+#define I2C_TOO_LONG (-3)
 
 #endif // _DRV_IIC_H_
 

@@ -197,12 +197,12 @@ static long i2c_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 
 void *MDrv_HWI2C_DMA_Alloc(I2C_DMA *dma, int i2cgroup)
 {
-    return dma_alloc_coherent(NULL, 4096, &dma[i2cgroup].i2c_dma_addr, GFP_KERNEL);
+    return dma_alloc_coherent(NULL, HWI2C_DMA_BUF_SIZE, &dma[i2cgroup].i2c_dma_addr, GFP_KERNEL);
 }
 
 void MDrv_HWI2C_DMA_DeAlloc(I2C_DMA *dma, int i2cgroup)
 {
-    dma_free_coherent(NULL, 4096, dma->i2c_virt_addr, dma->i2c_dma_addr);
+    dma_free_coherent(NULL, HWI2C_DMA_BUF_SIZE, dma->i2c_virt_addr, dma->i2c_dma_addr);
 }
 
 /*
@@ -241,6 +241,9 @@ ms_i2c_xfer(struct i2c_adapter *padap, struct i2c_msg *pmsg, int length)
         break;
         case I2C_TIMEOUT:
             ret = -ETIMEDOUT;
+        break;
+        case I2C_TOO_LONG:
+            ret = -EOPNOTSUPP;
         break;
         default:
         break;
