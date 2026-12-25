@@ -3878,7 +3878,7 @@ static S32 HalPadSetMode_MISC(U32 u32PadID, U32 u32Mode)
 S32 HalPadSetVal(U32 u32PadID, U32 u32Mode)
 {
     if (FALSE == _HalCheckPin(u32PadID)) {
-        return FALSE;
+        return -1;
     }
     if(u32PadID >= PAD_ETH_RN && u32PadID <= PAD_DP_P1)
     {

@@ -1659,13 +1659,13 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
         size_t len;
         int error = 0;
         char name[32];
-        unsigned int size;
+        unsigned int size = 0;
         const char *str = buf;
         MSYS_DMEM_INFO mem_info;
         memset(mem_info.name,0,32);
         mem_info.phys=0;
         /* parsing input data */
-        sscanf(buf, "%s %d", name, &size);
+        sscanf(buf, "%31s %d", name, &size);
 
         while (*str && !isspace(*str)) str++;
 
@@ -2486,7 +2486,11 @@ static ssize_t mux_verify_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if(sscanf(buf, "%d %d", &gpioid, &padmode) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, padmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, padmode_str) != 2)
+            {
+                scnprintf(mux_string, sizeof(mux_string), "Format Invalid\n");
+                return n;
+            }
             gpioid = MDrv_GPIO_NameToNum(gpioid_str);
             if(gpioid < 0)
             {
@@ -2544,7 +2548,11 @@ static ssize_t mux_modify_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if(sscanf(buf, "%d %d", &gpioid, &padmode) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, padmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, padmode_str) != 2)
+            {
+                scnprintf(mux_string, sizeof(mux_string), "Format Invalid\n");
+                return n;
+            }
             gpioid = MDrv_GPIO_NameToNum(gpioid_str);
             if(gpioid < 0)
             {
@@ -2559,7 +2567,11 @@ static ssize_t mux_modify_store(struct device *dev, struct device_attribute *att
             }
         }
 
-        MDrv_GPIO_PadVal_Set((unsigned char)gpioid, (unsigned int)padmode);
+        if (MDrv_GPIO_PadVal_Set((unsigned char)gpioid, (unsigned int)padmode))
+        {
+            scnprintf(mux_string, sizeof(mux_string), "Pad can not take this mode\n");
+            return n;
+        }
         mux_success = 1;
     }
     return n;
@@ -2605,9 +2617,13 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
         gpio_success = 0;
 
         /* parsing input data */
-        if(sscanf(buf, "%d %s", &gpioid, pullmode_str) != 2)
+        if(sscanf(buf, "%d %31s", &gpioid, pullmode_str) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, pullmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, pullmode_str) != 2)
+            {
+                scnprintf(gpio_string, sizeof(gpio_string), "Format Invalid\n");
+                return n;
+            }
             gpioid = MDrv_GPIO_NameToNum(gpioid_str);
             if(gpioid < 0)
             {
@@ -2686,7 +2702,11 @@ static ssize_t gpio_drive_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if(sscanf(buf, "%d %d", &gpioid, &drivelvl) != 2)
         {
-            sscanf(buf, "%s %d", gpioid_str, &drivelvl);
+            if (sscanf(buf, "%31s %d", gpioid_str, &drivelvl) != 2)
+            {
+                scnprintf(gpio_string, sizeof(gpio_string), "Format Invalid\n");
+                return n;
+            }
             gpioid = MDrv_GPIO_NameToNum(gpioid_str);
             if(gpioid < 0)
             {
