@@ -318,7 +318,8 @@ static irqreturn_t aes_dma_interrupt(int irq, void *argu)
 
 int infinity_aes_crypt_pub(struct infinity_aes_op *op, u32 in_addr, u32 out_addr)
 {
-    unsigned long start = 0, err = 0;
+    unsigned long start = 0;
+    int err = 0;
     unsigned long timeout;
     unsigned int wait_min = 0, wait_max = 0;
     int bIn_atomic=0;
@@ -390,7 +391,7 @@ int infinity_aes_crypt_pub(struct infinity_aes_op *op, u32 in_addr, u32 out_addr
     {
         if(!wait_for_completion_timeout(&_mdmadone, msecs_to_jiffies(LOOP_CNT)))
         {
-            err = -1;
+            err = -ETIMEDOUT;
         }
     }
     else
@@ -410,7 +411,7 @@ int infinity_aes_crypt_pub(struct infinity_aes_op *op, u32 in_addr, u32 out_addr
         {
             if (time_after_eq(jiffies, timeout))
             {
-                err = -1;
+                err = -ETIMEDOUT;
                 break;
             }
             /* CAUTION: In crypto test self task, crypto_ecb_crypt use atomic operation kmap_atomic that make BUG()*/
@@ -639,6 +640,16 @@ static void fallback_exit_blk(struct crypto_tfm *tfm)
     op->fallback.blk = NULL;
 }
 
+static int infinity_walk_abort(struct blkcipher_desc *desc, struct blkcipher_walk *walk, int err)
+{
+    while (walk->nbytes)
+    {
+        memset(walk->dst.virt.addr, 0, walk->nbytes);
+        blkcipher_walk_done(desc, walk, 0);
+    }
+    return err;
+}
+
 static int infinity_cbc_decrypt(struct blkcipher_desc *desc,
                                 struct scatterlist *dst, struct scatterlist *src,
                                 unsigned int nbytes)
@@ -675,7 +686,7 @@ static int infinity_cbc_decrypt(struct blkcipher_desc *desc,
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err=ret;
+            err = infinity_walk_abort(desc, &walk, ret);
             goto finish;
         }
 
@@ -728,7 +739,7 @@ static int infinity_cbc_encrypt(struct blkcipher_desc *desc,
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err=ret;
+            err = infinity_walk_abort(desc, &walk, ret);
             goto finish;
         }
 
@@ -782,7 +793,7 @@ static int infinity_ecb_decrypt(struct blkcipher_desc *desc,
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err=ret;
+            err = infinity_walk_abort(desc, &walk, ret);
             goto finish;
         }
 
@@ -830,7 +841,7 @@ static int infinity_ecb_encrypt(struct blkcipher_desc *desc,
         if (ret < 0)
         {
             printk("[AESDMA][%s] infinity_aes_crypt return err:%d!\n", __FUNCTION__, ret);
-            err=ret;
+            err = infinity_walk_abort(desc, &walk, ret);
             goto finish;
         }
 
@@ -889,7 +900,7 @@ static int infinity_ctr_encrypt(struct blkcipher_desc *desc,
         ret = infinity_aes_crypt(op);
         if (ret < 0)
         {
-            err=ret;
+            err = infinity_walk_abort(desc, &walk, ret);
             goto finish;
         }
         nbytes = walk.nbytes - ret;  //the remain data
@@ -913,7 +924,7 @@ static int infinity_ctr_encrypt(struct blkcipher_desc *desc,
         ret = infinity_aes_crypt(op);
         if (ret < 0)
         {
-            err=ret;
+            err = infinity_walk_abort(desc, &walk, ret);
             goto finish;
         }
         nbytes = walk.nbytes - ret;
