@@ -142,7 +142,7 @@ u32 drv_skcipher_run(drv_skcipher_config *config)
     if (CAM_OS_UNLIKELY(drv_skcipher_config_chk(config)))
     {
         drv_aesdma_log_error("[%s,%d] check config FAIL\r\n", __FUNCTION__, __LINE__);
-        return DRV_AESDMA_FAIL;
+        return 0;
     }
 
     CamOsMutexLock(&skcipher_lock);
@@ -581,7 +581,7 @@ u32 drv_hash_manual_run(drv_hash_config *config)
     if (config->len <= auto_max_size)
     {
         config->work_mode = DRV_HASH_WORK_MODE_AUTO;
-        drv_hash_run(config);
+        return drv_hash_run(config);
     }
     else
     {
@@ -608,7 +608,11 @@ u32 drv_hash_manual_run(drv_hash_config *config)
             config->src_phys = CamOsMemVirtToPhys(manual_buf);
             config->src_virt = manual_buf;
             config->len      = auto_max_size;
-            drv_hash_run(config);
+            if (drv_hash_run(config))
+            {
+                CamOsMemRelease(manual_buf);
+                return DRV_AESDMA_FAIL;
+            }
 
             left_data -= auto_max_size;
             buf_offset += auto_max_size;
@@ -644,7 +648,11 @@ u32 drv_hash_manual_run(drv_hash_config *config)
         config->src_phys = CamOsMemVirtToPhys(manual_buf);
         config->src_virt = manual_buf;
         config->len      = write_size;
-        drv_hash_run(config);
+        if (drv_hash_run(config))
+        {
+            CamOsMemRelease(manual_buf);
+            return DRV_AESDMA_FAIL;
+        }
         drv_hash_manual_final(config);
         if (manual_buf)
         {

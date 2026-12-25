@@ -178,18 +178,16 @@ static drv_skcipher_key_sel skcipher_key_parse(const char *key, drv_skcipher_key
 static int drv_skcipher_setkey(struct crypto_skcipher *tfm, const u8 *key, unsigned int len)
 {
     drv_skcipher_ctx *ctx = crypto_tfm_ctx(&tfm->base);
-    int               ret;
-    ret = 0;
 
     if (len <= DRV_SKCIPHER_KEY_LEN_256)
     {
         ctx->config.key_len = len;
         memcpy(ctx->config.swkey, key, len);
         drv_aesdma_log_debug("[%s,%d] skcipher setkey success\r\n", __FUNCTION__, __LINE__);
-        return DRV_AESDMA_SUCCESS;
+        return 0;
     }
 
-    return DRV_AESDMA_FAIL;
+    return -EINVAL;
 }
 
 static int drv_skcipher_crypt(struct skcipher_request *req, drv_skcipher_config *config)
@@ -202,6 +200,11 @@ static int drv_skcipher_crypt(struct skcipher_request *req, drv_skcipher_config 
     unsigned int            total_len  = req->cryptlen;
     unsigned int            chunk_len = 0, processed = 0;
     unsigned char           iv_temp[AES_BLOCK_SIZE] = {0};
+
+    if (config->op_mode != DRV_SKCIPHER_OP_MODE_CTR && total_len % block_size)
+    {
+        return -EINVAL;
+    }
 
     config->key_sel = skcipher_key_parse(ctx->config.swkey, ctx->config.key_len);
     config->key_len = ctx->config.key_len;
@@ -243,7 +246,7 @@ static int drv_skcipher_crypt(struct skcipher_request *req, drv_skcipher_config 
         {
             mutex_unlock(&skcipher_buf_lock);
             drv_aesdma_log_error("[%s,%d] FAIL\r\n", __FUNCTION__, __LINE__);
-            goto fail;
+            return -EIO;
         }
         sg_pcopy_from_buffer(dst_sg, sg_nents(dst_sg), drv_skcipher_buf, config->len, processed);
         mutex_unlock(&skcipher_buf_lock);
@@ -270,10 +273,7 @@ static int drv_skcipher_crypt(struct skcipher_request *req, drv_skcipher_config 
             }
         }
     }
-    return DRV_AESDMA_SUCCESS;
-
-fail:
-    return DRV_AESDMA_FAIL;
+    return 0;
 }
 
 static int drv_skcipher_enc(struct skcipher_request *req)
@@ -286,11 +286,7 @@ static int drv_skcipher_enc(struct skcipher_request *req)
     config.op_mode  = ctx->config.op_mode;
     config.op_dir   = DRV_SKCIPHER_OP_DIR_ENCRYPT;
 
-    if (drv_skcipher_crypt(req, &config))
-    {
-        return DRV_AESDMA_FAIL;
-    }
-    return DRV_AESDMA_SUCCESS;
+    return drv_skcipher_crypt(req, &config);
 }
 
 static int drv_skcipher_dec(struct skcipher_request *req)
@@ -303,11 +299,7 @@ static int drv_skcipher_dec(struct skcipher_request *req)
     config.op_mode  = ctx->config.op_mode;
     config.op_dir   = DRV_SKCIPHER_OP_DIR_DECRYPT;
 
-    if (drv_skcipher_crypt(req, &config))
-    {
-        return DRV_AESDMA_FAIL;
-    }
-    return DRV_AESDMA_SUCCESS;
+    return drv_skcipher_crypt(req, &config);
 }
 
 //***********************************************************************************************************
