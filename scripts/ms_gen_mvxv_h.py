@@ -12,7 +12,7 @@
 # GNU General Public License version 2 for more details.
 #
 
-#!/usr/bin/python
+#!/usr/bin/python3
 
 import re, fnmatch, os, sys, subprocess, argparse
 

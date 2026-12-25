@@ -12,7 +12,7 @@
 # GNU General Public License version 2 for more details.
 #
 
-#!/usr/bin/python
+#!/usr/bin/python3
 
 import re, fnmatch, os, sys, subprocess, argparse
 
@@ -35,7 +35,7 @@ if __name__ == '__main__':
     #print args
 
     if args.file is None :
-        print 'ERROR: must specify output header file!!'
+        print ('ERROR: must specify output header file!!')
         sys.exit(-1)
 
     version_file=open(args.file,'a+')

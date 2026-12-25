@@ -12,14 +12,14 @@
 # GNU General Public License version 2 for more details.
 #
 
-#!/usr/bin/python
+#!/usr/bin/python3
 
 import re, fnmatch, os, sys, mmap, struct
 
 if __name__ == '__main__':
     name='#UNFDT_#'
 
-    dtb_file=open(sys.argv[2])
+    dtb_file=open(sys.argv[2], 'rb')
     dtb_file.seek(0,os.SEEK_END)
     size=dtb_file.tell()
     dtb_file.seek(0,os.SEEK_SET)
@@ -32,7 +32,7 @@ if __name__ == '__main__':
 
     fmap=mmap.mmap(os.open(sys.argv[1],os.O_RDWR),0)
 
-    offset=fmap.find(name)
+    offset=fmap.find(name.encode())
     if offset >=0:
         print ('Refill unflatten device tree...')
         print ('offset:0x%08X' % offset)

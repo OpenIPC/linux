@@ -1340,20 +1340,20 @@ else
 	@echo '  changelist ${COMMITNUMBER}'
 	@echo '  BRANCHID   ${BRANCH_ID} '
 	@echo '  SSTAR_PLATFORM_ID: $(SSTAR_PLATFORM_ID)'
-	@python $(abs_srctree)/scripts/ms_gen_mvxv_h.py $(abs_srctree)/drivers/sstar/include/ms_version.h --comp_id KL_LX510 \
+	@python3 $(abs_srctree)/scripts/ms_gen_mvxv_h.py $(abs_srctree)/drivers/sstar/include/ms_version.h --comp_id KL_LX510 \
 	--changelist $(COMMITNUMBER) --chip_id $(SSTAR_PLATFORM_ID) --branch $(BRANCH_ID) $(MS_KERNEL_TYPE)
 endif
 endif
 
 ifneq ($(CONFIG_SSTAR_CEVAXM6),)
-	@python $(abs_srctree)/scripts/ms_gen_ceva_version_h.py $(abs_srctree)/drivers/sstar/include/ms_version.h --comp_id KL_LX510 \
+	@python3 $(abs_srctree)/scripts/ms_gen_ceva_version_h.py $(abs_srctree)/drivers/sstar/include/ms_version.h --comp_id KL_LX510 \
 		--changelist $(COMMITNUMBER) --chip_id $(SSTAR_PLATFORM_ID) --branch $(BRANCH_ID) $(MS_KERNEL_TYPE)\
 		--gitver $(GITVERNUM) --builddate $(BUILDCODEDATE) --buildusr $(BUILDCODEUSER)
 endif
 
 ifneq ($(CONFIG_CAM_DRIVERS),)
 	@mkdir -p drivers/sstar/camdriver/include
-	@python $(abs_srctree)/scripts/ms_gen_mvxv_h.py drivers/sstar/camdriver/include/mdrv_ms_version.h \
+	@python3 $(abs_srctree)/scripts/ms_gen_mvxv_h.py drivers/sstar/camdriver/include/mdrv_ms_version.h \
 	--changelist g$(shell cd drivers/sstar/camdriver;git log --format=%h -n 1 2> /dev/null) \
 	--branch $(shell cd drivers/sstar/camdriver;git rev-parse --abbrev-ref HEAD 2> /dev/null | sed -e 's/\//_/g') \
 	$(MS_KERNEL_TYPE) --chip_id $(SSTAR_PLATFORM_ID) --comp_id CAMDRV_LX510
@@ -1502,7 +1502,7 @@ ifneq ($(dtstree),)
 ifeq ($(CONFIG_SSTAR_BUILTIN_DTB), y)
 	@if [ -e $(abs_objtree)/arch/$(SRCARCH)/boot/Image ]; then \
 		echo "  BNDTB $@"; \
-		python $(abs_srctree)/scripts/ms_builtin_dtb_update.py $(abs_objtree)/arch/$(SRCARCH)/boot/Image $(abs_objtree)/arch/$(SRCARCH)/boot/dts/$@; \
+		python3 $(abs_srctree)/scripts/ms_builtin_dtb_update.py $(abs_objtree)/arch/$(SRCARCH)/boot/Image $(abs_objtree)/arch/$(SRCARCH)/boot/dts/$@; \
 		echo; \
 	fi;
 endif

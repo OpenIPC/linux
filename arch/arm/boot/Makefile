@@ -127,7 +127,7 @@ ifeq ($(CONFIG_SSTAR_BUILTIN_DTB), y)
 		if [ -e ${SSTAR_DTB_NAME} ]; then \
 			echo "  IMAGE   $(obj)/Image"; \
 			echo "  BNDTB ${SSTAR_DTB_NAME}"; \
-			python $(srctree)/scripts/ms_builtin_dtb_update.py $(obj)/Image ${SSTAR_DTB_NAME}; \
+			python3 $(srctree)/scripts/ms_builtin_dtb_update.py $(obj)/Image ${SSTAR_DTB_NAME}; \
 			echo; \
 		fi;
 		#update Image-fpga DTB
@@ -135,7 +135,7 @@ ifeq ($(CONFIG_SSTAR_BUILTIN_DTB), y)
 			echo "  IMAGE   $(obj)/Image-fpga"; \
 			cp -f $(obj)/Image $(obj)/Image-fpga; \
 			echo "  BNDTB   ${SSTAR_FPGA_DTB_NAME}"; \
-			python $(srctree)/scripts/ms_builtin_dtb_update.py $(obj)/Image-fpga ${SSTAR_FPGA_DTB_NAME}; \
+			python3 $(srctree)/scripts/ms_builtin_dtb_update.py $(obj)/Image-fpga ${SSTAR_FPGA_DTB_NAME}; \
 			echo; \
 		fi;
 endif
@@ -147,7 +147,7 @@ ifeq ($(CONFIG_SS_BUILTIN_UNFDT), y)
 			echo "  BNDTB ${SSTAR_DTB_NAME}"; \
 			chmod 755 scripts/dtc/dtb2unfdt/dtb2unfdt; \
 			scripts/dtc/dtb2unfdt/dtb2unfdt ${SSTAR_DTB_NAME}  $(obj)/unfdt.bin; \
-			python $(srctree)/scripts/ms_builtin_unfdt_update.py $(obj)/Image $(obj)/unfdt.bin; \
+			python3 $(srctree)/scripts/ms_builtin_unfdt_update.py $(obj)/Image $(obj)/unfdt.bin; \
 			echo; \
 		fi;
 endif
@@ -157,18 +157,18 @@ ifneq ($(wildcard $(srctree)/scripts/ss_padmux_check.py),)
 		@$(srctree)/scripts/dtc/dtx_diff ${SSTAR_DTB_NAME} > $(CONFIG_SSTAR_DTB_NAME).dts
 ifneq ($(wildcard drivers/sstar/gpio/$(CHIP_NAME)/hal_pinmux.o),)
 		@$(CROSS_COMPILE)objdump -D -j .rodata drivers/sstar/gpio/$(CHIP_NAME)/hal_pinmux.o > pinmux_table
-		@python $(srctree)/scripts/ss_padmux_check.py $(CONFIG_SSTAR_DTB_NAME).dts pinmux_table
+		@python3 $(srctree)/scripts/ss_padmux_check.py $(CONFIG_SSTAR_DTB_NAME).dts pinmux_table
 		@rm pinmux_table
 endif
 		@rm $(CONFIG_SSTAR_DTB_NAME).dts
 endif
 
 ifneq ($(wildcard scripts/ss_puse_check.py),)
-		@python scripts/ss_puse_check.py drivers/sstar/include/drv_puse.h
+		@python3 scripts/ss_puse_check.py drivers/sstar/include/drv_puse.h
 endif
 
 	#update the image size into Image
-	@python $(srctree)/scripts/ms_bin_option_update_int.py  $(obj)/Image '#IMG_SZ#' $$(stat -c %s $(obj)/Image)
+	@python3 $(srctree)/scripts/ms_bin_option_update_int.py  $(obj)/Image '#IMG_SZ#' $$(stat -c %s $(obj)/Image)
 	#build uImage
 	@IMGNAME=$(shell /usr/bin/strings -a -T binary $(obj)/Image | grep 'MVX' | grep 'LX'  | sed 's/\\*MVX/MVX/g' | cut -c 1-32 ); \
 	if [ -e ${MKIMAGE_BIN} ]; then \
