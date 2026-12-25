@@ -81,6 +81,7 @@
 #define MIIC_XFER_TIMEOUT_MIN    (1000)
 #define MIIC_DMA_ALLOC_SIZE      (4096)
 #define MIIC_DMA_MIU_BASE_OFFSET (0x40)
+#define MIIC_DMA_MAX_LEN         (MIIC_DMA_ALLOC_SIZE - MIIC_DMA_MIU_BASE_OFFSET)
 
 /*
  * value type
@@ -572,6 +573,12 @@ static struct i2c_algorithm gsstr_i2c_algo = {
     .master_xfer   = sstar_i2c_master_xfer,
     .functionality = sstar_i2c_func,
 };
+
+static const struct i2c_adapter_quirks sstar_i2c_dma_quirks = {
+    .max_read_len  = MIIC_DMA_MAX_LEN,
+    .max_write_len = MIIC_DMA_MAX_LEN,
+};
+
 static void drv_i2c_interrupt(u32 irq, void *para_platform_dev)
 {
     s32                 ret;
@@ -759,6 +766,7 @@ static s32 sstar_i2c_probe(struct platform_device *para_pdev)
     i2c_ctrl->adapter.class = I2C_CLASS_DEPRECATED;
     ret = scnprintf(i2c_ctrl->adapter.name, sizeof(i2c_ctrl->adapter.name), "Sstar I2C adapter %d", group);
     i2c_ctrl->adapter.algo        = &gsstr_i2c_algo;
+    i2c_ctrl->adapter.quirks      = dma_en ? &sstar_i2c_dma_quirks : NULL;
     i2c_ctrl->adapter.dev.parent  = &(para_pdev->dev);
     i2c_ctrl->adapter.nr          = group;
     i2c_ctrl->adapter.dev.of_node = para_pdev->dev.of_node;
@@ -1022,6 +1030,12 @@ s32 sstar_i2c_master_async_xfer(struct i2c_adapter *para_adapter, struct i2c_msg
         goto err_out;
     }
 
+    if (msgs->len > MIIC_DMA_MAX_LEN)
+    {
+        err_msg("i2c-%d, message too long: %u\n", i2c_ctrl->hal_i2c.group, msgs->len);
+        return -EINVAL;
+    }
+
     CamOsTsemDown(&i2c_ctrl->tsem_id);
 
     hal_i2c_reset(&i2c_ctrl->hal_i2c, 1);
@@ -1096,6 +1110,12 @@ s32 sstar_i2c_wnwrite_xfer(struct i2c_adapter *para_adapter, struct i2c_msg *par
         return -EBUSY;
     }
 
+    if (msgs->len > MIIC_DMA_MAX_LEN)
+    {
+        err_msg("i2c-%d, message too long: %u\n", i2c_ctrl->hal_i2c.group, msgs->len);
+        return -EINVAL;
+    }
+
     CamOsTsemDown(&i2c_ctrl->tsem_id);
 
     hal_i2c_reset(&i2c_ctrl->hal_i2c, 1);
@@ -1161,6 +1181,12 @@ s32 sstar_i2c_wnwrite_async_xfer(struct i2c_adapter *para_adapter, struct i2c_ms
         err_msg("async callback NULL, please setting first\n");
         ret = -EBUSY;
         goto err_out;
+    }
+
+    if (msgs->len > MIIC_DMA_MAX_LEN)
+    {
+        err_msg("i2c-%d, message too long: %u\n", i2c_ctrl->hal_i2c.group, msgs->len);
+        return -EINVAL;
     }
 
     CamOsTsemDown(&i2c_ctrl->tsem_id);
