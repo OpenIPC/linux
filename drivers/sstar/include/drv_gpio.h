@@ -28,6 +28,12 @@ typedef struct drv_gpio_pad_check
     u16 regval;
 } drv_gpio_pad_check_info;
 
+struct sstar_gpio_reg_cfg
+{
+    u32 r_out;
+    u16 m_out;
+};
+
 void  sstar_gpio_init(void);
 void  sstar_gpio_pad_set(u8 gpio_index);
 void  sstar_gpio_pad_clr(u8 gpio_index);
@@ -57,5 +63,6 @@ u8    sstar_gpio_name_to_num(u8* p_name, u8* gpio_index);
 u8    sstar_gpio_num_to_name(u8 gpio_index, const u8** p_name);
 u8    sstar_gpio_padmode_to_val(u8* p_mode, u32* mode_to_val);
 u32*  sstar_gpio_padmode_to_padindex(u32 mode);
+u8    sstar_gpio_get_reg_cfg(u8 gpio_index, struct sstar_gpio_reg_cfg* cfg);
 
 #endif // _DRV_GPIO_H_

@@ -228,6 +228,11 @@ int camdriver_gpio_get_direction(GPIO_Chip_t *chip, unsigned offset)
     return status;
 }
 
+int camdriver_gpio_get_reg_cfg(GPIO_Chip_t *chip, unsigned offset, struct sstar_gpio_reg_cfg *cfg)
+{
+    return sstar_gpio_get_reg_cfg(offset, cfg);
+}
+
 static int _camdriver_gpio_request(struct gpio_chip *chip, unsigned offset)
 {
     return camdriver_gpio_request(chip, offset);
@@ -403,6 +408,7 @@ EXPORT_SYMBOL(camdriver_gpio_direction_input);
 EXPORT_SYMBOL(camdriver_gpio_drv_set);
 EXPORT_SYMBOL(camdriver_gpio_pull_up);
 EXPORT_SYMBOL(camdriver_gpio_pull_down);
+EXPORT_SYMBOL(camdriver_gpio_get_reg_cfg);
 
 MODULE_AUTHOR("SSTAR");
 MODULE_DESCRIPTION("GPIO driver");

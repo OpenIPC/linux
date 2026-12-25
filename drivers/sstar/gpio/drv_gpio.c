@@ -372,6 +372,11 @@ u32* sstar_gpio_padmode_to_padindex(u32 mode)
     return hal_gpio_padmode_to_padindex(mode);
 }
 
+u8 sstar_gpio_get_reg_cfg(u8 gpio_index, struct sstar_gpio_reg_cfg* cfg)
+{
+    return hal_gpio_get_reg_cfg(gpio_index, cfg);
+}
+
 EXPORT_SYMBOL(sstar_gpio_init);
 EXPORT_SYMBOL(sstar_gpio_pad_set);
 EXPORT_SYMBOL(sstar_gpio_pad_clr);
@@ -400,3 +405,4 @@ EXPORT_SYMBOL(sstar_gpio_get_check_info);
 EXPORT_SYMBOL(sstar_gpio_name_to_num);
 EXPORT_SYMBOL(sstar_gpio_padmode_to_val);
 EXPORT_SYMBOL(sstar_gpio_padmode_to_padindex);
+EXPORT_SYMBOL(sstar_gpio_get_reg_cfg);

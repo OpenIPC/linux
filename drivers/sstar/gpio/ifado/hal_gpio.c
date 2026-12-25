@@ -21,6 +21,7 @@
 #include <gpio.h>
 #include <padmux.h>
 #include <hal_pinmux.h>
+#include <drv_gpio.h>
 
 #define GPIO_DBG 0
 #if GPIO_DBG
@@ -498,4 +499,15 @@ u8 hal_gpio_padmode_to_val(u8 *p_mode, u32 *mode_to_val)
 u32 *hal_gpio_padmode_to_padindex(u32 mode)
 {
     return hal_gpio_padmdoe_to_padindex(mode);
+}
+
+u8 hal_gpio_get_reg_cfg(u8 gpio_index, struct sstar_gpio_reg_cfg *cfg)
+{
+    if (gpio_index >= GPIO_NR)
+    {
+        return 1;
+    }
+    cfg->r_out = gpio_table[gpio_index].r_out;
+    cfg->m_out = gpio_table[gpio_index].m_out;
+    return 0;
 }

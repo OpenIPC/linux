@@ -18,6 +18,8 @@
 #ifndef _MHAL_GPIO_H_
 #define _MHAL_GPIO_H_
 
+struct sstar_gpio_reg_cfg;
+
 typedef enum
 {
     MHAL_PULL_UP = 0,
@@ -56,5 +58,6 @@ extern u8    hal_gpio_num_to_name(u8 gpio_index, const u8 **p_name);
 extern u8    hal_gpio_padmode_to_val(u8 *p_mode, u32 *mode_to_val);
 extern int   hal_gpio_gpi_to_irq(u8 gpio_index);
 extern u32 * hal_gpio_padmode_to_padindex(u32 mode);
+extern u8    hal_gpio_get_reg_cfg(u8 gpio_index, struct sstar_gpio_reg_cfg *cfg);
 
 #endif // _MHAL_GPIO_H_

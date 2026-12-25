@@ -32,6 +32,8 @@ struct GPIO_Reg
 typedef struct GPIO_Reg GPIO_Reg_t;
 typedef void            GPIO_Chip_t;
 
+struct sstar_gpio_reg_cfg;
+
 //-------------------------------------------------------------------------------------------------
 //  Macro and Define
 //-------------------------------------------------------------------------------------------------
@@ -73,5 +75,6 @@ int  camdriver_gpio_drv_set(GPIO_Chip_t *chip, unsigned offset, int value);
 int  camdriver_gpio_pull_up(GPIO_Chip_t *chip, unsigned offset);
 int  camdriver_gpio_pull_down(GPIO_Chip_t *chip, unsigned offset);
 int  camdriver_gpio_get_direction(GPIO_Chip_t *chip, unsigned offset);
+int  camdriver_gpio_get_reg_cfg(GPIO_Chip_t *chip, unsigned offset, struct sstar_gpio_reg_cfg *cfg);
 
 void __mod_gpio_init(void);
