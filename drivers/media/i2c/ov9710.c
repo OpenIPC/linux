@@ -328,7 +328,11 @@ static int ov9710_disable_streams(struct v4l2_subdev *sd,
 	sensor->streaming = false;
 	pm_runtime_put_autosuspend(sd->dev);
 
-	return ret;
+	/*
+	 * An error would leave the stream marked as enabled, and the next start
+	 * would fail with -EALREADY. That start resets the sensor anyway.
+	 */
+	return 0;
 }
 
 static const struct v4l2_subdev_internal_ops ov9710_internal_ops = {
@@ -503,6 +507,7 @@ static int ov9710_probe(struct i2c_client *client)
 
 disable_pm:
 	pm_runtime_disable(dev);
+	pm_runtime_dont_use_autosuspend(dev);
 	pm_runtime_put_noidle(dev);
 	pm_runtime_set_suspended(dev);
 cleanup_subdev:
@@ -533,6 +538,7 @@ static void ov9710_remove(struct i2c_client *client)
 		pm_runtime_put_noidle(&client->dev);
 	}
 	pm_runtime_disable(&client->dev);
+	pm_runtime_dont_use_autosuspend(&client->dev);
 	if (!pm_runtime_status_suspended(&client->dev))
 		ov9710_power_off(&client->dev);
 	pm_runtime_set_suspended(&client->dev);
