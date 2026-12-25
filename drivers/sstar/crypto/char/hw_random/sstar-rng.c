@@ -23,6 +23,7 @@
 #include <linux/platform_device.h>
 #include <linux/random.h>
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/clk-provider.h>
 #include <linux/slab.h>
 #include "drv_camclk_Api.h"
@@ -44,10 +45,16 @@ static int sstar_rng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
 {
     // struct sstar_rng *hrng = to_sstar_rng(rng);
     u16 *data = buf;
+    u16  value;
+    int  tries = wait ? 100 : 1;
     // printk("[%s,%d] max(%d)\n",__FUNCTION__,__LINE__, max);
     enableRngClock();
-    *data = HAL_RNG_Read();
+    while ((value = HAL_RNG_Read()) == 0xFFFF && --tries)
+        udelay(10);
     disableRngClock();
+    if (value == 0xFFFF)
+        return 0;
+    *data = value;
     return 2;
 }
 

@@ -1015,7 +1015,7 @@ void HAL_MCM(u32 u32Val)
 
 u16 HAL_RNG_init(void)
 {
-    return 0;
+    return 1;
 }
 
 u16 HAL_RNG_Read(void)
