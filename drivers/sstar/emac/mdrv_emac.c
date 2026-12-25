@@ -3782,7 +3782,7 @@ static ssize_t turndrv_store(struct device *dev, struct device_attribute *attr,c
     {
         unsigned char cmd[16];
         int param;
-        if (2 == sscanf(buf, "%s %d", cmd, &param))
+        if (2 == sscanf(buf, "%15s %d", cmd, &param))
         {
             if (0 == strcasecmp(cmd, "tx_int"))
             {
@@ -3815,7 +3815,7 @@ static ssize_t turndrv_store(struct device *dev, struct device_attribute *attr,c
         unsigned char cmd[16];
         int param;
 
-        if (2 == sscanf(buf, "%s %d", cmd, &param))
+        if (2 == sscanf(buf, "%15s %d", cmd, &param))
         {
             if (!strncmp(cmd, "swing_100",strlen("swing_100")))
             {

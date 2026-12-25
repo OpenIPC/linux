@@ -1637,14 +1637,13 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
     {
         size_t len;
         int error = 0;
-        char name[15];
-        unsigned int size;
+        unsigned int size = 0;
         const char *str = buf;
         MSYS_DMEM_INFO mem_info;
         memset(mem_info.name,0,16);
         mem_info.phys=0;
         /* parsing input data */
-        sscanf(buf, "%s %d", name, &size);
+        sscanf(buf, "%*s %d", &size);
 
         while (*str && !isspace(*str)) str++;
 

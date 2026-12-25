@@ -275,7 +275,7 @@ static ssize_t perf_test_memcpy(const char* buf, size_t n)
 
     bufInfo bufInfoDst = {0} , bufInfoSrc = {0};
 
-    sscanf(buf, "%s %d %s %d %d %d %d", dst, &bufInfoDst.bCache, src, &bufInfoSrc.bCache, &iteration, &size, &scheme);
+    sscanf(buf, "%15s %d %15s %d %d %d %d", dst, &bufInfoDst.bCache, src, &bufInfoSrc.bCache, &iteration, &size, &scheme);
     printk("INPUT: %s %d %s %d %d %d %d\n", dst, bufInfoDst.bCache, src, bufInfoSrc.bCache, iteration, size, scheme);
 
     if (0 == strcasecmp(dst, STR_IMI))
@@ -426,7 +426,7 @@ ssize_t perf_test_memcpy_cacheable(const char* buf, size_t n)
     int batomic=0;
     unsigned long long size=0;
     unsigned long long iteration=0;        
-    sscanf(buf, "%s %lld %lld %d %d", token, &size, &iteration, &batomic, &dst_offset);
+    sscanf(buf, "%15s %lld %lld %d %d", token, &size, &iteration, &batomic, &dst_offset);
 
     temp_size = size+PTEST_BUFFER_COUNT*dst_offset;
 
@@ -492,7 +492,7 @@ static ssize_t perf_test_cache(const char* buf, size_t n)
     void* pBuf;
     dma_addr_t phys_addr;
 
-    sscanf(buf, "%s %d %d", t1, &s32BufSize, &max_loop);
+    sscanf(buf, "%15s %d %d", t1, &s32BufSize, &max_loop);
     perf_test_malloc(&pBuf, &phys_addr, s32BufSize, 1);
     if (NULL == pBuf)
     {
@@ -799,7 +799,7 @@ static ssize_t perf_test_all(const char* buf, size_t n)
         printk("[%s][%d] kzalloc fail with size %d\n", __FUNCTION__, __LINE__, FILEBUF_SIZE);
         return n;
     }
-    sscanf(buf, "%s %s", temp, filename_org);
+    sscanf(buf, "%7s %127s", temp, filename_org);
 #if 1
     // cpu information
     strcpy(filename, filename_org);
@@ -944,7 +944,7 @@ static ssize_t perf_test_show(struct device *dev, struct device_attribute *attr,
 static ssize_t perf_test_entry(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
 {
     unsigned char token[16];
-    sscanf(buf, "%s", token);
+    sscanf(buf, "%15s", token);
     if (0 == strcasecmp(token, STR_CPUINFO))
     {
         return perf_test_cpuinfo(buf, n);
