@@ -381,6 +381,10 @@ static struct nand_flash_dev spinand_flash_ids[] = {
 	{"W25N02KV 2G 3.3V",
 		{ .id = {MFG_ID_WINBOND, 0xAA, 0x22} },
 		SZ_2K, SZ_256, SZ_128K, 0, 3, 64 },
+	// Winbond
+	{"W25N512GV 512M 3.3V",
+		{ .id = {MFG_ID_WINBOND, 0xAA, 0x20} },
+		SZ_2K, SZ_64, SZ_128K, 0, 3, 64 },
 	// ESMT
 	{"F250L512M 512M 3.3V",
 		{ .id = {MFG_ID_ESMT, 0x20} },
