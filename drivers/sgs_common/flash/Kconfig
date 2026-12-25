@@ -5,6 +5,7 @@ config SGS_FLASH
 config SGS_NAND
         tristate "SPINAND"
         depends on SGS_FLASH
+        select MTD_NAND
         default n
 
 config SGS_NOR
