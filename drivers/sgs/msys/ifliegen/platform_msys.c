@@ -29,9 +29,9 @@
 
 int msys_miu_check_cmd(const char *buf)
 {
-    char name[32];
+    char name[32] = "";
 
-    sscanf(buf, "%s", name);
+    sscanf(buf, "%31s", name);
 
     if (strcmp(name, "MIU_BIST_ALL") == 0)
         return 1;
@@ -240,7 +240,11 @@ void msys_miu_ioctl(MSYS_DMEM_INFO mem_info, const char *buf)
         unsigned int normal_trans, cpu_trans, dla_trans;
 
         // sscanf(buf, "%s %d %x %x %x", name, &size, &normal_trans, &cpu_trans, &dla_trans);
-        sscanf(buf, "%s %x %x %x", name, &normal_trans, &cpu_trans, &dla_trans);
+        if (sscanf(buf, "%31s %x %x %x", name, &normal_trans, &cpu_trans, &dla_trans) != 4)
+        {
+            printk("Wrong parameter\r\n");
+            return;
+        }
         printk("parameters: %x %x %x\r\n", normal_trans, cpu_trans, dla_trans);
         if (normal_trans < 0x100)
         {
