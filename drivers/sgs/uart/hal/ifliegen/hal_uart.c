@@ -207,6 +207,21 @@ static void hal_uart_force_rx_disable(struct uart_hal *hal, u8 status)
     }
 }
 
+static void hal_uart_urdma_idle(struct uart_hal *hal, u16 busy)
+{
+    u32 i;
+
+    for (i = 0; i < 0xFFFF; i++)
+    {
+        if (!(HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal)) & busy))
+            return;
+    }
+
+    HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), HAL_URDMA_SW_RST, HAL_URDMA_SW_RST);
+    HAL_UART_IMPL_USDELAY(100);
+    HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_SW_RST);
+}
+
 static u8 hal_uart_reset(struct uart_hal *hal)
 {
     u32 i;
@@ -226,13 +241,7 @@ static u8 hal_uart_reset(struct uart_hal *hal)
         intr_ctrl = HAL_UART_READ_WORD(HAL_URDMA_REG_INT_CTRL(hal));
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), HAL_URDMA_SW_RST, HAL_URDMA_SW_RST);
 
-        for (i = 0; ((HAL_URDMA_RX_BUSY | HAL_URDMA_TX_BUSY) & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return HAL_UART_ERR_FAILURE;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_RX_BUSY | HAL_URDMA_TX_BUSY);
 
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), HAL_URDMA_SW_RST, HAL_URDMA_SW_RST);
         HAL_UART_IMPL_USDELAY(100);
@@ -244,13 +253,7 @@ static u8 hal_uart_reset(struct uart_hal *hal)
         HAL_UART_WRITE_WORD(HAL_URDMA_REG_TXBUF_WPTR(hal), 0);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), HAL_URDMA_TX_SW_RST, HAL_URDMA_TX_SW_RST);
 
-        for (i = 0; (HAL_URDMA_TX_BUSY & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return HAL_UART_ERR_FAILURE;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_TX_BUSY);
 
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_TX_SW_RST);
 
@@ -259,13 +262,7 @@ static u8 hal_uart_reset(struct uart_hal *hal)
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_RX_DMA_EN);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), HAL_URDMA_RX_SW_RST, HAL_URDMA_RX_SW_RST);
 
-        for (i = 0; (HAL_URDMA_RX_BUSY & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return HAL_UART_ERR_FAILURE;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_RX_BUSY);
 
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_RX_SW_RST);
         if (hal->rx_timeout)
@@ -352,8 +349,6 @@ void hal_uart_set_digmux(struct uart_hal *hal, u8 enable)
 
 void hal_uart_init(struct uart_hal *hal)
 {
-    int i = 0;
-
     hal_uart_force_rx_disable(hal, 0);
 
     if (hal->urdma_en)
@@ -365,13 +360,7 @@ void hal_uart_init(struct uart_hal *hal)
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_INT_CTRL(hal), HAL_URDMA_TX_INTR_CLR, HAL_URDMA_TX_INTR_CLR);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_INT_CTRL(hal), HAL_URDMA_RX_INTR_CLR, HAL_URDMA_RX_INTR_CLR);
 
-        for (i = 0; ((HAL_URDMA_RX_BUSY | HAL_URDMA_TX_BUSY) & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_RX_BUSY | HAL_URDMA_TX_BUSY);
 
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_DMA_MODE);
 
@@ -400,8 +389,6 @@ void hal_uart_init(struct uart_hal *hal)
 
 void hal_uart_deinit(struct uart_hal *hal)
 {
-    u32 i;
-
     hal_uart_force_rx_disable(hal, 0);
 
 #ifdef CONFIG_SGS_URDMA_TXFIFO
@@ -412,23 +399,11 @@ void hal_uart_deinit(struct uart_hal *hal)
     {
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_RX_DMA_EN);
 
-        for (i = 0; (HAL_URDMA_RX_BUSY & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_RX_BUSY);
 
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_TX_DMA_EN);
 
-        for (i = 0; (HAL_URDMA_TX_BUSY & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_TX_BUSY);
 
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_DMA_MODE);
     }
@@ -543,18 +518,11 @@ void hal_uart_config(struct uart_hal *hal)
 
     if (urdma_en)
     {
-        u32 i;
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), HAL_URDMA_DMA_MODE, HAL_URDMA_DMA_MODE);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_TX_DMA_EN);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_RX_DMA_EN);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_TXFIFO_CTRL(hal), 0, HAL_URDMA_TXFIFO_ENABLE);
-        for (i = 0; ((HAL_URDMA_RX_BUSY | HAL_URDMA_TX_BUSY) & HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal))); i++)
-        {
-            if (0xFFFF == i)
-            {
-                return;
-            }
-        }
+        hal_uart_urdma_idle(hal, HAL_URDMA_RX_BUSY | HAL_URDMA_TX_BUSY);
         HAL_UART_WRITE_WORD_MASK(HAL_URDMA_REG_CTRL(hal), 0, HAL_URDMA_DMA_MODE);
     }
 
@@ -630,6 +598,17 @@ void hal_uart_break(struct uart_hal *hal, u8 ctl)
     }
 }
 
+#define HAL_UART_FLUSH_US 5000000
+
+#define HAL_UART_FLUSH_WHILE(busy)                          \
+    do                                                      \
+    {                                                       \
+        u32 left = HAL_UART_FLUSH_US;                       \
+                                                            \
+        while ((busy) && left--)                            \
+            HAL_UART_IMPL_USDELAY(1);                       \
+    } while (0)
+
 void hal_uart_tx_flush(struct uart_hal *hal)
 {
     if (hal->urdma_en && ((HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal)) & HAL_URDMA_DMA_MODE) == HAL_URDMA_DMA_MODE))
@@ -637,14 +616,10 @@ void hal_uart_tx_flush(struct uart_hal *hal)
 #ifdef CONFIG_SGS_UART_TX_EMPTY_INTERRUPT
         if (hal->tx_empty_int_en)
         {
-            while (!hal->tx_empty)
-            {
-            }
+            HAL_UART_FLUSH_WHILE(!hal->tx_empty);
         }
 #else
-        while (HAL_UART_READ_WORD(HAL_URDMA_REG_TXBUF_RPTR(hal)) != HAL_UART_READ_WORD(HAL_URDMA_REG_TXBUF_WPTR(hal)))
-        {
-        }
+        HAL_UART_FLUSH_WHILE(HAL_UART_READ_WORD(HAL_URDMA_REG_TXBUF_RPTR(hal)) != HAL_UART_READ_WORD(HAL_URDMA_REG_TXBUF_WPTR(hal)));
 #endif
     }
     else
@@ -653,15 +628,12 @@ void hal_uart_tx_flush(struct uart_hal *hal)
         if (hal->urdma_txfifo_en
             && (HAL_UART_READ_WORD(HAL_URDMA_REG_CTRL(hal)) & HAL_URDMA_DMA_MODE) == HAL_URDMA_DMA_MODE)
         {
-            while (!(HAL_UART_READ_BYTE(HAL_URDMA_REG_TXFIFO_STS(hal)) & HAL_URDMA_TXFIFO0_EMPTY))
-                ;
+            HAL_UART_FLUSH_WHILE(!(HAL_UART_READ_BYTE(HAL_URDMA_REG_TXFIFO_STS(hal)) & HAL_URDMA_TXFIFO0_EMPTY));
         }
         else
 #endif
         {
-            while ((HAL_UART_READ_BYTE(HAL_UART_REG_LSR(hal)) & HAL_UART_LSR_TEMT) != HAL_UART_LSR_TEMT)
-            {
-            }
+            HAL_UART_FLUSH_WHILE((HAL_UART_READ_BYTE(HAL_UART_REG_LSR(hal)) & HAL_UART_LSR_TEMT) != HAL_UART_LSR_TEMT);
         }
     }
 }
