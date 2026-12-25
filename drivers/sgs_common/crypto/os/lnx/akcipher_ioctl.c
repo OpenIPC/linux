@@ -65,6 +65,12 @@ static long drv_rsa_ioctl(struct file *filp, unsigned int cmd, unsigned long arg
                 return retval;
             }
 
+            if (user_config.u32RSA_KeyNLen > DRV_RSA_SECTION_LEN || user_config.u32RSA_KeyELen > DRV_RSA_SECTION_LEN
+                || user_config.u32RSA_SigLen > DRV_RSA_SECTION_LEN)
+            {
+                return -EINVAL;
+            }
+
             drv_get_akcipher_config(&kernel_config, &user_config);
             kernel_config.rsa.key_n    = filp->private_data;
             kernel_config.rsa.key_e    = filp->private_data + DRV_RSA_SECTION_LEN;
@@ -96,7 +102,10 @@ static long drv_rsa_ioctl(struct file *filp, unsigned int cmd, unsigned long arg
                 return retval;
             }
 
-            drv_akcipher_run(&kernel_config);
+            if (drv_akcipher_run(&kernel_config))
+            {
+                return -EIO;
+            }
 
             if (unlikely(copy_to_user((void *)user_config.pu32RSA_Output, kernel_config.rsa.dst_virt,
                                       kernel_config.key_n_len)))
@@ -202,6 +211,13 @@ static int do_sm2_ioctl(unsigned long arg)
         return -EFAULT;
     }
 
+    if (kernel_config.len > KMALLOC_MAX_SIZE / 2
+        || (kernel_config.mode == DRV_SM2_MODE_DEC
+            && kernel_config.len <= DRV_HASH_DIGEST_SIZE_SM3 + precision * 4 * 2))
+    {
+        return -EINVAL;
+    }
+
     switch (kernel_config.mode)
     {
         case DRV_SM2_MODE_ENC:
@@ -282,6 +298,11 @@ static int do_sm2_ioctl(unsigned long arg)
         default:
             drv_aesdma_log_error("[%s,%d] kernel_config.mode not support\r\n", __FUNCTION__, __LINE__);
             return -EFAULT;
+    }
+
+    if (!kernel_config.buf || !kernel_config.in || (kernel_config.mode == DRV_SM2_MODE_ENC && !kernel_config.out))
+    {
+        goto fail;
     }
 
     if (SM2_COPY_FROM_USER(kernel_config.in, user_config.pu8Input, kernel_config.len))
