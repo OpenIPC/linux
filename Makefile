@@ -221,7 +221,7 @@ VPATH		:= $(srctree)$(if $(KBUILD_EXTMOD),:$(KBUILD_EXTMOD))
 
 export srctree objtree VPATH
 
-SGS_CHIP_MODEL := $(strip $(shell sed -n "1p" "$(srctree)/.sgs_chip.txt"))
+SGS_CHIP_MODEL := ifliegen
 
 # SUBARCH tells the usermode build what the underlying arch is.  That is set
 # first, and if a usermode build is happening, the "ARCH=um" on the command
