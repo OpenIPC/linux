@@ -44,7 +44,7 @@
 #define wdtDbg(...)
 #endif
 #define wdtErr  printk
-#define OPTIONS (WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING)
+#define OPTIONS (WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_MAGICCLOSE)
 #define CONFIG_WATCHDOG_ATBOOT		(0)
 #define CONFIG_WATCHDOG_DEFAULT_TIME	(10)   //unit=SEC
 #define REPEAT_DELAY 500                                //unit=10ms
