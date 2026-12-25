@@ -573,6 +573,7 @@ int CamRegisterChrdev(unsigned int major, unsigned int baseminor, unsigned int c
         {
             if (baseminor >= pos->baseminor && baseminor <= pos->baseminor + pos->count)
             {
+                CamOsTsemUp(&g_fileOpsListSemlock);
                 return -EBUSY;
             }
         }
