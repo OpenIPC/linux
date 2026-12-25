@@ -281,6 +281,16 @@ void hal_bdma_clear_done(struct hal_bdma *hal)
     bdma_base->reg_ch0_done = 1;
 }
 
+void hal_bdma_stop(struct hal_bdma *hal)
+{
+    volatile hal_bdma_register *bdma_base = (hal_bdma_register *)hal->base;
+
+    bdma_base->reg_ch0_int_en   = 0;
+    bdma_base->reg_ch0_stop     = 1;
+    bdma_base->reg_ch0_int_bdma = 1;
+    bdma_base->reg_ch0_done     = 1;
+}
+
 u8 hal_bdma_check_done(struct hal_bdma *hal)
 {
     volatile hal_bdma_register *bdma_base = (hal_bdma_register *)hal->base;

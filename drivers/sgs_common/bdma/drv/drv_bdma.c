@@ -30,6 +30,7 @@ struct drv_bdma
 #endif
 #endif
     bdma_param *    param;
+    CamOsAtomic_t   busy;
     struct hal_bdma hal;
 };
 
@@ -237,6 +238,11 @@ static bdma_impl_irqreturn_t drv_bdma_interrupt(int irq, void *priv)
     {
         hal_bdma_clear_int(&channel_ctrl->hal);
 
+        if (CamOsAtomicCompareAndSwap(&channel_ctrl->busy, 1, 0) != 1)
+        {
+            return BDMA_IMPL_IRQ_HANDLED;
+        }
+
         if (channel_ctrl->param->eDstSel == BDMA_DST_CRC && channel_ctrl->param->pstCrcst)
         {
             channel_ctrl->param->pstCrcst->seedvalue = hal_bdma_get_crc_result(&channel_ctrl->hal);
@@ -378,6 +384,7 @@ bdma_err drv_bdma_transfer(u8 channel, bdma_param *param)
     BDMA_IMPL_SEMAPHORE_DOWN(&channel_ctrl->sem);
 
     memcpy(channel_ctrl->param, param, sizeof(bdma_param));
+    CamOsAtomicSet(&channel_ctrl->busy, param->bIntMode ? 1 : 0);
 
     hal_bdma_set_irq(&channel_ctrl->hal, param->bIntMode);
 
@@ -385,6 +392,7 @@ bdma_err drv_bdma_transfer(u8 channel, bdma_param *param)
 
     if (ret != HAL_BDMA_PROC_DONE)
     {
+        CamOsAtomicSet(&channel_ctrl->busy, 0);
         BDMA_IMPL_SEMAPHORE_UP(&channel_ctrl->sem);
         return BDMA_ERROR;
     }
@@ -417,6 +425,28 @@ bdma_err drv_bdma_transfer(u8 channel, bdma_param *param)
     }
 
     return BDMA_PROC_DONE;
+}
+
+void drv_bdma_abort(u8 channel, bdma_param *param)
+{
+    struct drv_bdma *channel_ctrl;
+
+    if (channel >= BDMA_CH_NUM || !bdma_ctrl[channel].init)
+    {
+        return;
+    }
+
+    channel_ctrl = &bdma_ctrl[channel];
+    if (memcmp(channel_ctrl->param, param, sizeof(bdma_param)))
+    {
+        return;
+    }
+
+    if (CamOsAtomicCompareAndSwap(&channel_ctrl->busy, 1, 0) == 1)
+    {
+        hal_bdma_stop(&channel_ctrl->hal);
+        BDMA_IMPL_SEMAPHORE_UP(&channel_ctrl->sem);
+    }
 }
 
 bdma_err drv_bdma_hw_direct_run(u8 channel, bdma_param *param)
@@ -527,5 +557,6 @@ void drv_bdma_reset(void)
 EXPORT_SYMBOL_GPL(drv_bdma_initialize);
 EXPORT_SYMBOL_GPL(drv_bdma_uninitialize);
 EXPORT_SYMBOL_GPL(drv_bdma_transfer);
+EXPORT_SYMBOL_GPL(drv_bdma_abort);
 EXPORT_SYMBOL_GPL(drv_bdma_reset);
 EXPORT_SYMBOL_GPL(drv_bdma_hw_direct_run);
