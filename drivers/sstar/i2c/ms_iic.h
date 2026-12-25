@@ -217,6 +217,7 @@ typedef struct _I2C_DMA
 	u8  *i2c_virt_addr;
 }I2C_DMA;
 
+#define HWI2C_DMA_BUF_SIZE 4096
 extern I2C_DMA HWI2C_DMA[HWI2C_PORTM];
 
 ////////////////////////////////////////////////////////////////////////////////
