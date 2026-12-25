@@ -929,7 +929,7 @@ int hal_mspi_read(u8 ch, struct hal_mspi *hal, u8 *data, u16 size)
     u16 index            = 0;
     u16 frame_count      = 0;
     u16 last_frame_count = 0;
-    u8  ret              = HAL_MSPI_OK;
+    int ret              = HAL_MSPI_OK;
 
     if (data == NULL)
     {
@@ -1007,7 +1007,8 @@ int hal_mspi_dma_write(u8 ch, struct hal_mspi *hal, u8 *data, u32 size)
     if (HAL_BDMA_PROC_DONE != mspi_bdma_transfer((u8)dma_ch, &bdma_para))
     {
         hal_mspi_err("bus-%d bdma set fail write\n", ch);
-        return -HAL_MSPI_ERR;
+        ret = -HAL_MSPI_ERR;
+        goto err_out;
     }
 
     ret = hal_mspi_transfer(hal);
@@ -1025,7 +1026,7 @@ err_out:
 
 int hal_mspi_dma_read(u8 ch, struct hal_mspi *hal, u8 *data, u32 size)
 {
-    u8                ret       = 0;
+    int               ret       = 0;
     s8                dma_ch    = 0;
     u64               phys_addr = 0;
     u64               data_addr = 0;
@@ -1069,7 +1070,8 @@ int hal_mspi_dma_read(u8 ch, struct hal_mspi *hal, u8 *data, u32 size)
     if (HAL_BDMA_PROC_DONE != mspi_bdma_transfer((u8)dma_ch, &bdma_para))
     {
         hal_mspi_err("bus-%d bdma set fail read\n", ch);
-        return -HAL_MSPI_ERR;
+        ret = -HAL_MSPI_ERR;
+        goto err_out;
     }
 
     hal_mspi_cache_invalidate(virt_addr, size);

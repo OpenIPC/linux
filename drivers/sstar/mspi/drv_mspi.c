@@ -395,6 +395,7 @@ static int sstar_mspi_setup(struct spi_device *spi)
 static int sstar_mspi_start_transfer(struct spi_device *spi, struct spi_transfer *tfr)
 {
     int                  err       = 0;
+    u32                  done, len;
     struct mspi_control *mspi_ctrl = spi_master_get_devdata(spi->master);
 
     mspi_ctrl->tx_buf = tfr->tx_buf;
@@ -420,75 +421,54 @@ static int sstar_mspi_start_transfer(struct spi_device *spi, struct spi_transfer
      * duplex (one pointer is NULL) transfers;
      */
 
-    if (mspi_ctrl->tx_buf != NULL && mspi_ctrl->rx_buf != NULL)
+    if (mspi_ctrl->tx_buf == NULL && mspi_ctrl->rx_buf != NULL && mspi_ctrl->pin_4to3)
     {
-        hal_mspi_full_duplex(spi->master->bus_num, &mspi_ctrl->hal, (u8 *)mspi_ctrl->rx_buf, (u8 *)mspi_ctrl->tx_buf,
-                             (u16)mspi_ctrl->len);
-    }
-    else if (mspi_ctrl->tx_buf != NULL)
-    {
-        if (mspi_ctrl->xfer_dma)
-        {
-            err =
-                hal_mspi_dma_write(spi->master->bus_num, &mspi_ctrl->hal, (u8 *)mspi_ctrl->tx_buf, (u32)mspi_ctrl->len);
-            if (err)
-            {
-                goto out;
-            }
-        }
-        else
-        {
-            err = hal_mspi_write(spi->master->bus_num, &mspi_ctrl->hal, (u8 *)mspi_ctrl->tx_buf, (u32)mspi_ctrl->len);
-            if (err)
-            {
-                goto out;
-            }
-        }
-    }
-    else if (mspi_ctrl->rx_buf != NULL)
-    {
-        if (mspi_ctrl->pin_4to3)
-        {
 #if defined(CONFIG_SSTAR_GPIO)
-            sstar_gpio_pad_val_set(mspi_ctrl->mosi_pad, PINMUX_FOR_GPIO_MODE);
-            sstar_gpio_pad_odn(mspi_ctrl->mosi_pad);
+        sstar_gpio_pad_val_set(mspi_ctrl->mosi_pad, PINMUX_FOR_GPIO_MODE);
+        sstar_gpio_pad_odn(mspi_ctrl->mosi_pad);
 #else
-            mspi_errmsg("4to3 mode not support.\n");
+        mspi_errmsg("4to3 mode not support.\n");
 #endif
-        }
-        if (mspi_ctrl->xfer_dma)
+    }
+
+    for (done = 0; done < mspi_ctrl->len && !err; done += len)
+    {
+        u8 *tx = mspi_ctrl->tx_buf ? (u8 *)mspi_ctrl->tx_buf + done : NULL;
+        u8 *rx = mspi_ctrl->rx_buf ? (u8 *)mspi_ctrl->rx_buf + done : NULL;
+
+        len = min_t(u32, mspi_ctrl->len - done, MSPI_DMA_ALLOC_SIZE);
+
+        if (tx && rx)
         {
-            err =
-                hal_mspi_dma_read(spi->master->bus_num, &mspi_ctrl->hal, (u8 *)mspi_ctrl->rx_buf, (u32)mspi_ctrl->len);
-            if (err)
-            {
-                goto out;
-            }
+            err = hal_mspi_full_duplex(spi->master->bus_num, &mspi_ctrl->hal, rx, tx, len);
         }
-        else
+        else if (tx)
         {
-            err = hal_mspi_read(spi->master->bus_num, &mspi_ctrl->hal, (u8 *)mspi_ctrl->rx_buf, (u32)mspi_ctrl->len);
-            if (err)
-            {
-                goto out;
-            }
+            err = mspi_ctrl->xfer_dma ? hal_mspi_dma_write(spi->master->bus_num, &mspi_ctrl->hal, tx, len)
+                                      : hal_mspi_write(spi->master->bus_num, &mspi_ctrl->hal, tx, len);
         }
-        if (mspi_ctrl->pin_4to3)
+        else if (rx)
         {
-#if defined(CONFIG_SSTAR_GPIO)
-            sstar_gpio_pad_val_set(mspi_ctrl->mosi_pad, mspi_ctrl->mosi_mode);
-#else
-            mspi_errmsg("4to3 mode not support.\n");
-#endif
+            err = mspi_ctrl->xfer_dma ? hal_mspi_dma_read(spi->master->bus_num, &mspi_ctrl->hal, rx, len)
+                                      : hal_mspi_read(spi->master->bus_num, &mspi_ctrl->hal, rx, len);
         }
     }
 
-out:
+    if (mspi_ctrl->tx_buf == NULL && mspi_ctrl->rx_buf != NULL && mspi_ctrl->pin_4to3)
+    {
+#if defined(CONFIG_SSTAR_GPIO)
+        sstar_gpio_pad_val_set(mspi_ctrl->mosi_pad, mspi_ctrl->mosi_mode);
+#else
+        mspi_errmsg("4to3 mode not support.\n");
+#endif
+    }
+
     if (err)
     {
         mspi_errmsg("mspi transfer fail, err %d\n", err);
+        return -EIO;
     }
-    return err;
+    return 0;
 }
 
 static int sstar_mspi_finish_transfer(struct spi_device *spi, struct spi_transfer *tfr, bool cs_change)
@@ -530,6 +510,7 @@ static int sstar_mspi_transfer_one(struct spi_master *master, struct spi_message
             mspi_ctrl->hal.bits_per_word = tfr->bits_per_word;
             if (tfr->bits_per_word > HAL_MSPI_MAX_SUPPORT_BITS)
             {
+                err = -EINVAL;
                 goto out;
             }
             else if (tfr->bits_per_word > 8)
@@ -548,6 +529,7 @@ static int sstar_mspi_transfer_one(struct spi_master *master, struct spi_message
         if (tfr->len % mspi_ctrl->word_size != 0)
         {
             mspi_dbgmsg("invalid transfer len\n");
+            err = -EINVAL;
             goto out;
         }
 
@@ -569,6 +551,9 @@ static int sstar_mspi_transfer_one(struct spi_master *master, struct spi_message
     }
 
 out:
+    if (err)
+        hal_mspi_chip_select(&mspi_ctrl->hal, ((spi->mode & SPI_CS_HIGH) == SPI_CS_HIGH), spi->chip_select);
+
 #ifdef CONFIG_CAM_CLK
 
 #else
