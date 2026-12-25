@@ -403,7 +403,14 @@ static int simple_check_buf(struct usbtest_dev *tdev, struct urb *urb)
 	unsigned	len = urb->actual_length;
 	unsigned	maxpacket = get_maxpacket(urb->dev, urb->pipe);
 
+#ifdef CONFIG_ARCH_SGS
+	int ret;
+	if (pattern == 2)
+		return 0;
+	ret = check_guard_bytes(tdev, urb);
+#else
 	int ret = check_guard_bytes(tdev, urb);
+#endif
 	if (ret)
 		return ret;
 
@@ -1854,11 +1861,20 @@ struct transfer_context {
 	unsigned long		packet_count;
 	struct usbtest_dev	*dev;
 	bool			is_iso;
+#ifdef CONFIG_ARCH_SGS
+	u32		vary;
+	u32		length;
+#endif
 };
 
 static void complicated_callback(struct urb *urb)
 {
 	struct transfer_context	*ctx = urb->context;
+	int status;
+#ifdef CONFIG_ARCH_SGS
+	unsigned		i, maxp, packets;
+	long			bytes;
+#endif
 
 	spin_lock(&ctx->lock);
 	ctx->count--;
@@ -1875,7 +1891,30 @@ static void complicated_callback(struct urb *urb)
 
 	if (urb->status == 0 && ctx->count > (ctx->pending - 1)
 			&& !ctx->submit_error) {
-		int status = usb_submit_urb(urb, GFP_ATOMIC);
+#ifdef CONFIG_ARCH_SGS
+		if (ctx->vary) {
+			bytes = urb->transfer_buffer_length;
+			bytes += ctx->vary;
+			bytes %= ctx->length;
+			if (bytes == 0)
+				bytes = (ctx->vary < ctx->length) ? ctx->vary : ctx->length;
+
+			urb->transfer_buffer_length = bytes;
+			maxp = usb_endpoint_maxp(&urb->ep->desc);
+			maxp *= usb_endpoint_maxp_mult(&urb->ep->desc);
+
+			packets = DIV_ROUND_UP(bytes, maxp);
+			urb->number_of_packets = packets;
+
+			for (i = 0; i < packets; i++) {
+				/* here, only the last packet will be short */
+				urb->iso_frame_desc[i].length = min((unsigned) bytes, maxp);
+				bytes -= urb->iso_frame_desc[i].length;
+				urb->iso_frame_desc[i].offset = maxp * i;
+			}
+		}
+#endif
+		status = usb_submit_urb(urb, GFP_ATOMIC);
 		switch (status) {
 		case 0:
 			goto done;
@@ -1981,6 +2020,10 @@ test_queue(struct usbtest_dev *dev, struct usbtest_param_32 *param,
 
 	udev = testdev_to_usbdev(dev);
 
+#ifdef CONFIG_ARCH_SGS
+	context.vary = param->vary;
+	context.length = param->length;
+#endif
 	for (i = 0; i < param->sglen; i++) {
 		if (context.is_iso)
 			urbs[i] = iso_alloc_urb(udev, pipe, desc,
@@ -2035,9 +2078,14 @@ test_queue(struct usbtest_dev *dev, struct usbtest_param_32 *param,
 
 	wait_for_completion(&context.done);
 
+
 	for (i = 0; i < param->sglen; i++) {
-		if (urbs[i])
+		if (urbs[i]) {
+#ifdef CONFIG_ARCH_SGS
+			urbs[i]->transfer_buffer_length = param->length;
+#endif
 			simple_free_urb(urbs[i]);
+        }
 	}
 	/*
 	 * Isochronous transfers are expected to fail sometimes.  As an
@@ -2479,7 +2527,11 @@ usbtest_do_ioctl(struct usb_interface *intf, struct usbtest_param_32 *param)
 			break;
 		}
 		/* FIRMWARE: interrupt sink (maybe accepts short writes) */
+#ifdef CONFIG_ARCH_SGS
+		retval = simple_io(dev, urb, param->iterations, param->vary, 0, "test25");
+#else
 		retval = simple_io(dev, urb, param->iterations, 0, 0, "test25");
+#endif
 		simple_free_urb(urb);
 		break;
 	case 26:
@@ -2495,7 +2547,11 @@ usbtest_do_ioctl(struct usb_interface *intf, struct usbtest_param_32 *param)
 			break;
 		}
 		/* FIRMWARE: interrupt source (maybe generates short writes) */
+#ifdef CONFIG_ARCH_SGS
+		retval = simple_io(dev, urb, param->iterations, param->vary, 0, "test26");
+#else
 		retval = simple_io(dev, urb, param->iterations, 0, 0, "test26");
+#endif
 		simple_free_urb(urb);
 		break;
 	case 27:

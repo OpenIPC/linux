@@ -1,0 +1,4 @@
+1.edit data_gen/chkotp.sh to change the input excel
+2.source chkotp.sh
+3.ssbuild.sh chk_otp.ko
+4.insmod chk_otp.ko or insmod chk_otp.ko param1=A/B/C/D in borad

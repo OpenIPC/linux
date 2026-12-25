@@ -1,0 +1,29 @@
+#
+# Copyright (c) [2019~2020] Sgs Technology.
+#
+# This software is licensed under the terms of the GNU General Public
+# License version 2, as published by the Free Software Foundation, and
+# may be copied, distributed, and modified under those terms.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License version 2 for more details.
+#
+#
+#
+
+UT_MODULE_LIB_COW := libos_ut_cow.so
+
+#export ARCH=arm
+#export CROSS_COMPILE=arm-linux-gnueabihf-
+
+KERNEL = $(PWD)/../../../../../
+CC  = $(CROSS_COMPILE)gcc
+USER_CFLAGS := -Wall -Werror -g -O2 -ffunction-sections -funwind-tables -fstack-protector -I$(KERNEL)drivers/sgs_common/include/ -I$(KERNEL)drivers/sgs/os_unit_test/pub
+USER_SHARE_LDFLAGS := -L$(KERNEL)drivers/sgs_common/cam_os_wrapper/.build/lib -lcam_os_wrapper -ldl
+all:
+	$(CC) -shared -fPIC -DPIC $(USER_CFLAGS) $(USER_SHARE_LDFLAGS) -o $(UT_MODULE_LIB_COW) ../cow_common.c cow_os_ut.c
+
+clean:
+	rm -rf *.o *.o.cmd *.so

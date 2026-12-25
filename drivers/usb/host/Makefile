@@ -1,10 +1,28 @@
 #
 # Makefile for USB Host Controller Drivers
 #
+#CONFIG_SGS_CHIP_NAME := $(subst ",,$(CONFIG_SGS_CHIP_NAME))
 
 # tell define_trace.h where to find the xhci trace header
 CFLAGS_xhci-trace.o := -I$(src)
 
+EXTRA_CFLAGS      += -Idrivers/sgs/usb/host
+EXTRA_CFLAGS      += -Idrivers/sgs/include
+EXTRA_CFLAGS      += -Idrivers/sgs/include/$(CONFIG_SGS_CHIP_NAME)
+EXTRA_CFLAGS      += -Idrivers/sgs/usb/host/$(CONFIG_SGS_CHIP_NAME)
+EXTRA_CFLAGS      += -Idrivers/sgs/usb/phy/include
+EXTRA_CFLAGS      += -Idrivers/sgs_common/gpio/hal/$(CONFIG_SGS_CHIP_NAME)/pub
+EXTRA_CFLAGS      += -Idrivers/sgs_common/padmux/hal/$(CONFIG_SGS_CHIP_NAME)/pub
+EXTRA_CFLAGS      += -Idrivers/sgs_common/include
+#EXTRA_CFLAGS      += -Idrivers/sgs2/hal/$(CONFIG_SGS_CHIP_NAME)/usb
+#ifdef CONFIG_SGS_BDMA
+#EXTRA_CFLAGS      += -Idrivers/sgs2/include
+#endif
+# necessary if defined(DYNAMIC_MIU_SIZE_MAPPING)
+#EXTRA_CFLAGS      += -Idrivers/sgs2/include/sys/common
+#EXTRA_CFLAGS      += -Idrivers/sgs2/include
+#EXTRA_CFLAGS      += -Idrivers/sgs2/drv/miu
+# sgs_porting_plat <<<
 fhci-y := fhci-hcd.o fhci-hub.o fhci-q.o
 fhci-y += fhci-mem.o fhci-tds.o fhci-sched.o
 
@@ -24,6 +42,10 @@ endif
 ifneq ($(CONFIG_USB_XHCI_RCAR), )
 	xhci-plat-hcd-y		+= xhci-rcar.o
 endif
+# sgs_porting_plat >>>
+xhci-hcd-$(CONFIG_ARCH_SGS) += xhci-sgs.o
+xhci-hcd-$(CONFIG_ARCH_SGS) += xhci-sgs-sysfs.o
+# sgs_porting_plat <<<
 
 obj-$(CONFIG_USB_WHCI_HCD)	+= whci/
 

@@ -1,0 +1,68 @@
+menuconfig SGS_DRIVERS
+    bool "Sgs SoC platform drivers"
+    select RT_MUTEXES
+    depends on ARCH_SGS
+    default n
+
+menuconfig CAM_DRIVERS
+    bool "SGS Cam drivers"
+    depends on SGS_DRIVERS
+    default n
+if ( CAM_DRIVERS )
+source "drivers/sgs/camdriver/Kconfig"
+endif
+
+menuconfig DLA_DRIVER
+    bool "SGS DLA driver"
+    depends on SGS_DRIVERS
+    default n
+if ( DLA_DRIVER )
+source "drivers/sgs/cambricon/Kconfig"
+endif
+
+if ( SGS_DRIVERS )
+source "drivers/sgs/adaptor/Kconfig"
+#source "drivers/sgs/dualos/Kconfig"
+source "drivers/sgs/irqchip/Kconfig"
+source "drivers/sgs/clocksource/Kconfig"
+source "drivers/sgs/msys/Kconfig"
+source "drivers/sgs/cpu_profiler/Kconfig"
+source "drivers/sgs/uart/Kconfig"
+source "drivers/sgs/xor_dma/Kconfig"
+source "drivers/sgs/cpufreq/Kconfig"
+source "drivers/sgs_common/gpio/Kconfig"
+source "drivers/sgs/sar_key/Kconfig"
+source "drivers/sgs/mma_heap/Kconfig"
+source "drivers/sgs/netphy/Kconfig"
+source "drivers/sgs/iopower/Kconfig"
+source "drivers/sgs/power/Kconfig"
+source "drivers/sgs/sata_host/Kconfig"
+source "drivers/sgs/emac/Kconfig"
+source "drivers/sgs/proxyfs/Kconfig"
+source "drivers/sgs/gyro/Kconfig"
+source "drivers/sgs/keypad/Kconfig"
+source "drivers/sgs/rpmsg/Kconfig"
+source "drivers/sgs/copro/Kconfig"
+source "drivers/sgs/drm/Kconfig"
+source "drivers/sgs/usb/Kconfig"
+source "drivers/sgs_common/crypto/Kconfig"
+source "drivers/sgs/cryptodev/Kconfig"
+source "drivers/sgs/devfreq/Kconfig"
+source "drivers/sgs/pmic/Kconfig"
+config CAM_DEVICE_WRAPPER
+    tristate "cam device wrapper"
+    default y
+source "drivers/sgs/mcu/Kconfig"
+source "drivers/sgs/ut/Kconfig"
+source "drivers/sgs/riu/Kconfig"
+source "drivers/sgs/sem/Kconfig"
+source "drivers/sgs/mbx/Kconfig"
+source "drivers/sgs/swla/Kconfig"
+source "drivers/sgs/remote_os_ctrl/test/Kconfig"
+config OS_UNIT_TEST_SUPPORT
+bool  "OS unit test support"
+default n
+help
+    SGS operation system unit test support
+
+endif

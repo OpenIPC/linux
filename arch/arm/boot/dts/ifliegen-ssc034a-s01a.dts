@@ -1,0 +1,67 @@
+/*
+* ifliegen-ssc034a-s01a.dts- Sgs
+*
+* Copyright (c) [2019~2025] Sgs Technology Ltd.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+
+/dts-v1/;
+#include "ifliegen.dtsi"
+#include "ifliegen-camdriver.dtsi"
+#include "ifliegen-ssc034a-s01a-padmux.dtsi"
+#include "ifliegen-ssc034a-s01a-interface.dtsi"
+#include "ifliegen-ssc034a-opp_table.dtsi"
+
+/ {
+    #address-cells = <1>;
+    #size-cells = <1>;
+    model = "IFLIEGEN";
+    compatible = "sgs,ifliegen";
+
+    soc {
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_IDAC)
+        cpu_power: cpu_power {
+            regulator-name = "cpu_power";
+            regulator-min-microvolt = <760000>;
+            regulator-max-microvolt = <1300000>;
+            regulator-ramp-delay = <10>; /*ramp delay for regulator(in uV/uS)*/
+            regulator-always-on;
+            compatible = "sgs,regulator-idac";
+            gpio = <PAD_PM_GPIO4>;
+            base-voltage = <1000000>;   // uV
+            sample-resistor = <20000>;  // ohm
+            init-voltage = <1000000>;
+            status = "okay";
+        };
+#endif
+
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_VID)
+        cpu_power: cpu_power {
+            regulator-name = "cpu_power";
+            regulator-min-microvolt = <850000>;
+            regulator-max-microvolt = <1000000>;
+            regulator-ramp-delay = <10>;
+            regulator-always-on;
+            compatible = "regulator-gpio";
+            gpios = <&gpio PAD_PM_GPIO8 0
+                     &gpio PAD_PM_GPIO7 0>;
+            states = < 850000  0
+                       900000  1
+                       950000  2
+                       1000000 3>;
+            init-voltage = <1000000>;
+            status = "okay";
+        };
+#endif
+    };
+};

@@ -1,0 +1,14 @@
+config SGS_SWLA
+    bool "Support SGS SWLA"
+    default n
+
+config SGS_SWLA_SYS_LOG_ENABLE
+    bool "Enable SWLA system log"
+    depends on SGS_SWLA
+    default y
+
+config SGS_SWLA_USR_LOG_ENABLE
+    bool "Enable SWLA user log"
+    depends on SGS_SWLA
+    default y
+

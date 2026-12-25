@@ -416,11 +416,27 @@ CPUIDLE_METHOD_OF_DECLARE(psci, "psci", &psci_cpuidle_ops);
 #endif
 #endif
 
+
+
+#if defined(CONFIG_ARCH_SGS) && defined(CONFIG_CPU_PM)
+int psci_system_suspend(unsigned long unused)
+{
+#ifdef CONFIG_ARM64
+	return invoke_psci_fn(PSCI_FN_NATIVE(1_0, SYSTEM_SUSPEND),
+			      virt_to_phys(cpu_resume), 0, 0);
+#else
+	return invoke_psci_fn(PSCI_FN_NATIVE(1_0, SYSTEM_SUSPEND),
+			      phys_to_idmap(virt_to_phys(cpu_resume_arm)), 0, 0);
+#endif
+}
+EXPORT_SYMBOL(psci_system_suspend);
+#else
 static int psci_system_suspend(unsigned long unused)
 {
 	return invoke_psci_fn(PSCI_FN_NATIVE(1_0, SYSTEM_SUSPEND),
 			      virt_to_phys(cpu_resume), 0, 0);
 }
+#endif
 
 static int psci_system_suspend_enter(suspend_state_t state)
 {

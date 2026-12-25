@@ -1195,7 +1195,7 @@
 #define PVR_PULSAR	0x0034
 #define PVR_POWER4	0x0035
 #define PVR_ICESTAR	0x0036
-#define PVR_SSTAR	0x0037
+#define PVR_SGS	0x0037
 #define PVR_POWER4p	0x0038
 #define PVR_970		0x0039
 #define PVR_POWER5	0x003A

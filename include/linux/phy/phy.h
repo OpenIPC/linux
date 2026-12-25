@@ -139,6 +139,9 @@ int phy_power_on(struct phy *phy);
 int phy_power_off(struct phy *phy);
 int phy_set_mode(struct phy *phy, enum phy_mode mode);
 int phy_reset(struct phy *phy);
+#ifdef CONFIG_ARCH_SGS
+int phy_calibrate(struct phy *phy);
+#endif
 static inline int phy_get_bus_width(struct phy *phy)
 {
 	return phy->attrs.bus_width;

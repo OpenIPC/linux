@@ -4,7 +4,10 @@
 # 15 Aug 2000, Christoph Hellwig <hch@infradead.org>
 # Rewritten to use lists instead of if-statements.
 #
-
+EXTRA_CFLAGS      += -Idrivers/sgs/usb/host/$(CONFIG_SGS_CHIP_NAME)
+EXTRA_CFLAGS      += -Idrivers/sgs/usb/host/
+EXTRA_CFLAGS      += -Idrivers/sgs/include/$(CONFIG_SGS_CHIP_NAME)
+EXTRA_CFLAGS      += -Idrivers/sgs_common/include/
 ccflags-y := -Idrivers/scsi
 
 obj-$(CONFIG_USB_UAS)		+= uas.o

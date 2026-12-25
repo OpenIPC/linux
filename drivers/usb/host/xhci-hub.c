@@ -27,6 +27,7 @@
 #include "xhci.h"
 #include "xhci-trace.h"
 
+
 #define	PORT_WAKE_BITS	(PORT_WKOC_E | PORT_WKDISC_E | PORT_WKCONN_E)
 #define	PORT_RWC_BITS	(PORT_CSC | PORT_PEC | PORT_WRC | PORT_OCC | \
 			 PORT_RC | PORT_PLC | PORT_PE)
@@ -441,7 +442,6 @@ static int xhci_stop_device(struct xhci_hcd *xhci, int slot_id, int suspend)
 		xhci_warn(xhci, "Timeout while waiting for stop endpoint command\n");
 		ret = -ETIME;
 	}
-
 cmd_cleanup:
 	xhci_free_command(xhci, cmd);
 	return ret;
@@ -454,6 +454,7 @@ void xhci_ring_device(struct xhci_hcd *xhci, int slot_id)
 {
 	int i, s;
 	struct xhci_virt_ep *ep;
+
 
 	for (i = 0; i < LAST_EP_INDEX + 1; i++) {
 		ep = &xhci->devs[slot_id]->eps[i];
@@ -1514,7 +1515,6 @@ int xhci_bus_resume(struct usb_hcd *hcd)
 	temp |= CMD_EIE;
 	writel(temp, &xhci->op_regs->command);
 	temp = readl(&xhci->op_regs->command);
-
 	spin_unlock_irqrestore(&xhci->lock, flags);
 	return 0;
 }

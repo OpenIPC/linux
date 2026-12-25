@@ -8,6 +8,10 @@
 #include <linux/usb/hcd.h>
 #include <linux/scatterlist.h>
 
+#ifdef CONFIG_ARCH_SGS
+#include "usb_common_sgs.h"
+#endif
+
 #define to_urb(d) container_of(d, struct urb, kref)
 
 

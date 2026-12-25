@@ -1,3 +1,5 @@
+EXTRA_CFLAGS      +=  -Idrivers/sgs/include
+
 # CPUfreq core
 obj-$(CONFIG_CPU_FREQ)			+= cpufreq.o freq_table.o
 

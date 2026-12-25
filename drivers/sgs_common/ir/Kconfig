@@ -1,0 +1,9 @@
+config SGS_IR
+tristate "Sgs IR driver"
+    default n
+    select INPUT
+    select RC_CORE
+    select INPUT_EVDEV
+    help
+      enable support for IR driver
+

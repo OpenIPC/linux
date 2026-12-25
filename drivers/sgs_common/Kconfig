@@ -1,0 +1,39 @@
+if ( SGS_DRIVERS )
+
+source "drivers/sgs_common/gpio/Kconfig"
+source "drivers/sgs_common/miu/Kconfig"
+source "drivers/sgs_common/pwm/Kconfig"
+source "drivers/sgs_common/adc/Kconfig"
+source "drivers/sgs_common/ir/Kconfig"
+source "drivers/sgs_common/watchdog/Kconfig"
+source "drivers/sgs_common/timer/Kconfig"
+source "drivers/sgs_common/padmux/Kconfig"
+source "drivers/sgs_common/capture/Kconfig"
+source "drivers/sgs_common/crypto/Kconfig"
+source "drivers/sgs_common/bdma/Kconfig"
+source "drivers/sgs_common/flash/Kconfig"
+source "drivers/sgs_common/fsp_qspi/Kconfig"
+source "drivers/sgs_common/fcie/Kconfig"
+source "drivers/sgs_common/tsensor/Kconfig"
+source "drivers/sgs_common/mspi/Kconfig"
+source "drivers/sgs_common/sdmmc/Kconfig"
+source "drivers/sgs_common/rtcpwc/Kconfig"
+source "drivers/sgs_common/voltage/Kconfig"
+source "drivers/sgs_common/i2c/Kconfig"
+source "drivers/sgs_common/miu_dq/Kconfig"
+source "drivers/sgs_common/clk/Kconfig"
+source "drivers/sgs_common/pspi/Kconfig"
+source "drivers/sgs_common/rpmsg_lite/Kconfig"
+source "drivers/sgs_common/pad_init/Kconfig"
+source "drivers/sgs_common/lw_notify/Kconfig"
+
+config TRACE_CAM_OS_MEM
+    bool "SGS trace cam_os_wrapper memory function"
+    depends on SGS_DRIVERS
+    default n
+
+config HWIP_DEBUG
+    bool "Support drivers debuginfo"
+    default y
+
+endif

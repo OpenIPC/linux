@@ -1,0 +1,8 @@
+config SGS_MMAHEAP
+bool  "MMA HEAP"
+select SGS_MIU
+default n
+
+help
+    SGS MMA HEAP driver function
+

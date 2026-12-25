@@ -8,6 +8,9 @@
 #include <asm/byteorder.h>
 #include "usb.h"
 
+#ifdef CONFIG_ARCH_SGS
+#include "usb_common_sgs.h"
+#endif
 
 #define USB_MAXALTSETTING		128	/* Hard limit */
 
@@ -825,6 +828,13 @@ int usb_get_configuration(struct usb_device *dev)
 	if (!desc)
 		goto err2;
 
+#ifdef CONFIG_ARCH_SGS
+	if((le16_to_cpu(dev->descriptor.idVendor) == 0x043e) &&
+			(le16_to_cpu(dev->descriptor.idProduct) == 0x3009))
+	{
+		mdelay(500);
+	}
+#endif
 	result = 0;
 	for (; cfgno < ncfg; cfgno++) {
 		/* We grab just the first descriptor so we know how long

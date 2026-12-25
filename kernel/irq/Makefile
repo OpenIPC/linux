@@ -10,3 +10,8 @@ obj-$(CONFIG_PM_SLEEP) += pm.o
 obj-$(CONFIG_GENERIC_MSI_IRQ) += msi.o
 obj-$(CONFIG_GENERIC_IRQ_IPI) += ipi.o
 obj-$(CONFIG_SMP) += affinity.o
+
+ifneq ($(filter y,$(CONFIG_SGS_SWLA)),)
+CFLAGS_handle.o := -I$(srctree)/drivers/sgs/include
+CFLAGS_chip.o := -I$(srctree)/drivers/sgs/include
+endif

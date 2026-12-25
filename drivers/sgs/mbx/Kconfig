@@ -1,0 +1,4 @@
+config SGS_MBX
+	tristate "SGS MBX driver"
+	default y
+

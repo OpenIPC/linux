@@ -1,0 +1,124 @@
+Checks: '
+        -*,
+        linuxkernel-*,
+        readability-identifier-naming,
+        readability-uppercase-literal-suffix,
+        readability-function-size,
+        readability-misleading-indentation,
+        readability-else-after-return,
+        readability-braces-around-statements,
+        readability-redundant-declaration
+'
+
+FormatStyle: file
+InheritParentConfig: true
+
+CheckOptions:
+# File
+
+# Function Size
+  - key: readability-function-size.StatementThreshold
+    value: 600
+  - key: readability-function-size.BranchThreshold
+    value: 200
+  - key: readability-function-size.ParameterThreshold
+    value: 10
+  - key: readability-function-size.NestingThreshold
+    value: 15
+  - key: readability-function-size.VariableThreshold
+    value: 40
+
+# Fuction
+  - key: readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.FunctionIgnoredRegexp
+    value: '^Cam.*|^_Cam.*|^CAM_.*|^_CAM_.*|^camdriver_.*|^_camdriver_.*|MIU_EXPORT_SYMBOL|EXPORT_SYMBOL_GPL'
+  - key: readability-identifier-naming.GlobalFunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalFunctionIgnoredRegexp
+    value: '^Cam.*|^_Cam.*|^CAM_.*|^_CAM_.*|^camdriver_.*|^_camdriver_.*|MIU_EXPORT_SYMBOL|EXPORT_SYMBOL_GPL'
+  - key: readability-identifier-naming.VariableCase
+    value: lower_case
+  - key: readability-identifier-naming.VariablePrefix
+    value: ''
+  - key: readability-identifier-naming.VariableSuffix
+    value: ''
+
+# Variable
+  - key: readability-identifier-naming.LocalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.LocalVariablePrefix
+    value: ''
+  - key: readability-identifier-naming.LocalVariableSuffix
+    value: ''
+  - key: readability-identifier-naming.LocalVariableIgnoredRegexp
+    value: '^ulMask|^ulMaskInverse'
+  - key: readability-identifier-naming.LocalPointerCase
+    value: lower_case
+  - key: readability-identifier-naming.LocalPointerIgnoredRegexp
+    value: '^pNext|^ppPrev|^pFirst'
+  - key: readability-identifier-naming.GlobalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalVariablePrefix
+    value: ''
+  - key: readability-identifier-naming.GlobalVariableSuffix
+    value: ''
+  - key: readability-identifier-naming.GlobalPointerCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalPointerPrefix
+    value: ''
+  - key: readability-identifier-naming.GlobalPointerSuffix
+    value: ''
+  - key: readability-identifier-naming.StaticVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.StaticVariablePrefix
+    value: ''
+  - key: readability-identifier-naming.StaticVariableSuffix
+    value: ''
+
+# Enum/Struct/Class/Union
+# Emum
+  - key: readability-identifier-naming.EnumCase
+    value: lower_case
+  - key: readability-identifier-naming.EnumSuffix
+    value: ''
+  - key: readability-identifier-naming.EnumConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.EnumConstantPrefix
+    value: ''
+  - key: readability-identifier-naming.EnumConstantSuffix
+    value: ''
+
+# Struct
+  - key: readability-identifier-naming.StructCase
+    value: lower_case
+  - key: readability-identifier-naming.StructSuffix
+    value: ''
+  - key: readability-identifier-naming.StructIgnoredRegexp
+    value: '^Cam.*|^_Cam.*|^CAM_.*|^_CAM_.*|^camdriver_.*|^_camdriver_.*'
+
+# Union
+  - key: readability-identifier-naming.UnionCase
+    value: lower_case
+  - key: readability-identifier-naming.UnionSuffix
+    value: ''
+
+# Macro/Constant
+  - key: readability-identifier-naming.macrodefinitioncase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.macrodefinitionprefix
+    value: ''
+  - key: readability-identifier-naming.macrodefinitionsuffix
+    value: ''
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalConstantPrefix
+    value: ''
+  - key: readability-identifier-naming.GlobalConstantSuffix
+    value: ''
+  - key: readability-identifier-naming.TypedefCase
+    value: lower_case
+  - key: readability-identifier-naming.TypedefIgnoredRegexp
+    value: '^Cam.*|^_Cam.*|^CAM_.*|^_CAM_.*|^camdriver_.*|^_camdriver_.*|U8|S8|U16|S16|U32|S32|U64|S64|BOOL|pCamOsThreadAttrb'
+  - key: readability-identifier-naming.FunctionPrefix
+    value: ''

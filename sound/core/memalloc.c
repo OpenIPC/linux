@@ -45,7 +45,9 @@
 void *snd_malloc_pages(size_t size, gfp_t gfp_flags)
 {
 	int pg;
-
+#ifdef CONFIG_ARCH_SGS
+	gfp_flags |= __GFP_COMP;
+#endif
 	if (WARN_ON(!size))
 		return NULL;
 	if (WARN_ON(!gfp_flags))

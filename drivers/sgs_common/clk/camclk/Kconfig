@@ -1,0 +1,26 @@
+config CAM_CLK
+	bool "CamClk driver"
+	default n
+
+config CAM_CLK_DUALOS
+	bool "CamClk driver with Dual-OS"
+	depends on CAM_CLK
+	depends on SGS_DUALOS
+	default y
+
+config CAM_CLK_SYSFS
+	bool "CamClk support for sysfs"
+	depends on CAM_CLK
+
+config CAMCLK_AUTOENABLE
+	bool "CamClk support for auto enable all clk"
+	depends on CAM_CLK
+
+config CAM_CLK_PROFILING
+	bool "CamClk support for initial profiling"
+	depends on CAM_CLK
+	depends on SGS_PROFILING_TIME
+
+config NOTTOGATED
+	bool "CamClk support for not to gated clk gen"
+	depends on CAM_CLK

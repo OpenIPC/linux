@@ -82,7 +82,7 @@ struct kmem_cache {
 	const char *name;	/* Name (only for display!) */
 	struct list_head list;	/* List of slab caches */
 	int red_left_pad;	/* Left redzone padding size */
-#ifdef CONFIG_SYSFS
+#ifndef CONFIG_SLUB_SYSFS_DISABLE
 	struct kobject kobj;	/* For sysfs */
 #endif
 #ifdef CONFIG_MEMCG
@@ -111,7 +111,7 @@ struct kmem_cache {
 	struct kmem_cache_node *node[MAX_NUMNODES];
 };
 
-#ifdef CONFIG_SYSFS
+#ifndef CONFIG_SLUB_SYSFS_DISABLE
 #define SLAB_SUPPORTS_SYSFS
 void sysfs_slab_remove(struct kmem_cache *);
 #else

@@ -1,0 +1,37 @@
+config SGS_FLASH
+        tristate 'Sgs FLASH'
+        default y
+
+config SGS_NAND
+        tristate "SPINAND"
+        depends on SGS_FLASH
+        default n
+
+config SGS_NOR
+        tristate "SPINOR"
+        depends on SGS_FLASH
+        default n
+
+config SGS_SOC_ECC
+        bool "SOC ECC"
+        depends on SGS_FLASH && SGS_NAND
+
+config SGS_FLASH_WRITE_BACK
+        bool "FLASH WRITE BCAK"
+        depends on SGS_FLASH
+        default n
+
+config SGS_FLASH_DEBUG
+        bool "FLASH DEBUG MESG"
+        depends on SGS_FLASH
+        default n
+
+config SGS_FLASH_RECORD_MAX
+        int "Flash error record cnt"
+        depends on SGS_FLASH_DEBUG
+        default 100
+
+config SGS_WRITE_PROTECT
+        bool "WRITE_PROTECT"
+        depends on SGS_FLASH
+        default n
