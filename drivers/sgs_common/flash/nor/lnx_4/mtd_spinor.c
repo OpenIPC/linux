@@ -900,7 +900,9 @@ static int sgs_spinor_probe(struct platform_device *pdev)
 
         sgs_cis_init(spinor_chip->cis_mapping_buffer, CIS_MAPPING_CNT, NULL, 0, 1);
 
-        if (!sgs_cis_get_nri(&spinor_chip->handle))
+        if (!sgs_cis_get_nri(&spinor_chip->handle)
+            && (flash_impl_get_boot_storage() != FLASH_BOOT_STORAGE_NOR
+                || !mdrv_spinor_generic_nri(&spinor_chip->handle)))
         {
             printk("[FLASH] No sni!\r\n");
             break;
