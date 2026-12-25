@@ -19,13 +19,6 @@ else
 LOADADDR = $(shell /bin/bash -c 'printf "0x%08x" $$[$(CONFIG_PHYS_OFFSET) + 0x8000]')
 endif
 
-MKIMAGE_BIN = $(srctree)/scripts/mkimage
-MZ_BIN = $(srctree)/scripts/mz
-SZ_BIN = $(srctree)/scripts/sstar_sz.sh
-XZ_BIN = xz
-KERNEL_RELEASE_FILE = include/config/kernel.release
-ROOTFS = $(obj)/ramdisk_linaro4.8_minit.img.xz
-
 ifneq ($(wildcard $(srctree)/arch/arm/boot/dts/$(subst ",,$(CONFIG_SSTAR_DTB_NAME)).dts),)
 SSTAR_DTB_NAME=arch/arm/boot/dts/$(subst ",,$(CONFIG_SSTAR_DTB_NAME)).dtb
 endif
@@ -111,7 +104,7 @@ if [ $(words $(UIMAGE_LOADADDR)) -ne 1 ]; then \
 	false; \
 fi
 
-clean-files += uImage.xz uImage.mz Image.xz Image.mz Image-fpga
+clean-files += Image.xz Image-fpga
 ifeq ($(CONFIG_ARCH_SSTAR),)
 $(obj)/uImage:	$(obj)/zImage FORCE
 	@$(check_for_multiple_loadaddr)
@@ -170,39 +163,8 @@ endif
 	#update the image size into Image
 	@python3 $(srctree)/scripts/ms_bin_option_update_int.py  $(obj)/Image '#IMG_SZ#' $$(stat -c %s $(obj)/Image)
 	#build uImage
-	@IMGNAME=$(shell /usr/bin/strings -a -T binary $(obj)/Image | grep 'MVX' | grep 'LX'  | sed 's/\\*MVX/MVX/g' | cut -c 1-32 ); \
-	if [ -e ${MKIMAGE_BIN} ]; then \
-		${MKIMAGE_BIN} -A arm -O linux -T kernel -C none -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image $(obj)/uImage; \
-		echo '$(IMGNAME)'; \
-		echo 'Compress Kernel Image'; \
-		${MZ_BIN} c  $(obj)/Image  $(obj)/Image.mz ; \
-		${SZ_BIN} -d $(obj)/uImage -b 4; \
-		${XZ_BIN} -z -k -f $(obj)/Image; \
-		echo; \
-		${MKIMAGE_BIN} -A arm -O linux -C lzma -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image.xz $(obj)/uImage.xz; \
-		echo; \
-		${MKIMAGE_BIN} -A arm -O linux -C mz -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image.mz $(obj)/uImage.mz; \
-		echo; \
-		${MKIMAGE_BIN} -A arm -O linux -C lzma2 -a $(shell awk 'BEGIN{printf("%#x", '${LOADADDR}-0x40')}') -e 0 -n $${IMGNAME} -d $(obj)/uImage.sz $(obj)/u1Image.sz; \
-		mv $(obj)/u1Image.sz $(obj)/uImage.sz; \
-		echo; \
-		lz4 -9 -f -q $(obj)/Image $(obj)/Image.lz4; \
-		${MKIMAGE_BIN} -A arm -O linux -C lz4 -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image.lz4 $(obj)/uImage.lz4; \
-		echo; \
-	else \
-		echo ">> Can't find $${MKIMAGE_BIN}. <<"; \
-	fi; \
-	if [ -e $(ROOTFS) ]; then \
-		${MKIMAGE_BIN} -A arm -O linux -T multi -C none -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image:$(ROOTFS) $(obj)/kernel.img; \
-		echo; \
-		${MKIMAGE_BIN} -A arm -O linux -T multi -C lzma -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image.xz:$(ROOTFS) $(obj)/kernel.xz.img; \
-		echo; \
-		${MKIMAGE_BIN} -A arm -O linux -T multi -C mz -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image.mz:$(ROOTFS) $(obj)/kernel.mz.img; \
-		echo; \
-		${MKIMAGE_BIN} -A arm -O linux -T multi -C lz4 -a ${LOADADDR} -e ${LOADADDR} -n $${IMGNAME} -d $(obj)/Image.lz4:$(ROOTFS) $(obj)/kernel.lz4.img; \
-		echo; \
-	fi;
-	@echo
+	@$(XZ) -z -k -f $(obj)/Image
+	@$(BASH) $(MKIMAGE) -A arm -O linux -T kernel -C lzma -a ${LOADADDR} -e ${LOADADDR} -n $(UIMAGE_NAME) -d $(obj)/Image.xz $(obj)/uImage
 endif
 
 $(obj)/bootp/bootp: $(obj)/zImage initrd FORCE
