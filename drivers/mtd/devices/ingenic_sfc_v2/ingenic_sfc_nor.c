@@ -22,6 +22,7 @@
 #include <linux/clk.h>
 #include <linux/gpio.h>
 #include <linux/platform_device.h>
+#include <linux/of.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/mtd/mtd.h>
@@ -336,12 +337,15 @@ static int sfc_do_erase(struct sfc_flash *flash, uint32_t addr, uint32_t flash_e
 	/* set Index */
 	switch (flash_erase_size)
 	{
+		case 0x1000:
 		case 0x8000:
 			xfer.cmd_index = NOR_ERASE_WRITE_ENABLE_32K;
 			break;
 		case 0x10000:
 			xfer.cmd_index = NOR_ERASE_WRITE_ENABLE_64K;
 			break;
+		default:
+			return -EINVAL;
 	}
 
 	/* set addr */
@@ -913,6 +917,31 @@ err_read_params:
 err_params:
 	return err;
 }
+/* Keep established MTD/JFFS2 geometry unless this controller's board
+ * explicitly requests the smaller erase unit for the qualified flash.
+ * Work on the private builtin copy, never the global flash-ID table or
+ * board-provided parameter storage. */
+static int ingenic_spi_norflash_apply_erase_policy(struct sfc_flash *flash)
+{
+	struct spinor_flashinfo *nor_info = flash->flash_info;
+	struct spi_nor_info *params = nor_info->nor_flash_info;
+
+	if (!of_property_read_bool(flash->dev->of_node,
+				   "ingenic,spi-nor-4k-erase"))
+		return 0;
+
+	if (params != &burner_params->spi_nor_info ||
+	    params->id != 0xc84018) {
+		dev_err(flash->dev,
+			"4KiB erase opt-in requires builtin c84018 parameters\n");
+		return -EINVAL;
+	}
+
+	params->erase_size = 4 * 1024;
+	dev_info(flash->dev, "using board-selected 4KiB NOR erase unit\n");
+	return 0;
+}
+
 static ssize_t sfc_nor_partition_offset_show(struct device *dev,
 		struct device_attribute *attr,
 		char *buf)
@@ -952,6 +981,15 @@ static const struct attribute_group sfc_norflash_info_attr_group = {
  */
 static void params_to_cdt(struct spi_nor_info *params, struct sfc_cdt *cdt)
 {
+	struct spi_nor_cmd_info erase = params->sector_erase_32k;
+
+	/* Reuse the small-erase CDT slots without changing burner parameters.
+	 * Selected parameters advertising 4KiB require the standard sector command;
+	 * the callback steps by that same erase_size, never by 32KiB.
+	 */
+	if (params->erase_size == 0x1000)
+		erase.cmd = SPINOR_OP_BE_4K;
+
 	/* 4.nor singleRead */
 	MK_CMD(cdt[NOR_READ_STANDARD], params->read_standard, 0, ROW_ADDR, ENABLE);
 
@@ -970,7 +1008,7 @@ static void params_to_cdt(struct spi_nor_info *params, struct sfc_cdt *cdt)
 
 	/* 8. nor erase */
 	MK_CMD(cdt[NOR_ERASE_WRITE_ENABLE_32K], params->wr_en, 1, DEFAULT_ADDRMODE, DISABLE);
-	MK_CMD(cdt[NOR_ERASE_32K], params->sector_erase_32k, 1, ROW_ADDR, DISABLE);
+	MK_CMD(cdt[NOR_ERASE_32K], erase, 1, ROW_ADDR, DISABLE);
 	MK_ST(cdt[NOR_ERASE_FINISH_32K], params->busy, 0, DEFAULT_ADDRMODE, 0, ENABLE, DISABLE, TM_STD_SPI);
 
 	MK_CMD(cdt[NOR_ERASE_WRITE_ENABLE_64K], params->wr_en, 1, DEFAULT_ADDRMODE, DISABLE);
@@ -1134,6 +1172,10 @@ int ingenic_sfc_nor_probe(struct sfc_flash *flash)
 		goto err_match_device;
 	}
 
+	ret = ingenic_spi_norflash_apply_erase_policy(flash);
+	if (ret)
+		goto err_nor_params;
+
 	ingenic_spi_norflash_unlock(flash, sfc_nor_read_id(flash));
 
 	/* Update to private CDT table */
@@ -1222,6 +1264,7 @@ int ingenic_sfc_nor_probe(struct sfc_flash *flash)
 err_create_group:
 	mtd_device_unregister(&flash->mtd);
 err_parse_register:
+err_nor_params:
 	kfree(burner_params);
 err_match_device:
 err_sfc_desc_request:

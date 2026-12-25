@@ -1,0 +1,27 @@
+Ingenic SFC v2 NOR board erase geometry
+=====================================
+
+Optional property on the SFC controller node:
+
+- ingenic,spi-nor-4k-erase: boolean. Select 4096-byte MTD erase blocks for
+  the builtin GD25Q127C/GD25Q128C entry (JEDEC ID c84018). The small-erase
+  CDT command then uses opcode 0x20. Other flash IDs and board-provided
+  parameter overrides are rejected when this property is present.
+
+Without this property the existing configured erase size is unchanged,
+including CONFIG_ERASE_SIZE_32K=y. No shared board DTS enables it by default.
+The selection is applied before both the final CDT and MTD registration;
+it affects every partition on that controller, not only the environment.
+
+Use this opt-in only for a board/image whose existing flash layout and all
+writable filesystems have been qualified for 4KiB erase blocks. Changing
+MTD geometry under an existing JFFS2 filesystem can lose files; this is not
+an automatic filesystem migration and must not be added to a generic DTS
+merely because the detected flash chip supports 4KiB sectors. The absence
+of this property preserves legacy 32KiB JFFS2 installations.
+
+Example in a board-specific DTS (not a shared SoC include):
+
+&sfc0 {
+        ingenic,spi-nor-4k-erase;
+};
