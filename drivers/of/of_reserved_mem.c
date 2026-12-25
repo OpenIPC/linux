@@ -20,6 +20,9 @@
 #include <linux/mm.h>
 #include <linux/sizes.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/libfdt.h>
+
+#include "dtoverlay.h"
 
 #define MAX_RESERVED_REGIONS	16
 static struct reserved_mem reserved_mem[MAX_RESERVED_REGIONS];
@@ -227,6 +230,22 @@ void __init fdt_init_reserved_mem(void)
 			__reserved_mem_init_node(rmem);
 	}
 }
+
+#ifdef CONFIG_OF_DTOVERLAY
+void __init of_dtoverlay_reserved_mem(const void *fdt)
+{
+	int parent = fdt_path_offset(fdt, "/reserved-memory");
+	int i, node;
+
+	for (i = 0; parent >= 0 && i < reserved_mem_count; i++) {
+		node = fdt_subnode_offset(fdt, parent, reserved_mem[i].name);
+		if (node < 0)
+			continue;
+		reserved_mem[i].fdt_node = node;
+		reserved_mem[i].phandle = fdt_get_phandle(fdt, node);
+	}
+}
+#endif
 
 static inline struct reserved_mem *__find_rmem(struct device_node *node)
 {
