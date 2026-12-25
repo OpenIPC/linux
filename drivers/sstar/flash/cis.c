@@ -685,7 +685,7 @@ static u8 sstar_cis_sni_match_from_nand(struct spinand_handle *nand_storage, str
 
         for (search_page = 2; search_page < FLASH_PAGES_PER_BLOCK_DEFAULT; search_page++)
         {
-            for (bytes = 0;; bytes += (CIS_SNI_SIZE + CIS_ROM_SIZE))
+            for (bytes = 0; bytes < 2 * CIS_PAGE_SIZE; bytes += (CIS_SNI_SIZE + CIS_ROM_SIZE))
             {
                 sni      = (spinand_sni_t *)(&sni_buf[offset]);
                 sni_info = &sni->spinand_info;
@@ -714,6 +714,9 @@ static u8 sstar_cis_sni_match_from_nand(struct spinand_handle *nand_storage, str
                     return 1;
                 }
             }
+
+            if (!bytes)
+                break;
         }
     } while (0 != page);
 
@@ -955,6 +958,27 @@ u8 sstar_cis_get_sni_from_flash(void *handle)
     return 1;
 }
 
+static u8 sstar_cis_find_sni_in_list(struct spinand_handle *handle)
+{
+    struct spinand_handle nand_storage;
+
+    if ((cis.storage_type != FLASH_BOOT_STORAGE_NAND) || (cis.store_cnt >= CIS_MAPPING_CNT))
+        return 0;
+
+    nand_storage.ctrl_id       = spiflash_get_boot_storage_master();
+    nand_storage.msg.cs_select = 0;
+    nand_storage.sni           = NULL;
+
+    mdrv_spinand_setup_by_default(&nand_storage);
+
+#if defined(CONFIG_FLASH_SOC_ECC)
+    if (nand_storage.soc_ecc_en)
+        mdrv_spinand_soc_ecc_init(&nand_storage, cis.fcie_buf_path, cis.ecc_mode, cis.fcie_buf);
+#endif
+
+    return sstar_cis_sni_match_from_nand(&nand_storage, handle, cis.map[cis.store_cnt]);
+}
+
 u8 sstar_cis_get_sni(void *handle)
 {
     u8                     i = 0;
@@ -984,7 +1008,7 @@ u8 sstar_cis_get_sni(void *handle)
 
     if (i >= cis.store_cnt)
     {
-        return 0;
+        return sstar_cis_find_sni_in_list(nand_handle);
     }
 
     return 1;

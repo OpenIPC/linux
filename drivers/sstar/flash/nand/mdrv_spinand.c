@@ -1017,6 +1017,9 @@ u8 mdrv_spinand_is_id_match(struct spinand_handle *handle, u8 *id, u8 id_len)
     u8 i;
     u8 device_id[8];
 
+    if (!id_len || id_len > sizeof(device_id))
+        return 0;
+
     if (ERR_SPINAND_SUCCESS != mdrv_spinand_read_id(handle, device_id, id_len))
         return 0;
 
