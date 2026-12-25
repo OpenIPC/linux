@@ -536,8 +536,8 @@ static RspErrEmType _SDMMC_EndProcess(IpOrder eIP, CmdEmType eCmdType, RspErrEmT
     }
     else if (u16RspErr & M_SD_ERRSTS) // SD_STS Reg Error
     {
-        if (gu8_SlotTuningSts[eIP] != 1)
-            sdmmc_print("LINE_%d SDMMC_%d cmd[%d] args(0x%x) ERR: check SD_STS:0x%04X \n", Line, eIP,
+        if (gu8_SlotTuningSts[eIP] != 1 && u16RspErr != EV_STS_NORSP)
+            sdmmc_print(KERN_ERR "LINE_%d SDMMC_%d cmd[%d] args(0x%x) ERR: check SD_STS:0x%04X \n", Line, eIP,
                         gst_RspStruct[eIP].u8Cmd, gst_RspStruct[eIP].u32Arg, CARD_REG(A_SD_STS_REG(eIP)));
     }
 
