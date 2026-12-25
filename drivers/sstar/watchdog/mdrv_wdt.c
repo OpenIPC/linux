@@ -225,6 +225,7 @@ static int sstar_wdt_set_timeout(struct watchdog_device *wdd, unsigned int timeo
 
     spin_lock(&wdt->lock);
     wdt->margin = timeout;
+    wdd->timeout = timeout;
     OUTREG16(wdt->reg_base + WDT_MAX_PRD_H, (((wdt->clock * wdt->margin) >> 16) & 0xFFFF));
     OUTREG16(wdt->reg_base + WDT_MAX_PRD_L, ((wdt->clock * wdt->margin) & 0xFFFF));
 
