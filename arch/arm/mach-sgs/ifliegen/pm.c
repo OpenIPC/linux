@@ -38,6 +38,7 @@ extern void sgs_flush_cache_all(void);
 extern int psci_system_suspend(unsigned long unused);
 
 int suspend_status = SUSPEND_STATE_AWAKE;
+bool sgs_suspend_to_ram;
 
 static uint64_t dram_crc_end;
 static uint64_t dram_crc_start;
@@ -149,7 +150,14 @@ static void sgs_suspend_wake(void)
     suspend_status = SUSPEND_STATE_AWAKE;
 }
 
+static int sgs_suspend_begin(suspend_state_t state)
+{
+    sgs_suspend_to_ram = state == PM_SUSPEND_MEM;
+    return 0;
+}
+
 struct platform_suspend_ops sgs_suspend_ops = {
+    .begin    = sgs_suspend_begin,
     .enter    = sgs_suspend_enter,
     .wake     = sgs_suspend_wake,
     .valid    = suspend_valid_only_mem,

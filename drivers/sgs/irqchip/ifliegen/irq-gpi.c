@@ -249,6 +249,7 @@ static int sgs_gpi_irq_retrigger(struct irq_data *d)
 
 struct irq_chip sgs_gpi_chip = {
     .name          = "SGS_GPI_INTC",
+    .flags         = IRQCHIP_SKIP_SET_WAKE,
     .irq_ack       = sgs_gpi_irq_ack,
     .irq_eoi       = sgs_gpi_irq_eoi,
     .irq_mask      = sgs_gpi_irq_mask,
