@@ -1708,7 +1708,7 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
         size_t         len;
         int            error = 0;
         char           name[32];
-        unsigned int   size, need_size;
+        unsigned int   size = 0, need_size;
         const char *   str      = buf;
         MSYS_DMEM_INFO mem_info = {0};
         memset(mem_info.name, 0, 32);
@@ -1716,9 +1716,9 @@ static ssize_t alloc_dmem(struct device *dev, struct device_attribute *attr, con
         /* parsing input data */
         need_size = msys_miu_check_cmd(buf);
         if (need_size)
-            sscanf(buf, "%s %d", name, &size);
+            sscanf(buf, "%31s %d", name, &size);
         else
-            sscanf(buf, "%s", name);
+            sscanf(buf, "%31s", name);
 
         while (*str && !isspace(*str))
             str++;
@@ -2729,7 +2729,11 @@ static ssize_t mux_verify_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if (sscanf(buf, "%hhd %hhx", &gpioid, &padmode) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, padmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, padmode_str) != 2)
+            {
+                scnprintf(mux_string, sizeof(mux_string), "Format Invalid\n");
+                return n;
+            }
             if (MDrv_GPIO_NameToNum(gpioid_str, &gpioid))
             {
                 scnprintf(mux_string, sizeof(mux_string), "Name Invalid\n");
@@ -2786,7 +2790,11 @@ static ssize_t mux_modify_store(struct device *dev, struct device_attribute *att
         /* parsing input data */
         if (sscanf(buf, "%hhd %hhx", &gpioid, &padmode) != 2)
         {
-            sscanf(buf, "%s %s", gpioid_str, padmode_str);
+            if (sscanf(buf, "%31s %31s", gpioid_str, padmode_str) != 2)
+            {
+                scnprintf(mux_string, sizeof(mux_string), "Format Invalid\n");
+                return n;
+            }
             if (MDrv_GPIO_NameToNum(gpioid_str, &gpioid))
             {
                 scnprintf(mux_string, sizeof(mux_string), "Name Invalid\n");
@@ -2799,7 +2807,11 @@ static ssize_t mux_modify_store(struct device *dev, struct device_attribute *att
             }
         }
 
-        MDrv_GPIO_PadVal_Set((unsigned char)gpioid, (unsigned int)padmode);
+        if (MDrv_GPIO_PadVal_Set((unsigned char)gpioid, (unsigned int)padmode))
+        {
+            scnprintf(mux_string, sizeof(mux_string), "Pad can not take this mode\n");
+            return n;
+        }
         mux_success = 1;
     }
     return n;
@@ -2858,7 +2870,7 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
         gpio_success = 0;
         /* parsing input data */
 
-        if (sscanf(buf, "%hhd %s", &gpioid, pullmode_str) == 1)
+        if (sscanf(buf, "%hhd %31s", &gpioid, pullmode_str) == 1)
         {
             if (MDrv_GPIO_Pull_Status(gpioid, &gpio_pull_status))
             {
@@ -2871,7 +2883,7 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
                 return n;
             }
         }
-        else if (sscanf(buf, "%s %s", gpioid_str, pullmode_str) == 1)
+        else if (sscanf(buf, "%31s %31s", gpioid_str, pullmode_str) == 1)
         {
             if (MDrv_GPIO_NameToNum(gpioid_str, &gpioid))
             {
@@ -2892,10 +2904,10 @@ static ssize_t gpio_pull_store(struct device *dev, struct device_attribute *attr
                 }
             }
         }
-        else if (sscanf(buf, "%hhd %s", &gpioid, pullmode_str) == 2)
+        else if (sscanf(buf, "%hhd %31s", &gpioid, pullmode_str) == 2)
         {
         }
-        else if (sscanf(buf, "%s %s", gpioid_str, pullmode_str) == 2)
+        else if (sscanf(buf, "%31s %31s", gpioid_str, pullmode_str) == 2)
         {
             if (MDrv_GPIO_NameToNum(gpioid_str, &gpioid))
             {
@@ -2998,7 +3010,7 @@ static ssize_t gpio_drive_store(struct device *dev, struct device_attribute *att
                 return n;
             }
         }
-        else if (sscanf(buf, "%s %d", gpioid_str, &drivelvl) == 1)
+        else if (sscanf(buf, "%31s %d", gpioid_str, &drivelvl) == 1)
         {
             if (MDrv_GPIO_NameToNum(gpioid_str, &gpioid))
             {
@@ -3026,7 +3038,7 @@ static ssize_t gpio_drive_store(struct device *dev, struct device_attribute *att
                 MDrv_GPIO_Drv_Get(gpioid, &gpio_driving_level);
             }
         }
-        else if (sscanf(buf, "%s %d", gpioid_str, &drivelvl) == 2)
+        else if (sscanf(buf, "%31s %d", gpioid_str, &drivelvl) == 2)
         {
             if (MDrv_GPIO_NameToNum(gpioid_str, &gpioid))
             {

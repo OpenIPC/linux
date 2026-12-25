@@ -4538,7 +4538,7 @@ static ssize_t turndrv_store(struct device *dev, struct device_attribute *attr, 
     {
         unsigned char cmd[16];
         int           param;
-        if (2 == sscanf(buf, "%s %d", cmd, &param))
+        if (2 == sscanf(buf, "%15s %d", cmd, &param))
         {
             if (0 == strcasecmp(cmd, "tx_int"))
             {
@@ -4571,11 +4571,11 @@ static ssize_t turndrv_store(struct device *dev, struct device_attribute *attr, 
         unsigned char cmd[16];
         int           param;
 
-        if (2 == sscanf(buf, "%s %d", cmd, &param))
+        if (2 == sscanf(buf, "%15s %d", cmd, &param))
         {
             if (!strncmp(cmd, "swing_100_st", strlen("swing_100_st")))
             {
-                sscanf(buf, "%s %x", cmd, &param);
+                sscanf(buf, "%15s %x", cmd, &param);
                 _MDev_EMAC_Swing(hemac->hal, param, 1);
             }
             else if (!strncmp(cmd, "swing_100", strlen("swing_100")))

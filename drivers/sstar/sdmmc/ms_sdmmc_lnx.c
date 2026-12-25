@@ -1943,7 +1943,7 @@ static ssize_t sdmmc_driving_control_store(struct device *dev, struct device_att
     PadOrder    ePAD;
     DrvCtrlType eClkDrvRes, eCmdDrvRes, eDataDrvRes;
 
-    u32_temp = sscanf(buf, "%d %s %d", &u32_slotNum, signalline, &u32_drvlevel);
+    u32_temp = sscanf(buf, "%d %9s %d", &u32_slotNum, signalline, &u32_drvlevel);
     if (u32_temp != 3)
     {
         if (u32_temp == 2)
@@ -1951,7 +1951,7 @@ static ssize_t sdmmc_driving_control_store(struct device *dev, struct device_att
             if (gu8_SlotNums == 1)
             {
                 u32_slotNum = 0;
-                u32_temp    = sscanf(buf, "%s %d", signalline, &u32_drvlevel);
+                u32_temp    = sscanf(buf, "%9s %d", signalline, &u32_drvlevel);
             }
             else
             {

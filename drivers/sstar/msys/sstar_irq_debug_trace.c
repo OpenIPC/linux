@@ -490,33 +490,33 @@ static ssize_t threshold_set(struct device *dev, struct device_attribute *attr, 
 {
     unsigned int  threshold = 0;
     unsigned char token[16];
-    sscanf(buf, "%s", token);
+    sscanf(buf, "%15s", token);
     //    IRQ_OFF: io IRQ_TS: it SIRQ_TS: st SIRQ_OFF: so
 
     if (0 == strcasecmp(token, "io"))
     {
-        sscanf(buf, "%s %d ", token, &threshold);
+        sscanf(buf, "%15s %d ", token, &threshold);
         irqOffTH = threshold * 1000000;
         printk("Set IRQ_OFF threshold %d(ms)\n", threshold);
     }
 
     else if (0 == strcasecmp(token, "st"))
     {
-        sscanf(buf, "%s %d ", token, &threshold);
+        sscanf(buf, "%15s %d ", token, &threshold);
         sirqTH = threshold * 1000000;
         printk("Set SIRQ_TS threshold %d(ms)\n", threshold);
     }
 
     else if (0 == strcasecmp(token, "it"))
     {
-        sscanf(buf, "%s %d ", token, &threshold);
+        sscanf(buf, "%15s %d ", token, &threshold);
         irqTH = threshold * 1000000;
         printk("Set IRQ_TS threshold %d(ms)\n", threshold);
     }
 
     else if (0 == strcasecmp(token, "so"))
     {
-        sscanf(buf, "%s %d ", token, &threshold);
+        sscanf(buf, "%15s %d ", token, &threshold);
         sirqOffTH = threshold * 1000000;
         printk("Set SIRQ_OFF threshold %d(ms)\n", threshold);
     }

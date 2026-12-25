@@ -30,7 +30,7 @@ int msys_miu_check_cmd(const char *buf)
 {
     char name[32];
 
-    sscanf(buf, "%s", name);
+    sscanf(buf, "%31s", name);
 
     if (strcmp(name, "MIU_BIST_ALL") == 0)
         return 1;
@@ -251,7 +251,7 @@ void msys_miu_ioctl(MSYS_DMEM_INFO mem_info, const char *buf)
         unsigned int normal_trans, cpu_trans, dla_trans;
 
         // sscanf(buf, "%s %d %x %x %x", name, &size, &normal_trans, &cpu_trans, &dla_trans);
-        sscanf(buf, "%s %x %x %x", name, &normal_trans, &cpu_trans, &dla_trans);
+        sscanf(buf, "%31s %x %x %x", name, &normal_trans, &cpu_trans, &dla_trans);
         printk("parameters: %x %x %x\r\n", normal_trans, cpu_trans, dla_trans);
         if (normal_trans < 0x100)
         {
@@ -294,7 +294,7 @@ void msys_miu_ioctl(MSYS_DMEM_INFO mem_info, const char *buf)
         unsigned int win_id, win_data;
 
         // sscanf(buf, "%s %d %x %x", name, &size, &win_id, &win_data);
-        sscanf(buf, "%s %x %x", name, &win_id, &win_data);
+        sscanf(buf, "%31s %x %x", name, &win_id, &win_data);
         printk("parameters: %d %x \r\n", win_id, win_data);
         if (win_id < 16)
         {
@@ -311,7 +311,7 @@ void msys_miu_ioctl(MSYS_DMEM_INFO mem_info, const char *buf)
         unsigned int win_id, win_data;
 
         // sscanf(buf, "%s %d %x %x", name, &size, &win_id, &win_data);
-        sscanf(buf, "%s %x %x", name, &win_id, &win_data);
+        sscanf(buf, "%31s %x %x", name, &win_id, &win_data);
         printk("parameters: %d %x \r\n", win_id, win_data);
         if (win_id < 16)
         {
@@ -326,7 +326,7 @@ void msys_miu_ioctl(MSYS_DMEM_INFO mem_info, const char *buf)
         char name[32];
         // unsigned int size;
         unsigned int win_id, win_data, client_id, group, grp_base;
-        sscanf(buf, "%s %x %x %x", name, &win_id, &win_data, &client_id);
+        sscanf(buf, "%31s %x %x %x", name, &win_id, &win_data, &client_id);
         group    = (client_id & (0x30)) >> 4;
         grp_base = MIU_BANK[group];
         printk("parameters: %d %x %x\r\n", win_id, win_data, group);
@@ -345,7 +345,7 @@ void msys_miu_ioctl(MSYS_DMEM_INFO mem_info, const char *buf)
         char name[32];
         // unsigned int size;
         unsigned int win_id, win_data, client_id, group, grp_base;
-        sscanf(buf, "%s %x %x %x", name, &win_id, &win_data, &client_id);
+        sscanf(buf, "%31s %x %x %x", name, &win_id, &win_data, &client_id);
         group    = (client_id & (0x30)) >> 4;
         grp_base = MIU_BANK[group];
         printk("parameters: %d %x %x\r\n", win_id, win_data, group);

@@ -49,10 +49,10 @@ static ssize_t miu_protect_entry(struct device *dev, struct device_attribute *at
 
     unsigned char token[16];
 
-    sscanf(buf, "%s", token);
+    sscanf(buf, "%15s", token);
     if (0 == strcasecmp(token, "set"))
     {
-        sscanf(buf, "%s %hhu %hu %llx %llx %hhu", token, &u8Blockx, &u8ProtectId[0], &u64BusStart, &u64BusEnd,
+        sscanf(buf, "%15s %hhu %hu %llx %llx %hhu", token, &u8Blockx, &u8ProtectId[0], &u64BusStart, &u64BusEnd,
                &bSetFlag);
 
         printk(
@@ -69,7 +69,7 @@ static ssize_t miu_protect_entry(struct device *dev, struct device_attribute *at
     else if (0 == strcasecmp(token, "test"))
     {
         unsigned int *_va;
-        sscanf(buf, "%s %llx", token, &u64BusStart);
+        sscanf(buf, "%15s %llx", token, &u64BusStart);
 
         _va = ioremap((unsigned int)u64BusStart, 0x1000);
         printk("%s(%d) Write: MIU @ 0x%08llx, VA @ 0x%08x\n", __FUNCTION__, __LINE__, u64BusStart, (unsigned int)_va);
@@ -78,7 +78,7 @@ static ssize_t miu_protect_entry(struct device *dev, struct device_attribute *at
     }
     else if (0 == strcasecmp(token, "test1"))
     {
-        sscanf(buf, "%s %llx", token, &u64BusStart);
+        sscanf(buf, "%15s %llx", token, &u64BusStart);
 
         printk("%s(%d) Write: MIU @ 0x%08llx\n", __FUNCTION__, __LINE__, u64BusStart);
 
