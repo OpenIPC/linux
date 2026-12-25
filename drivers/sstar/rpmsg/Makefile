@@ -19,5 +19,5 @@ obj-$(CONFIG_SSTAR_RISCV_VIRTIO) +=  sstar_riscv_virtio.o
 
 EXTRA_CFLAGS      +=  -I$(srctree)/drivers/sstar/include
 EXTRA_CFLAGS      +=  -I$(srctree)/drivers/sstar/include/$(CONFIG_SSTAR_CHIP_NAME)
-EXTRA_CFLAGS      +=  -Iinclude/linux -D_LINUX_ -Wno-unused-function
+EXTRA_CFLAGS      +=  -I$(srctree)/include/linux -D_LINUX_ -Wno-unused-function
 EXTRA_CFLAGS	  +=  -I$(srctree)/drivers/rpmsg/

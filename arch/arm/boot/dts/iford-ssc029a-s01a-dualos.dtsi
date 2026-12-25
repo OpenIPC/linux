@@ -14,7 +14,7 @@
 * GNU General Public License version 2 for more details.
 *
 */
-#include "../../../../include/generated/autoconf.h"
+#include <generated/autoconf.h>
 #include "../../../../drivers/sstar/include/iford/irqs-fpga.h"
 #include "../../../../drivers/sstar/include/iford/pmsleep-irqs.h"
 #include "../../../../drivers/sstar/include/iford/gpio.h"

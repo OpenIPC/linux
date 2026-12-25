@@ -15,7 +15,7 @@
 *
 */
 
-#include "../../../../include/generated/autoconf.h"
+#include <generated/autoconf.h>
 #include "../../../../drivers/sstar/include/ifado/irqs.h"
 #include "../../../../drivers/sstar/include/ifado/gpio.h"
 #include <dt-bindings/interrupt-controller/irq.h>

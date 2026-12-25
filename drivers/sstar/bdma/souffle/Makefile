@@ -17,10 +17,10 @@
 #
 CONFIG_SSTAR_CHIP_NAME := $(subst ",,$(CONFIG_SSTAR_CHIP_NAME))
 
-EXTRA_CFLAGS += -Idrivers/sstar/bdma/$(CONFIG_SSTAR_CHIP_NAME)
-EXTRA_CFLAGS += -Idrivers/sstar/include
-EXTRA_CFLAGS += -Idrivers/sstar/include/$(CONFIG_SSTAR_CHIP_NAME)
-EXTRA_CFLAGS += -Iinclude/linux
-EXTRA_CFLAGS += -Idrivers/tee/optee
+EXTRA_CFLAGS += -I$(srctree)/drivers/sstar/bdma/$(CONFIG_SSTAR_CHIP_NAME)
+EXTRA_CFLAGS += -I$(srctree)/drivers/sstar/include
+EXTRA_CFLAGS += -I$(srctree)/drivers/sstar/include/$(CONFIG_SSTAR_CHIP_NAME)
+EXTRA_CFLAGS += -I$(srctree)/include/linux
+EXTRA_CFLAGS += -I$(srctree)/drivers/tee/optee
 
 obj-y = hal_bdma.o

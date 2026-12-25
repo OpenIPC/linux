@@ -14,7 +14,7 @@
 * GNU General Public License version 2 for more details.
 *
 */
-#include "../../../../include/generated/autoconf.h"
+#include <generated/autoconf.h>
 #include "../../../../drivers/sstar/include/souffle/irqs.h"
 #include "../../../../drivers/sstar/include/souffle/gpio.h"
 #include <dt-bindings/interrupt-controller/irq.h>

@@ -12,9 +12,9 @@
 # GNU General Public License version 2 for more details.
 #
 
-EXTRA_CFLAGS      += -Idrivers/sstar/include
-EXTRA_CFLAGS      += -Idrivers/sstar/include/$(CONFIG_SSTAR_CHIP_NAME)
-EXTRA_CFLAGS      += -Idrivers/clk
-EXTRA_CFLAGS      += -Idrivers/sstar/clk/$(CONFIG_SSTAR_CHIP_NAME)
+EXTRA_CFLAGS      += -I$(srctree)/drivers/sstar/include
+EXTRA_CFLAGS      += -I$(srctree)/drivers/sstar/include/$(CONFIG_SSTAR_CHIP_NAME)
+EXTRA_CFLAGS      += -I$(srctree)/drivers/clk
+EXTRA_CFLAGS      += -I$(srctree)/drivers/sstar/clk/$(CONFIG_SSTAR_CHIP_NAME)
 
 obj-y += hal_complex_clk.o
