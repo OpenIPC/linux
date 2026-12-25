@@ -26,6 +26,8 @@ s32 CamI2cOpen(tI2cHandle *pHandle, u8 nPortNum)
 
 #elif defined(__KERNEL__)
     pHandle->pAdapter = (void *)i2c_get_adapter(nPortNum);
+    if (!pHandle->pAdapter)
+        return -ENODEV;
 
 #endif
     return 0;
@@ -37,6 +39,9 @@ s32 CamI2cTransfer(tI2cHandle *pHandle, tI2cMsg *pMsg, u32 nMsgNum)
     return drv_i2c_master_xfer(pHandle->nPortNum, pMsg, nMsgNum);
 
 #elif defined(__KERNEL__)
+    if (!pHandle->pAdapter)
+        return -ENODEV;
+
     return i2c_transfer((struct i2c_adapter *)pHandle->pAdapter, (struct i2c_msg *)pMsg, nMsgNum);
 
 #endif
@@ -47,6 +52,9 @@ s32 CamI2cAsyncTransfer(tI2cHandle *pHandle, tI2cMsg *pMsg, u32 nMsgNum)
 #if defined(__RTK_OS__)
 
 #elif defined(__KERNEL__)
+    if (!pHandle->pAdapter)
+        return -ENODEV;
+
     return sstar_i2c_master_async_xfer((struct i2c_adapter *)pHandle->pAdapter, (struct i2c_msg *)pMsg, nMsgNum);
 #endif
 }
@@ -57,6 +65,11 @@ s32 CamI2cClose(tI2cHandle *pHandle)
     pHandle->nPortNum = (-1);
 
 #elif defined(__KERNEL__)
+    if (pHandle->pAdapter)
+    {
+        i2c_put_adapter((struct i2c_adapter *)pHandle->pAdapter);
+        pHandle->pAdapter = NULL;
+    }
 
 #endif
     return 0;
@@ -65,6 +78,9 @@ s32 CamI2cClose(tI2cHandle *pHandle)
 s32 CamI2cSetAsyncCb(tI2cHandle *pHandle, sstar_i2c_async_calbck CalBck, void *pReserved)
 {
     s32 s32Ret = 0;
+
+    if (!pHandle->pAdapter)
+        return -ENODEV;
 
     sstar_i2c_async_cb_set((struct i2c_adapter *)pHandle->pAdapter, CalBck, pReserved);
 
@@ -78,6 +94,9 @@ s32 CamI2cWnWrite(tI2cHandle *pHandle, tI2cMsg *pMsg, u32 nMsgNum, u32 WnLen, u1
 #elif defined(__KERNEL__)
     s32 s32Ret = 0;
 
+    if (!pHandle->pAdapter)
+        return -ENODEV;
+
     s32Ret |= sstar_i2c_wnwrite_xfer((struct i2c_adapter *)pHandle->pAdapter, (struct i2c_msg *)pMsg, nMsgNum, WnLen,
                                      WaitCnt);
 
@@ -90,6 +109,9 @@ s32 CamI2cWnAsyncWrite(tI2cHandle *pHandle, tI2cMsg *pMsg, u32 nMsgNum, u32 WnLe
 
 #elif defined(__KERNEL__)
     s32 s32Ret = 0;
+
+    if (!pHandle->pAdapter)
+        return -ENODEV;
 
     s32Ret |= sstar_i2c_wnwrite_async_xfer((struct i2c_adapter *)pHandle->pAdapter, (struct i2c_msg *)pMsg, nMsgNum,
                                            WnLen, WaitCnt);
