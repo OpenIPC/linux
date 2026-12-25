@@ -262,7 +262,7 @@ VPATH		:= $(srctree)
 
 export building_out_of_srctree srctree objtree VPATH
 
-SSTAR_CHIP_NAME := $(strip $(shell sed -n "1p" "$(abs_srctree)/.sstar_chip.txt"))
+SSTAR_CHIP_NAME ?= ifado
 export SSTAR_CHIP_NAME
 
 # To make sure we do not include .config for any of the *config targets
