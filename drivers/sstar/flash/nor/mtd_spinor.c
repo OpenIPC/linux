@@ -53,6 +53,7 @@ struct sstar_spinor_chip
     u8                   suspended;
     struct mtd_info      mtd;
     struct spinor_handle handle;
+    u8 *                 nri_buf;
     u8 *                 cis_mapping_buffer;
     u8 *                 bdma_buf;
 };
@@ -263,6 +264,9 @@ static int sstar_spinor_probe(struct platform_device *pdev)
     struct sstar_spinor_chip *spinor_chip = NULL;
     flash_nor_info_t          st_flash_nor_info;
 
+    if (flash_impl_get_boot_storage() == FLASH_BOOT_STORAGE_NAND)
+        return -ENODEV;
+
     do
     {
         if (CamofPropertyReadU32(pdev->dev.of_node, "cs-select", &cs_select))
@@ -280,7 +284,7 @@ static int sstar_spinor_probe(struct platform_device *pdev)
             break;
         }
 
-        if (NULL == (spinor_chip->handle.nri = (spinor_nri_t *)kzalloc(CIS_PAGE_SIZE, GFP_KERNEL)))
+        if (NULL == (spinor_chip->nri_buf = (u8 *)kzalloc(CIS_PAGE_SIZE, GFP_KERNEL)))
         {
             break;
         }
@@ -290,6 +294,7 @@ static int sstar_spinor_probe(struct platform_device *pdev)
             break;
         }
 
+        spinor_chip->handle.nri           = (spinor_nri_t *)spinor_chip->nri_buf;
         spinor_chip->handle.msg.cs_select = cs_select;
         spinor_chip->handle.ctrl_id       = spiflash_get_master(engine);
 
@@ -345,6 +350,7 @@ static int sstar_spinor_probe(struct platform_device *pdev)
 
     if (spinor_chip && spinor_chip->cis_mapping_buffer)
     {
+        sstar_cis_deinit();
         kfree((void *)spinor_chip->cis_mapping_buffer);
     }
 
@@ -353,9 +359,9 @@ static int sstar_spinor_probe(struct platform_device *pdev)
         kfree((void *)spinor_chip->bdma_buf);
     }
 
-    if (spinor_chip && spinor_chip->handle.nri)
+    if (spinor_chip && spinor_chip->nri_buf)
     {
-        kfree((void *)spinor_chip->handle.nri);
+        kfree((void *)spinor_chip->nri_buf);
     }
 
     if (spinor_chip)
@@ -386,9 +392,9 @@ static int sstar_spinor_remove(struct platform_device *pdev)
         kfree((void *)spinor_chip->bdma_buf);
     }
 
-    if (spinor_chip && spinor_chip->handle.nri)
+    if (spinor_chip && spinor_chip->nri_buf)
     {
-        kfree((void *)spinor_chip->handle.nri);
+        kfree((void *)spinor_chip->nri_buf);
     }
 
     if (spinor_chip)

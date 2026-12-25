@@ -632,6 +632,9 @@ static int sstar_spinand_probe(struct platform_device *pdev)
     struct sstar_spinand_chip *spinand_chip = NULL;
     flash_nand_info_t          st_flash_nand_info;
 
+    if (flash_impl_get_boot_storage() == FLASH_BOOT_STORAGE_NOR)
+        return -ENODEV;
+
     do
     {
         ret = CamofPropertyReadU32(pdev->dev.of_node, "cs-select", &cs_select);
