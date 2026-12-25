@@ -8,6 +8,7 @@ cpp=$2
 out=$3
 shift 3
 tmp=$out.tmp
+dep=$(dirname "$out")/.$(basename "$out").d
 
 seen=" "
 for f in "$@"; do
@@ -28,15 +29,21 @@ for f in "$@"; do
 	esac
 done
 
+: > "$tmp.deps"
 {
 	echo '#include <linux/init.h>'
 	echo '#include <linux/compiler.h>'
 	echo '#include "dtoverlay.h"'
 	n=0
 	for f in "$@"; do
-		$cpp -o "$tmp.dts" "$f"
+		$cpp -MD -MF "$tmp.d" -o "$tmp.dts" "$f"
 		dir=$(dirname "$f")
-		$dtc -@ -i "$dir" -i "$dir/.." -I dts -O dtb -o "$tmp.dtbo" "$tmp.dts"
+		$dtc -@ -i "$dir" -i "$dir/.." -I dts -O dtb -d "$tmp.dtc.d" -o "$tmp.dtbo" "$tmp.dts"
+		# one path a line, without the targets and dtc's temporary input
+		for d in "$tmp.d" "$tmp.dtc.d"; do
+			sed -e 's/^[^ ]*://' -e 's/\\$//' "$d" | tr -s ' ' '\n'
+			echo
+		done | sed -e '/^$/d' | grep -vxF "$tmp.dts" >> "$tmp.deps"
 		echo "static const unsigned char dtoverlay_blob$n[] __initconst __aligned(8) = {"
 		od -An -v -tx1 "$tmp.dtbo" | sed -e 's/ *\([0-9a-f][0-9a-f]\)/0x\1,/g'
 		echo "};"
@@ -55,5 +62,12 @@ done
 	echo "};"
 } > "$tmp.c"
 
-rm -f "$tmp.dts" "$tmp.dtbo"
+# The files the overlays include, for the Makefile. The empty rule for each lets
+# make go on when one is removed.
+sort -u "$tmp.deps" | while read -r d; do
+	echo "$out: $d"
+	echo "$d:"
+done > "$dep"
+
+rm -f "$tmp.dts" "$tmp.dtbo" "$tmp.d" "$tmp.dtc.d" "$tmp.deps"
 mv "$tmp.c" "$out"

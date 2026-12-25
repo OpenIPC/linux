@@ -32,3 +32,4 @@ quiet_cmd_dtoverlay_blobs = GEN     $@
       cmd_dtoverlay_blobs = $(CONFIG_SHELL) $(srctree)/scripts/dtoverlay-blobs.sh "$(DTOVERLAY_DTC) $(DTC_FLAGS)" "$(CPP) -nostdinc -I$(srctree)/include -I$(srctree)/arch/$(SRCARCH)/boot/dts -undef -D__DTS__ -x assembler-with-cpp" $@ $(dtoverlay-dts)
 $(obj)/dtoverlay-blobs.c: $(dtoverlay-dts) $(srctree)/scripts/dtoverlay-blobs.sh FORCE
 	$(call if_changed,dtoverlay_blobs)
+-include $(obj)/.dtoverlay-blobs.c.d

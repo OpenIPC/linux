@@ -206,12 +206,19 @@ static int __init dtoverlay_take_memory(void *buf, const void *fdt)
 	return 0;
 }
 
+/* What U-Boot sets in a ramoops node the tree already has (rv11xx_keep_fdt()) */
+static bool __init dtoverlay_is_ramoops_size(const char *name)
+{
+	return !strcmp(name, "record-size") || !strcmp(name, "console-size") ||
+	       !strcmp(name, "pmsg-size");
+}
+
 /*
  * U-Boot edits /reserved-memory in the boot tree: it adds OP-TEE's memory,
  * which the kernel must not map, and the boot counter's, and sizes the records
- * of the ramoops that is there. A board tree cannot know that, so it takes it.
- * Not the reg or size of a reservation it has itself: where those differ, the
- * tree moves memory that is already reserved, and is refused.
+ * of the ramoops that is there. A board tree cannot know that, so it takes it,
+ * and nothing else: any other difference is the board tree's own, and
+ * dtoverlay_keeps_memory() refuses it.
  */
 static int __init dtoverlay_take_reserved(void *buf, const void *fdt)
 {
@@ -239,8 +246,7 @@ static int __init dtoverlay_take_reserved(void *buf, const void *fdt)
 			if (!val)
 				return len;
 			if (dtoverlay_is_phandle(name) ||
-			    (own && (!strcmp(name, "reg") ||
-				     !strcmp(name, "size"))))
+			    (own && !dtoverlay_is_ramoops_size(name)))
 				continue;
 			err = fdt_setprop(buf, to, name, val, len);
 			if (err)
