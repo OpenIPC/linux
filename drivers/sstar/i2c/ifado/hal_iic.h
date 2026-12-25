@@ -75,7 +75,7 @@ typedef enum
     HAL_I2C_PARAMETER,    // 9 PARAMETER ERR
     HAL_I2C_TIMEOUT,      // 10 TIMEOUT ERR
     HAL_I2C_STOP_CMD,     // 11 STOP SIGNAL ERR
-    HAL_I2C_RETRY,
+    HAL_I2C_RETRY,        // 12 NO ACK
 } i2c_err_num;
 
 enum i2c_output_mode

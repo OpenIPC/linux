@@ -930,6 +930,20 @@ static s32 sstar_i2c_resume(struct device *dev)
 
 #endif // end #ifdef CONFIG_PM_SLEEP
 
+static s32 sstar_i2c_errno(s32 para_err)
+{
+    switch (-para_err)
+    {
+        case HAL_I2C_RETRY:
+            return -ENXIO;
+        case HAL_I2C_TIMEOUT:
+        case HAL_I2C_STOP_CMD:
+            return -ETIMEDOUT;
+        default:
+            return -EIO;
+    }
+}
+
 s32 sstar_i2c_master_xfer(struct i2c_adapter *para_adapter, struct i2c_msg *para_msg, s32 para_num)
 {
     s32                 ret;
@@ -941,7 +955,7 @@ s32 sstar_i2c_master_xfer(struct i2c_adapter *para_adapter, struct i2c_msg *para
     if (i2c_ctrl->async_msg.async_callback)
     {
         err_msg("async callback exist,do not call sync API or set it NULL\n");
-        return -1;
+        return -EBUSY;
     }
 
     CamOsTsemDown(&i2c_ctrl->tsem_id);
@@ -1007,7 +1021,7 @@ s32 sstar_i2c_master_xfer(struct i2c_adapter *para_adapter, struct i2c_msg *para
     if (ret)
     {
         dbg_msg("i2c-%d xfer error: %d\n", para_adapter->nr, ret);
-        para_num = -1;
+        para_num = sstar_i2c_errno(ret);
     }
     else
     {

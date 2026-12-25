@@ -121,11 +121,7 @@ static s32 hal_i2c_dma_transfer(struct hal_i2c_ctrl *para_hal_ctrl)
 
     if (para_hal_ctrl->calbak_dma_transfer)
     {
-        ret = para_hal_ctrl->calbak_dma_transfer(para_hal_ctrl);
-        if (ret)
-        {
-            return -HAL_I2C_ERR;
-        }
+        return para_hal_ctrl->calbak_dma_transfer(para_hal_ctrl);
     }
     else
     {
@@ -354,7 +350,7 @@ static s32 hal_i2c_send_byte(struct hal_i2c_ctrl *para_hal_ctrl, const u8 para_v
     if (retry >= time_out)
     {
         dmsg_i2c_halerr("i2c-%d err tx done timeout\n", para_hal_ctrl->group);
-        return -HAL_I2C_RETRY;
+        return -HAL_I2C_TIMEOUT;
     }
     if (!hal_i2c_ack_chk(para_hal_ctrl))
     {
@@ -411,7 +407,7 @@ static int hal_i2c_recv_byte(struct hal_i2c_ctrl *para_hal_ctrl, u8 *para_buf, c
     if (retry >= time_out)
     {
         dmsg_i2c_halerr("i2c-%d recv byte timeout err\n", para_hal_ctrl->group);
-        ret = -HAL_I2C_RETRY;
+        ret = -HAL_I2C_TIMEOUT;
         goto OUT;
     }
     *para_buf = (u8)(HAL_I2C_READ_BYTE_REG(HAL_I2C_REG_READ_DATA << 2));
@@ -499,12 +495,12 @@ static s32 hal_i2c_dma_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr
     ret |= hal_i2c_dma_done_clr(para_hal_ctrl, 1);
 
     // set trigger
-    ret |= hal_i2c_dma_transfer(para_hal_ctrl);
+    ret = hal_i2c_dma_transfer(para_hal_ctrl);
     if (ret)
     {
         dmsg_i2c_halerr("i2c-%d, trigger dma write failed\n", para_hal_ctrl->group);
         hal_i2c_reset_garb(para_hal_ctrl, 1);
-        return -HAL_I2C_WRITE;
+        return ret;
     }
 
     dma_transfer_cnt = hal_i2c_dma_trans_cnt(para_hal_ctrl);
@@ -514,7 +510,7 @@ static s32 hal_i2c_dma_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr
         dmsg_i2c_halwarn("i2c-%d err dma write transform len:%d != para_len:%d\n", para_hal_ctrl->group,
                          dma_transfer_cnt, para_len);
         hal_i2c_reset_garb(para_hal_ctrl, 1);
-        return -HAL_I2C_WRITE;
+        return -HAL_I2C_RETRY;
     }
     dmsg_i2c_halwarn("DMA WRITE SUCCESS DONE\n");
     return 0;
@@ -567,7 +563,7 @@ static s32 hal_i2c_riu_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr
         }
         if (retry >= time_out)
         {
-            ret = -HAL_I2C_RETRY;
+            ret = -HAL_I2C_TIMEOUT;
             dmsg_i2c_halerr("i2c-%d write start err!\n", para_hal_ctrl->group);
             goto err_rtn;
         }
@@ -623,12 +619,12 @@ static s32 hal_i2c_dma_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr,
     ret |= hal_i2c_dma_done_clr(para_hal_ctrl, 1);
 
     // set trigger
-    ret |= hal_i2c_dma_transfer(para_hal_ctrl);
+    ret = hal_i2c_dma_transfer(para_hal_ctrl);
     if (ret)
     {
         dmsg_i2c_halerr("i2c-%d, trigger dma read failed\n", para_hal_ctrl->group);
         hal_i2c_reset_garb(para_hal_ctrl, 0);
-        return -HAL_I2C_READ;
+        return ret;
     }
 
     dma_transfer_cnt = hal_i2c_dma_trans_cnt(para_hal_ctrl);
@@ -638,7 +634,7 @@ static s32 hal_i2c_dma_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr,
         dmsg_i2c_halwarn("i2c-%d dma read transform len:%d != para_len:%d err\n", para_hal_ctrl->group, dma_transfer_cnt,
                          para_len);
         hal_i2c_reset_garb(para_hal_ctrl, 0);
-        return -HAL_I2C_READ;
+        return -HAL_I2C_RETRY;
     }
     hal_i2c_cache_invalidate(dma_virt_addr, hal_i2c_cache_line_size_align(para_len));
     memcpy(para_pdata, dma_virt_addr, para_len);
@@ -679,7 +675,7 @@ static s32 hal_i2c_riu_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr,
         }
         if (retry >= time_out)
         {
-            ret = -HAL_I2C_RETRY;
+            ret = -HAL_I2C_TIMEOUT;
             dmsg_i2c_halerr("i2c-%d start err %d\n", para_hal_ctrl->group, ret);
             goto err_rtn;
         }
@@ -698,6 +694,7 @@ static s32 hal_i2c_riu_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr,
     if (para_len != ret)
     {
         dmsg_i2c_halerr("i2c-%d read data err %d\n", para_hal_ctrl->group, ret);
+        ret = -HAL_I2C_TIMEOUT;
         goto err_rtn;
     }
     dmsg_i2c_halwarn("NORMAL READ SUCCESS DONE\n");
@@ -1239,7 +1236,6 @@ s32 hal_i2c_write(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr, u8 *para_
 
     if (ret)
     {
-        ret = -HAL_I2C_WRITE;
         dmsg_i2c_halwarn("i2c-%d write err\n", para_hal_ctrl->group);
     }
 
@@ -1264,7 +1260,6 @@ s32 hal_i2c_read(struct hal_i2c_ctrl *para_hal_ctrl, u16 para_slvadr, u8 *para_p
     }
     if (ret)
     {
-        ret = -HAL_I2C_READ;
         dmsg_i2c_halwarn("i2c-%d read err\n", para_hal_ctrl->group);
     }
     return ret;
