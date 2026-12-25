@@ -982,7 +982,7 @@ u8 sstar_cis_get_sni(void *handle)
         i++;
     } while (cis.map[i] && (i < cis.store_cnt));
 
-    if ((i == cis.store_cnt))
+    if (i >= cis.store_cnt)
     {
         return 0;
     }
@@ -1324,7 +1324,7 @@ u8 sstar_cis_get_nri(void *handle)
         i++;
     } while (cis.map[i] && (i < cis.store_cnt));
 
-    if ((i == cis.store_cnt))
+    if (i >= cis.store_cnt)
     {
         return 0;
     }

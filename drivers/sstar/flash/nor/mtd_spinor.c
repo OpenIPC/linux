@@ -304,7 +304,9 @@ static int sstar_spinor_probe(struct platform_device *pdev)
 
         sstar_cis_load();
 
-        if (!sstar_cis_get_nri(&spinor_chip->handle))
+        if (!sstar_cis_get_nri(&spinor_chip->handle)
+            && (flash_impl_get_boot_storage() != FLASH_BOOT_STORAGE_NOR
+                || !mdrv_spinor_generic_nri(&spinor_chip->handle)))
         {
             printk("[FLASH] No sni!\r\n");
             break;
