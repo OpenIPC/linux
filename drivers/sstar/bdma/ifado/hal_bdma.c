@@ -534,3 +534,24 @@ hal_bdma_err hal_bdma_transfer(u8 channel, hal_bdma_param *bdma_param)
     return HAL_BDMA_PROC_DONE;
 }
 EXPORT_SYMBOL(hal_bdma_transfer);
+
+void hal_bdma_abort(u8 channel, hal_bdma_param *bdma_param)
+{
+    struct hal_bdma *bdma =
+        &hal_bdma_ctrl[HAL_BDMA_CHANNEL_TO_GROUP(channel)][HAL_BDMA_CHANNEL_TO_GROUP_CHANNEL(channel)];
+    volatile bdma_register *bdma_base = bdma->base;
+    unsigned long           flags;
+
+    local_irq_save(flags);
+    if (bdma->init && !bdma->free && !memcmp(bdma->param, bdma_param, sizeof(*bdma_param)))
+    {
+        bdma_base->reg_ch0_int_en   = 0;
+        bdma_base->reg_ch0_stop     = 1;
+        bdma_base->reg_ch0_int_bdma = 1;
+        bdma_base->reg_ch0_done     = 1;
+        bdma->free                  = TRUE;
+        CamOsTsemUp(&bdma->sem);
+    }
+    local_irq_restore(flags);
+}
+EXPORT_SYMBOL(hal_bdma_abort);

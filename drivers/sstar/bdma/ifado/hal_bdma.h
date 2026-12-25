@@ -158,5 +158,6 @@ typedef struct
 
 hal_bdma_err hal_bdma_initialize(u8 channel);
 hal_bdma_err hal_bdma_transfer(u8 channel, hal_bdma_param *bdma_param);
+void         hal_bdma_abort(u8 channel, hal_bdma_param *bdma_param);
 
 #endif // __HAL_BDMA_H__

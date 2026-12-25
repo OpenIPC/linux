@@ -24,6 +24,7 @@
 #include <linux/slab.h>
 #define mspi_bdma_param_t  hal_bdma_param
 #define mspi_bdma_transfer hal_bdma_transfer
+#define mspi_bdma_abort    hal_bdma_abort
 #define mspi_bdma_init     hal_bdma_initialize
 #define mspi_gpio_set_low  sstar_gpio_set_low
 #define mspi_gpio_set_high sstar_gpio_set_high

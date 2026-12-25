@@ -1018,6 +1018,10 @@ int hal_mspi_dma_write(u8 ch, struct hal_mspi *hal, u8 *data, u32 size)
     }
 
 err_out:
+    if (ret)
+    {
+        mspi_bdma_abort((u8)dma_ch, &bdma_para);
+    }
     HAL_MSPI_WRITE(HAL_MSPI_REG_DMA_ENABLE, 0x00);
     hal_mspi_unlock();
 
@@ -1086,6 +1090,10 @@ int hal_mspi_dma_read(u8 ch, struct hal_mspi *hal, u8 *data, u32 size)
     memcpy(data, virt_addr, size);
 
 err_out:
+    if (ret)
+    {
+        mspi_bdma_abort((u8)dma_ch, &bdma_para);
+    }
     HAL_MSPI_WRITE(HAL_MSPI_REG_DMA_ENABLE, 0x00);
     hal_mspi_unlock();
 
