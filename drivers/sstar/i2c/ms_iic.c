@@ -263,6 +263,8 @@ BOOL _MDrv_HWI2C_ReadBytes(U8 u8Port, U16 u16SlaveCfg, U32 uAddrCnt, U8 *pRegAdd
 
     if(g_bDMAEnable[u8Port])
     {
+        if (uSize > HWI2C_DMA_BUF_SIZE)
+            return FALSE;
         _geState = E_HWI2C_DMA_READ_DATA;
         return HAL_HWI2C_DMA_ReadBytes(u16Offset, u16SlaveCfg, uAddrCnt, pRegAddr, uSize, pData);
     }
@@ -663,7 +665,7 @@ void MDrv_HW_IIC_Init(void *base,void *chipbase,int i2cgroup,void *clkbase, int 
 
 	memset(pHwbuscfg, 0, sizeof(HWI2C_UnitCfg));
 
-	HWI2C_DMA[i2cgroup].i2c_virt_addr = dma_alloc_coherent(NULL, 4096, &HWI2C_DMA[i2cgroup].i2c_dma_addr, GFP_KERNEL);
+	HWI2C_DMA[i2cgroup].i2c_virt_addr = dma_alloc_coherent(NULL, HWI2C_DMA_BUF_SIZE, &HWI2C_DMA[i2cgroup].i2c_dma_addr, GFP_KERNEL);
     //We only initialze sCfgPort[0]
     for(j = 0 ; j < 1 ; j++)
     {
@@ -758,7 +760,7 @@ EXPORT_SYMBOL(MDrv_HW_IIC_Init);
 void MDrv_HW_IIC_DeInit(int i2cgroup)
 {
 	//printk( "[%s] dma_free_coherent : %d\n", __func__, i2cgroup);
-	dma_free_coherent(NULL, 4096, HWI2C_DMA[i2cgroup].i2c_virt_addr, HWI2C_DMA[i2cgroup].i2c_dma_addr);
+	dma_free_coherent(NULL, HWI2C_DMA_BUF_SIZE, HWI2C_DMA[i2cgroup].i2c_virt_addr, HWI2C_DMA[i2cgroup].i2c_dma_addr);
 }
 ////////////////////////////////////////////////////////////////////////////////
 /// @brief \b Function  \b Name: MDrv_HWI2C_Start
@@ -1254,6 +1256,12 @@ ms_i2c_xfer(struct i2c_adapter *padap, struct i2c_msg *pmsg, int num)
     {
         // HWI2C_DBG_ERR("Port index error!\n");
         return FALSE;
+    }
+
+    for(i = 0; i < num; i++)
+    {
+        if(g_bDMAEnable[padap->nr] && (pmsg[i].flags & I2C_M_RD) && pmsg[i].len > HWI2C_DMA_BUF_SIZE)
+            return -EOPNOTSUPP;
     }
 
 	mutex_lock(&i2cMutex);
