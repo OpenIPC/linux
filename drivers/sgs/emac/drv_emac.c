@@ -4603,7 +4603,7 @@ Usage:\n  echo debug_level protocol_type > debug_tx\n  debug_level could be one 
 static ssize_t debug_tx_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
 {
     int           buf_count = 0;
-    unsigned char protocol[16];
+    unsigned char protocol[16] = "";
     unsigned int  debug_level;
     char *        argv[50];
     char          del[] = " ";
@@ -4616,7 +4616,7 @@ static ssize_t debug_tx_store(struct device *dev, struct device_attribute *attr,
     else if (buf_count == 2)
     {
         debug_level = simple_strtoul(argv[0], NULL, 16);
-        sscanf(argv[1], "%s", protocol);
+        sscanf(argv[1], "%15s", protocol);
     }
     else
     {
@@ -4692,7 +4692,7 @@ Usage:\n  echo debug_level protocol_type > debug_rx\n  debug_level could be one 
 static ssize_t debug_rx_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
 {
     int           buf_count = 0;
-    unsigned char protocol[16];
+    unsigned char protocol[16] = "";
     unsigned int  debug_level;
     char *        argv[50];
     char          del[] = " ";
