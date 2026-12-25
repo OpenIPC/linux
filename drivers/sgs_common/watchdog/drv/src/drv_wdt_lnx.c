@@ -60,6 +60,10 @@
 
 #define WATCHDOG_DEFAULT_TIME (10) /* seconds */
 
+static bool start_on_boot = true;
+module_param(start_on_boot, bool, 0444);
+MODULE_PARM_DESC(start_on_boot, "Start the watchdog at boot; the kernel pings it until /dev/watchdog is opened");
+
 struct sgs_wdt
 {
     struct hal_wdt_data     hal_data;
@@ -555,11 +559,19 @@ static int sgs_wdt_probe(struct platform_device *pdev)
         }
     }
 
+    if (start_on_boot)
+    {
+        sgs_wdt_start(wdd);
+        set_bit(WDOG_HW_RUNNING, &wdd->status);
+        dev_info(dev, "started at boot, %u s\n", wdt->margin);
+    }
+
     ret = watchdog_register_device(wdd);
     if (ret)
     {
         wdt_err("failed to register watchdog (%d)\n", ret);
-        goto err;
+        sgs_wdt_stop(wdd);
+        return ret;
     }
 
     ret = alloc_chrdev_region(&wdt->dev_t, 0, 1, "wdt");
@@ -627,6 +639,7 @@ static int sgs_wdt_probe(struct platform_device *pdev)
     return 0;
 err:
     watchdog_unregister_device(wdd);
+    sgs_wdt_stop(wdd);
 
     return ret;
 }
@@ -637,7 +650,6 @@ static int sgs_wdt_remove(struct platform_device *dev)
 
     wdt_dbg("watchdog remove\n");
 
-    sgs_wdt_stop(wdt->wdd);
 #ifdef CONFIG_SGS_WATCHDOG_GOV
     watchdog_unregister_governor(&sgs_watchdog_gov);
     cdev_del(&wdt->cdev);
@@ -645,6 +657,7 @@ static int sgs_wdt_remove(struct platform_device *dev)
     device_destroy(sgs_class, wdt->dev_t);
     unregister_chrdev_region(wdt->dev_t, 1);
     watchdog_unregister_device(wdt->wdd);
+    sgs_wdt_stop(wdt->wdd);
 
     return 0;
 }
