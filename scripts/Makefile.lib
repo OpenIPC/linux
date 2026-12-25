@@ -315,6 +315,12 @@ else
 dtc-option = $1
 endif
 
+ifdef CONFIG_OF_DTOVERLAY
+ifdef DTOVERLAY_DTC
+DTC := $(DTOVERLAY_DTC)
+endif
+DTC_FLAGS += -@
+endif
 DTC ?= $(objtree)/scripts/dtc/dtc
 DTC_FLAGS += $(call dtc-option,-Wno-interrupt_provider)
 
