@@ -77,7 +77,7 @@ int gbSupportAES256 = 0;
 
 #define AESDMA_DES (0)
 
-#define LOOP_CNT    100000 //100ms
+#define LOOP_CNT    100 //100ms
 
 #define MSOS_PROCESS_PRIVATE    0x00000000
 #define MSOS_PROCESS_SHARED     0x00000001
@@ -277,7 +277,7 @@ int infinity_aes_crypt_pub(struct infinity_aes_op *op, u32 in_addr, u32 out_addr
     if (err)
     {
         printk("AES timeout\n");
-        return -1;
+        return -ETIMEDOUT;
     }
     return op->len;
 }
@@ -474,6 +474,16 @@ static void fallback_exit_blk(struct crypto_tfm *tfm)
     op->fallback.blk = NULL;
 }
 
+static int infinity_walk_abort(struct blkcipher_desc *desc, struct blkcipher_walk *walk, int err)
+{
+    while (walk->nbytes)
+    {
+        memset(walk->dst.virt.addr, 0, walk->nbytes);
+        blkcipher_walk_done(desc, walk, 0);
+    }
+    return err;
+}
+
 static int infinity_cbc_decrypt(struct blkcipher_desc *desc,
                                 struct scatterlist *dst, struct scatterlist *src,
                                 unsigned int nbytes)
@@ -507,6 +517,11 @@ static int infinity_cbc_decrypt(struct blkcipher_desc *desc,
         memcpy(ivTemp, op->src+(op->len)-16, 16);
         op->dir = AES_DIR_DECRYPT;
         ret = infinity_aes_crypt(op);
+        if (ret < 0)
+        {
+            err = infinity_walk_abort(desc, &walk, ret);
+            goto finish;
+        }
         nbytes -= ret;
         err = blkcipher_walk_done(desc, &walk, nbytes);
 
@@ -553,6 +568,11 @@ static int infinity_cbc_encrypt(struct blkcipher_desc *desc,
         op->len = nbytes - (nbytes % AES_BLOCK_SIZE);
         op->dir = AES_DIR_ENCRYPT;
         ret = infinity_aes_crypt(op);
+        if (ret < 0)
+        {
+            err = infinity_walk_abort(desc, &walk, ret);
+            goto finish;
+        }
         nbytes -= ret;
         err = blkcipher_walk_done(desc, &walk, nbytes);
 
@@ -600,6 +620,11 @@ static int infinity_ecb_decrypt(struct blkcipher_desc *desc,
         op->len = nbytes - (nbytes % AES_BLOCK_SIZE);
         op->dir = AES_DIR_DECRYPT;
         ret = infinity_aes_crypt(op);
+        if (ret < 0)
+        {
+            err = infinity_walk_abort(desc, &walk, ret);
+            goto finish;
+        }
         nbytes -= ret;
         err = blkcipher_walk_done(desc, &walk, nbytes);
 
@@ -641,10 +666,15 @@ static int infinity_ecb_encrypt(struct blkcipher_desc *desc,
         op->len = nbytes - (nbytes % AES_BLOCK_SIZE);
         op->dir = AES_DIR_ENCRYPT;
         ret = infinity_aes_crypt(op);
+        if (ret < 0)
+        {
+            err = infinity_walk_abort(desc, &walk, ret);
+            goto finish;
+        }
         nbytes -= ret;
-        ret =  blkcipher_walk_done(desc, &walk, nbytes);
+        err = blkcipher_walk_done(desc, &walk, nbytes);
 
-		if (ret != 0)
+		if (err != 0)
 		{
 			printk("[AESDMA] ERR blkcipher_walk_done %s!\n", __FUNCTION__);
 			goto finish;
@@ -689,6 +719,11 @@ static int infinity_ctr_encrypt(struct blkcipher_desc *desc,
         op->len = nbytes - (nbytes % AES_BLOCK_SIZE);
         op->dir = AES_DIR_ENCRYPT;
         ret = infinity_aes_crypt(op);
+        if (ret < 0)
+        {
+            err = infinity_walk_abort(desc, &walk, ret);
+            goto finish;
+        }
         nbytes -= ret;
         err = blkcipher_walk_done(desc, &walk, nbytes);
 
