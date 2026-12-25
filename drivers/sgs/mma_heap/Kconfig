@@ -6,3 +6,12 @@ default n
 help
     SGS MMA HEAP driver function
 
+config SS_MMA_HEAP_WANT_128M
+	hex "MMA heap size on a 128 MiB board, when the command line asks for none"
+	depends on SGS_MMAHEAP
+	default 0x0
+	help
+	  The size mma_heap_name0 is given on a board whose LX_MEM is 128 MiB
+	  (or up to 2 MiB less) when its mma_heap= argument carries no want=
+	  field: as if it carried want=<this>, with the same bounds. 0 leaves
+	  the boot loader's sz= alone. An explicit want= still wins.
