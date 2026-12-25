@@ -54,8 +54,12 @@
 #define wdt_dbg(...)
 #endif
 #define wdt_err                      printk
-#define OPTIONS                      (WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_PRETIMEOUT)
+#define OPTIONS                      (WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_PRETIMEOUT | WDIOF_MAGICCLOSE)
 #define CONFIG_WATCHDOG_DEFAULT_TIME (10) /* seconds */
+
+static bool start_on_boot = true;
+module_param(start_on_boot, bool, 0444);
+MODULE_PARM_DESC(start_on_boot, "Start the watchdog at boot; the kernel pings it until /dev/watchdog is opened");
 
 struct sstar_wdt
 {
@@ -387,6 +391,7 @@ static int sstar_wdt_probe(struct platform_device *pdev)
 
     wdt->dev    = &pdev->dev;
     wdt->margin = CONFIG_WATCHDOG_DEFAULT_TIME;
+    wdt->wdd    = wdd;
 
     res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
     if (!res)
@@ -414,7 +419,6 @@ static int sstar_wdt_probe(struct platform_device *pdev)
     wdd->info                = &sstar_wdt_ident;
     wdt->max_timeout         = U32_MAX / wdt->clock;
     wdd->max_hw_heartbeat_ms = wdt->max_timeout * 1000;
-    wdt->wdd                 = wdd;
 
     platform_set_drvdata(pdev, wdt);
     watchdog_set_drvdata(wdt->wdd, wdt);
@@ -427,6 +431,13 @@ static int sstar_wdt_probe(struct platform_device *pdev)
             wdt_dbg("[WatchDog] margin value out of range default %d used\n", CONFIG_WATCHDOG_DEFAULT_TIME);
         else
             wdt_dbg("default timer value is out of range cannot start\n");
+    }
+
+    if (start_on_boot)
+    {
+        sstar_wdt_start(wdd);
+        set_bit(WDOG_HW_RUNNING, &wdd->status);
+        dev_info(dev, "started at boot, %u s\n", wdt->margin);
     }
 
     ret = watchdog_register_device(wdd);
