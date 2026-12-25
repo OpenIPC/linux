@@ -364,6 +364,17 @@ config VIDEO_FP5501
 	help
 	  This a driver used GPIO to drive motor
 
+config VIDEO_MS41929
+	tristate "MS41929 lens motor driver"
+	depends on GPIOLIB && VIDEO_V4L2 && MEDIA_CONTROLLER
+	depends on VIDEO_V4L2_SUBDEV_API
+	help
+	  This is a driver for the MS41929 lens stepper motor driver used
+	  on the MBK-IP4510A / BS-F 015 camera boards. It drives the focus
+	  motor over a GPIO bit-banged SPI bus and exposes a V4L2 lens
+	  subdev with V4L2_CID_FOCUS_ABSOLUTE for the Rockchip rkaiq AF
+	  engine.
+
 config VIDEO_FP5510
 	tristate "FP5510 lens voice coil support"
 	depends on I2C && VIDEO_V4L2 && MEDIA_CONTROLLER
