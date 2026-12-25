@@ -41,6 +41,7 @@
 
 #define MINIMUM_WIDTH  16
 #define MINIMUM_HEIGHT 5
+#define MAXIMUM_SIZE   2048
 
 typedef struct
 {
@@ -159,6 +160,19 @@ static void drv_ive_add_request(ive_drv_handle *handle, ive_file_data *file_data
  */
 static IVE_IOC_ERROR drv_ive_check_config(ive_ioc_config *config)
 {
+    if (config->input.width > MAXIMUM_SIZE || config->input.height > MAXIMUM_SIZE)
+    {
+        IVE_MSG(IVE_MSG_ERR, "The maximum width/height is %d\n", MAXIMUM_SIZE);
+        return IVE_IOC_ERROR_PROC_CONFIG;
+    }
+
+    if (config->op_type == IVE_IOC_OP_TYPE_SAD && config->input.width == MAXIMUM_SIZE
+        && config->coeff_sad.block_mode != IVE_IOC_MODE_SAD_BLOCK_4X4)
+    {
+        IVE_MSG(IVE_MSG_ERR, "The width must be less than %d for this block size\n", MAXIMUM_SIZE);
+        return IVE_IOC_ERROR_PROC_CONFIG;
+    }
+
     switch (config->op_type)
     {
         case IVE_IOC_OP_TYPE_SAD:
@@ -625,8 +639,44 @@ ive_file_data *ive_drv_post_process(ive_drv_handle *handle)
         IVE_MSG(IVE_MSG_DBG, "process: 0x%llx, 0x%llx, 0x%llx\n", (u64)next_file_data->ioc_config.input.address[0],
                 (u64)next_file_data->ioc_config.input.address[1], (u64)next_file_data->ioc_config.output.address[2]);
         next_file_data->state = IVE_FILE_STATE_PROCESSING;
+        handle->dev_state     = IVE_DRV_STATE_PROCESSING;
         ive_drv_start(handle, &next_file_data->ioc_config);
     }
 
     return previous_file_data;
+}
+
+/*******************************************************************************************************************
+ * ive_drv_cancel
+ *   Drop the request of a file, and reset the HW if it is working on it
+ *
+ * Parameters:
+ *   handle: device handle
+ *   file_data: File data of IVE driver
+ *
+ * Return:
+ *   true if there was a request
+ */
+bool ive_drv_cancel(ive_drv_handle *handle, ive_file_data *file_data)
+{
+    ive_request_data *list_data, *tmp;
+
+    if (drv_ive_get_request(handle) == file_data)
+    {
+        ive_hal_sw_reset(&handle->hal_handle);
+        ive_drv_post_process(handle);
+        return true;
+    }
+
+    list_for_each_entry_safe(list_data, tmp, &handle->request_list, list)
+    {
+        if (list_data->file_data == file_data)
+        {
+            list_del(&list_data->list);
+            devm_kfree(&handle->pdev->dev, list_data);
+            return true;
+        }
+    }
+
+    return false;
 }

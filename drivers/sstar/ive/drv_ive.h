@@ -28,5 +28,6 @@ int  ive_drv_init(ive_drv_handle *handle, struct platform_device *pdev, phys_add
 void ive_drv_release(ive_drv_handle *handle);
 IVE_IOC_ERROR  ive_drv_process(ive_drv_handle *handle, ive_file_data *file_data);
 ive_file_data *ive_drv_post_process(ive_drv_handle *handle);
+bool           ive_drv_cancel(ive_drv_handle *handle, ive_file_data *file_data);
 
 #endif
