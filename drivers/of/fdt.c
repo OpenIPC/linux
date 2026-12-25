@@ -1416,7 +1416,9 @@ static void __init of_dtoverlay(void)
 		return;
 	initial_boot_params = dt;
 	of_dtoverlay_reserved_mem(dt);
+#ifndef CONFIG_FB_DTS_SKIP_CRC
 	of_fdt_crc32 = crc32_be(~0, dt, fdt_totalsize(dt));
+#endif
 }
 
 /**
