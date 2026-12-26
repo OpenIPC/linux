@@ -358,7 +358,10 @@ static int sstar_spinor_probe(struct platform_device *pdev)
         if (ret < 0)
             printk(KERN_WARNING "split NOR layout not registered (%d), taking the command line's partitions\n", ret);
 
-        return mtd_device_register(&spinor_chip->mtd, NULL, 0);
+        ret = mtd_device_register(&spinor_chip->mtd, NULL, 0);
+        if (ret)
+            nor_bank_exit();
+        return ret;
     } while (0);
 
     if (spinor_chip && spinor_chip->cis_mapping_buffer)
@@ -398,6 +401,7 @@ static int sstar_spinor_remove(struct platform_device *pdev)
     if (ret)
         return ret;
 
+    nor_bank_exit();
     sstar_cis_deinit();
 
     if (spinor_chip && spinor_chip->cis_mapping_buffer)

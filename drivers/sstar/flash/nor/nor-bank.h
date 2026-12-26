@@ -195,4 +195,9 @@ static void nor_bank_init(struct mtd_info *mtd)
 	register_reboot_notifier(&nor_bank_nb);
 }
 
+static void nor_bank_exit(void)
+{
+	unregister_reboot_notifier(&nor_bank_nb);
+}
+
 #endif
