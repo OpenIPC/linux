@@ -1978,9 +1978,9 @@
 /*
  * R393 (0x189) - FLL1 Spread Spectrum
  */
-#define ARIZONA_FLL1_SS_AMPL_MASK                0x0030  /* FLL1_SS_AMPL - [5:4] */
-#define ARIZONA_FLL1_SS_AMPL_SHIFT                    4  /* FLL1_SS_AMPL - [5:4] */
-#define ARIZONA_FLL1_SS_AMPL_WIDTH                    2  /* FLL1_SS_AMPL - [5:4] */
+#define ARIZONA_FLL1_SGS_AMPL_MASK                0x0030  /* FLL1_SGS_AMPL - [5:4] */
+#define ARIZONA_FLL1_SGS_AMPL_SHIFT                    4  /* FLL1_SGS_AMPL - [5:4] */
+#define ARIZONA_FLL1_SGS_AMPL_WIDTH                    2  /* FLL1_SGS_AMPL - [5:4] */
 #define ARIZONA_FLL1_SS_FREQ_MASK                0x000C  /* FLL1_SS_FREQ - [3:2] */
 #define ARIZONA_FLL1_SS_FREQ_SHIFT                    2  /* FLL1_SS_FREQ - [3:2] */
 #define ARIZONA_FLL1_SS_FREQ_WIDTH                    2  /* FLL1_SS_FREQ - [3:2] */
@@ -2134,9 +2134,9 @@
 /*
  * R425 (0x1A9) - FLL2 Spread Spectrum
  */
-#define ARIZONA_FLL2_SS_AMPL_MASK                0x0030  /* FLL2_SS_AMPL - [5:4] */
-#define ARIZONA_FLL2_SS_AMPL_SHIFT                    4  /* FLL2_SS_AMPL - [5:4] */
-#define ARIZONA_FLL2_SS_AMPL_WIDTH                    2  /* FLL2_SS_AMPL - [5:4] */
+#define ARIZONA_FLL2_SGS_AMPL_MASK                0x0030  /* FLL2_SGS_AMPL - [5:4] */
+#define ARIZONA_FLL2_SGS_AMPL_SHIFT                    4  /* FLL2_SGS_AMPL - [5:4] */
+#define ARIZONA_FLL2_SGS_AMPL_WIDTH                    2  /* FLL2_SGS_AMPL - [5:4] */
 #define ARIZONA_FLL2_SS_FREQ_MASK                0x000C  /* FLL2_SS_FREQ - [3:2] */
 #define ARIZONA_FLL2_SS_FREQ_SHIFT                    2  /* FLL2_SS_FREQ - [3:2] */
 #define ARIZONA_FLL2_SS_FREQ_WIDTH                    2  /* FLL2_SS_FREQ - [3:2] */

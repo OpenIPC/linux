@@ -1,0 +1,37 @@
+config SGS_ADC
+    bool "Sgs ADC driver"
+    help
+        enable support for ADC driver
+
+config SGS_ADCLP
+    tristate "Sgs ADCLP driver"
+    depends on SGS_ADC
+    select IIO
+    help
+        ADCLP (Analog-Digital Converter Low Precision),
+        utilize the principle of successive approximation ADC to obtain data with 10-bit accuracy.
+
+        if you want ADCLP support, you should say Y here.
+        you can also be built as a module. if so, the module will be called sgs-adclp.
+
+config SGS_ADCMP
+    tristate "Sgs ADCMP driver"
+    depends on SGS_ADC
+    select IIO
+    select IRQ_WORK
+    select IIO_BUFFER
+    select IIO_TRIGGER
+    select IIO_TRIGGERED_BUFFER
+    help
+        ADCMP (Analog-Digital Converter Medium Precision),
+        utilize the principle of successive approximation ADC to obtain data with 12-bit accuracy.
+
+        if you want ADCMP support, you should say Y here.
+        you can also be built as a module. if so, the module will be called sgs-adcmp.
+
+config SGS_ADCMP_FILTER
+    bool "Enable adc sampling filter algorithm"
+    depends on SGS_ADCMP
+    default n
+    help
+        Output the optimal value after multiple sampling

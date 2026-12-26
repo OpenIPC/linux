@@ -1,0 +1,11 @@
+config SGS_RIU_TIMEOUT
+	bool "SGS RIU timeout detector"
+	default y
+	help
+	 "Support to detect RIU accessing timeout"
+
+config SGS_RIU_RECORDER
+	bool "SGS RIU recorder"
+	default n
+	help
+	 "Support to record RIU accessing"

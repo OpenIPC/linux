@@ -1,0 +1,123 @@
+/*
+ * gpi-irqs.h- Sgs
+ *
+ * Copyright (c) [2019~2025] Sgs Technology Ltd.
+ *
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License version 2 for more details.
+ *
+ */
+/*------------------------------------------------------------------------------
+
+------------------------------------------------------------------------------*/
+
+#ifndef _GPI_IRQS_H_
+#define _GPI_IRQS_H_
+
+#define GPI_FIQ_START                0
+#define INT_GPI_FIQ_PAD_HSYNC        (GPI_FIQ_START + 0)
+#define INT_GPI_FIQ_PAD_VSYNC        (GPI_FIQ_START + 1)
+#define INT_GPI_FIQ_PAD_HDMITX_HPD   (GPI_FIQ_START + 2)
+#define INT_GPI_FIQ_PAD_HDMITX_SCL   (GPI_FIQ_START + 3)
+#define INT_GPI_FIQ_PAD_HDMITX_SDA   (GPI_FIQ_START + 4)
+#define INT_GPI_FIQ_PAD_IRIN         (GPI_FIQ_START + 5)
+#define INT_GPI_FIQ_PAD_SPI_CK       (GPI_FIQ_START + 6)
+#define INT_GPI_FIQ_PAD_SPI_DI       (GPI_FIQ_START + 7)
+#define INT_GPI_FIQ_PAD_SPI_HLD      (GPI_FIQ_START + 8)
+#define INT_GPI_FIQ_PAD_SPI_DO       (GPI_FIQ_START + 9)
+#define INT_GPI_FIQ_PAD_SPI_WPZ      (GPI_FIQ_START + 10)
+#define INT_GPI_FIQ_PAD_SPI_CZ       (GPI_FIQ_START + 11)
+#define INT_GPI_FIQ_PAD_I2C3_SCL     (GPI_FIQ_START + 12)
+#define INT_GPI_FIQ_PAD_I2C3_SDA     (GPI_FIQ_START + 13)
+#define INT_GPI_FIQ_PAD_FUART_RX     (GPI_FIQ_START + 14)
+#define INT_GPI_FIQ_PAD_FUART_TX     (GPI_FIQ_START + 15)
+#define INT_GPI_FIQ_PAD_FUART_CTS    (GPI_FIQ_START + 16)
+#define INT_GPI_FIQ_PAD_FUART_RTS    (GPI_FIQ_START + 17)
+#define INT_GPI_FIQ_PAD_PWM0         (GPI_FIQ_START + 18)
+#define INT_GPI_FIQ_PAD_PWM1         (GPI_FIQ_START + 19)
+#define INT_GPI_FIQ_PAD_UART_RX      (GPI_FIQ_START + 20)
+#define INT_GPI_FIQ_PAD_UART_TX      (GPI_FIQ_START + 21)
+#define INT_GPI_FIQ_PAD_I2C0_SCL     (GPI_FIQ_START + 22)
+#define INT_GPI_FIQ_PAD_I2C0_SDA     (GPI_FIQ_START + 23)
+#define INT_GPI_FIQ_PAD_SD0_GPIO0    (GPI_FIQ_START + 24)
+#define INT_GPI_FIQ_PAD_SD0_CDZ      (GPI_FIQ_START + 25)
+#define INT_GPI_FIQ_PAD_SD0_D1       (GPI_FIQ_START + 26)
+#define INT_GPI_FIQ_PAD_SD0_D0       (GPI_FIQ_START + 27)
+#define INT_GPI_FIQ_PAD_SD0_CLK      (GPI_FIQ_START + 28)
+#define INT_GPI_FIQ_PAD_SD0_CMD      (GPI_FIQ_START + 29)
+#define INT_GPI_FIQ_PAD_SD0_D3       (GPI_FIQ_START + 30)
+#define INT_GPI_FIQ_PAD_SD0_D2       (GPI_FIQ_START + 31)
+#define INT_GPI_FIQ_PAD_PM_GPIO0     (GPI_FIQ_START + 32)
+#define INT_GPI_FIQ_PAD_PM_GPIO4     (GPI_FIQ_START + 33)
+#define INT_GPI_FIQ_PAD_PM_GPIO5     (GPI_FIQ_START + 34)
+#define INT_GPI_FIQ_PAD_SATA_GPIO0   (GPI_FIQ_START + 35)
+#define INT_GPI_FIQ_PAD_SATA_GPIO1   (GPI_FIQ_START + 36)
+#define INT_GPI_FIQ_PAD_ETH_LED0     (GPI_FIQ_START + 37)
+#define INT_GPI_FIQ_PAD_ETH_LED1     (GPI_FIQ_START + 38)
+#define INT_GPI_FIQ_PAD_RGMII0_MCLK  (GPI_FIQ_START + 39)
+#define INT_GPI_FIQ_PAD_RGMII0_RSTN  (GPI_FIQ_START + 40)
+#define INT_GPI_FIQ_PAD_RGMII0_RXCLK (GPI_FIQ_START + 41)
+#define INT_GPI_FIQ_PAD_RGMII0_RXCTL (GPI_FIQ_START + 42)
+#define INT_GPI_FIQ_PAD_RGMII0_RXD0  (GPI_FIQ_START + 43)
+#define INT_GPI_FIQ_PAD_RGMII0_RXD1  (GPI_FIQ_START + 44)
+#define INT_GPI_FIQ_PAD_RGMII0_RXD2  (GPI_FIQ_START + 45)
+#define INT_GPI_FIQ_PAD_RGMII0_RXD3  (GPI_FIQ_START + 46)
+#define INT_GPI_FIQ_PAD_RGMII0_TXCLK (GPI_FIQ_START + 47)
+#define INT_GPI_FIQ_PAD_RGMII0_TXCTL (GPI_FIQ_START + 48)
+#define INT_GPI_FIQ_PAD_RGMII0_TXD0  (GPI_FIQ_START + 49)
+#define INT_GPI_FIQ_PAD_RGMII0_TXD1  (GPI_FIQ_START + 50)
+#define INT_GPI_FIQ_PAD_RGMII0_TXD2  (GPI_FIQ_START + 51)
+#define INT_GPI_FIQ_PAD_RGMII0_TXD3  (GPI_FIQ_START + 52)
+#define INT_GPI_FIQ_PAD_RGMII0_MDIO  (GPI_FIQ_START + 53)
+#define INT_GPI_FIQ_PAD_RGMII0_MDC   (GPI_FIQ_START + 54)
+#define INT_GPI_FIQ_PAD_RGMII1_MCLK  (GPI_FIQ_START + 55)
+#define INT_GPI_FIQ_PAD_RGMII1_RSTN  (GPI_FIQ_START + 56)
+#define INT_GPI_FIQ_PAD_RGMII1_RXCLK (GPI_FIQ_START + 57)
+#define INT_GPI_FIQ_PAD_RGMII1_RXCTL (GPI_FIQ_START + 58)
+#define INT_GPI_FIQ_PAD_RGMII1_RXD0  (GPI_FIQ_START + 59)
+#define INT_GPI_FIQ_PAD_RGMII1_RXD1  (GPI_FIQ_START + 60)
+#define INT_GPI_FIQ_PAD_RGMII1_RXD2  (GPI_FIQ_START + 61)
+#define INT_GPI_FIQ_PAD_RGMII1_RXD3  (GPI_FIQ_START + 62)
+#define INT_GPI_FIQ_PAD_RGMII1_TXCLK (GPI_FIQ_START + 63)
+#define INT_GPI_FIQ_PAD_RGMII1_TXCTL (GPI_FIQ_START + 64)
+#define INT_GPI_FIQ_PAD_RGMII1_TXD0  (GPI_FIQ_START + 65)
+#define INT_GPI_FIQ_PAD_RGMII1_TXD1  (GPI_FIQ_START + 66)
+#define INT_GPI_FIQ_PAD_RGMII1_TXD2  (GPI_FIQ_START + 67)
+#define INT_GPI_FIQ_PAD_RGMII1_TXD3  (GPI_FIQ_START + 68)
+#define INT_GPI_FIQ_PAD_RGMII1_MDIO  (GPI_FIQ_START + 69)
+#define INT_GPI_FIQ_PAD_RGMII1_MDC   (GPI_FIQ_START + 70)
+#define INT_GPI_FIQ_PAD_GPIO6        (GPI_FIQ_START + 71)
+#define INT_GPI_FIQ_PAD_GPIO7        (GPI_FIQ_START + 72)
+#define INT_GPI_FIQ_PAD_GPIO8        (GPI_FIQ_START + 73)
+#define INT_GPI_FIQ_PAD_GPIO9        (GPI_FIQ_START + 74)
+#define INT_GPI_FIQ_PAD_GPIO10       (GPI_FIQ_START + 75)
+#define INT_GPI_FIQ_PAD_GPIO11       (GPI_FIQ_START + 76)
+#define INT_GPI_FIQ_PAD_GPIO12       (GPI_FIQ_START + 77)
+#define INT_GPI_FIQ_PAD_GPIO13       (GPI_FIQ_START + 78)
+#define INT_GPI_FIQ_PAD_UART1_RX     (GPI_FIQ_START + 79)
+#define INT_GPI_FIQ_PAD_UART1_TX     (GPI_FIQ_START + 80)
+#define INT_GPI_FIQ_PAD_UART2_RX     (GPI_FIQ_START + 81)
+#define INT_GPI_FIQ_PAD_UART2_TX     (GPI_FIQ_START + 82)
+#define INT_GPI_FIQ_PAD_SAR_GPIO0    (GPI_FIQ_START + 83)
+#define INT_GPI_FIQ_PAD_SAR_GPIO1    (GPI_FIQ_START + 84)
+#define INT_GPI_FIQ_PAD_SAR_GPIO2    (GPI_FIQ_START + 85)
+#define INT_GPI_FIQ_PAD_SAR_GPIO3    (GPI_FIQ_START + 86)
+#define INT_GPI_FIQ_PAD_SAR_GPIO4    (GPI_FIQ_START + 87)
+#define GPI_FIQ_END                  (GPI_FIQ_START + 88)
+
+#define GPI_GPIC_START    (GPI_FIQ_START + 88)
+#define INT_GPI_FIQ_GPIC0 (GPI_GPIC_START + 0)
+#define INT_GPI_FIQ_GPIC1 (GPI_GPIC_START + 1)
+#define GPI_GPIC_END      (GPI_GPIC_START + 2)
+
+#define GPI_FIQ_NUM  (GPI_FIQ_END - GPI_FIQ_START)
+#define GPI_GPIC_NUM (GPI_GPIC_END - GPI_GPIC_START)
+
+#endif /* _GPI_IRQS_H_ */

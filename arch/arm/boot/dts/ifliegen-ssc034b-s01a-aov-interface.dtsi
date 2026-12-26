@@ -1,0 +1,127 @@
+/*
+* ifliegen-ssc034b-s01a-interface.dtsi- Sgs
+*
+* Copyright (c) [2019~2025] Sgs Technology.
+*
+*
+* This software is licensed under the terms of the GNU General Public
+* License version 2, as published by the Free Software Foundation, and
+* may be copied, distributed, and modified under those terms.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License version 2 for more details.
+*
+*/
+
+#include "../../../../drivers/sgs/include/ifliegen/irqs.h"
+#include "../../../../drivers/sgs_common/gpio/hal/ifliegen/pub/gpio.h"
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/input/input.h>
+#include <linux/kconfig.h>
+/ {
+    soc {
+        sound {
+            compatible = "sgs,audio";
+            interrupts=<GIC_SPI INT_IRQ_BACH IRQ_TYPE_LEVEL_HIGH>;
+            amp-pad = <PAD_PM_GPIO0 1 PAD_PM_GPIO0 1>;
+            //clocks = <&CLK_au_sys_384>;
+#ifdef CONFIG_CAM_CLK
+            camclk = <CAMCLK_bach>;
+#endif
+            // padmux
+            digmic-padmux = <5>;
+            i2s-trx-shared-padmux = <0>; //for 4-wired mode panmux
+            i2s-tx-padmux = <6>; //6-wired mode
+            i2s-rx-padmux = <7>; //6-wired mode
+            i2s-mck-padmux = <7>;
+
+            keep-i2s-clk = <0>;
+            i2s-pcm = <0>;
+            i2s-rx-mode = <0>;
+
+            // I2S RX TDM
+            i2s-rx0-tdm-ws-pgm = <0>;   // 0: OFF  1: ON
+            i2s-rx0-tdm-ws-width = <0>; // value: 0~31 (width = value + 1)
+            i2s-rx0-tdm-ws-inv = <0>;   // 0: normal  1: inverse WCK
+            i2s-rx0-tdm-bck-inv = <0>;  // 0: normal  1: inverse BCK
+            i2s-rx0-tdm-ch-swap = <0 0 0 0>; // 0: OFF  1: ON
+
+            // I2S TX TDM
+            i2s-tx0-tdm-ws-pgm = <0>;   // 0: OFF  1: ON
+            i2s-tx0-tdm-ws-width = <0>; // value: 0~31 (width = value + 1)
+            i2s-tx0-tdm-ws-inv = <0>;   // 0: normal  1: inverse WCK
+            i2s-tx0-tdm-bck-inv = <0>;  // 0: normal  1: inverse BCK
+            i2s-tx0-tdm-ch-swap = <0 0 0 0>; // 0: OFF  1: ON
+            i2s-tx0-tdm-active-slot = <0xFFFF>; // value: 0x00 ~ 0xFF (bit0->slot0, bit1->slot1, ... )
+
+            // dmic bck mode
+            dmic-bck-mode = <0>;    //bck 0 : 4M   1: 2M
+            dmic-bck-ext-mode = <0>;
+
+            hpf-adc1-level = <1 20>;//1:Enable HPF  0:Disable HPF; 20 cutoff frequency 20hz;
+
+	        keep_adc_power_on = <0>;
+            keep_dac_power_on = <0>;
+
+            i2s-rx-short-ff-mode = <0>;
+            i2s-tx-short-ff-mode = <0>;
+
+            adc-out-sel = <0 1>;
+
+            status = "ok";
+        };
+
+        csi: csi {
+            compatible = "sgs,csi";
+            io_phy_addr = <0x1f000000>;
+            atop_banks = <0x153F>;
+            clkgen_banks = <0x1038>;
+            interrupts=  <GIC_SPI INT_IRQ_MIPI_CSI2 IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&CLK_csi0_mac_lptx_top_i>, <&CLK_csi0_mac_top_i>, <&CLK_csi0_ns_top_i>, <&CLK_csi1_mac_lptx_top_i>, <&CLK_csi1_mac_top_i>, <&CLK_csi1_ns_top_i>;
+            /* Config max lane number */
+            csi_sr0_lane_num = <4>;
+            csi_sr2_lane_num = <2>;
+
+            /* Config lane selection */
+            csi_sr0_lane_select = <3 1 2 4 5>;  /* TODO:confirm with RD when IC back */
+            csi_sr2_lane_select = <0 1 2>;
+
+            /* Config lane P/N swap */
+            csi_sr0_lane_pn_swap = <0 0 0 0 0>;  //TODO:confirm with RD when IC back
+            csi_sr2_lane_pn_swap = <0 0 0>;
+
+            status = "ok";
+        };
+        sensorif: sensorif {
+            compatible = "sgs,sensorif";
+            clocks = <&CLK_sr00_mclk>, <&CLK_sr01_mclk>;  //TODO:comfirm with regtable
+
+            snr0_paral_i2c = <1>;
+            snr0_mipi_i2c = <1>;  //TODO:i2c num comfirm with i2c RD
+            snr2_mipi_i2c = <2>;
+
+            /* Config sensor 0 pad mux */
+
+            snr_sr0_mipi_mode         = <2>;
+            snr_sr0_mipi_mclk_mode    = <1>;
+            snr_sr0_rst_gpio          = <76>;
+            snr_sr0_pdn_gpio          = <74>;
+            /* Config sensor 2 pad mux */
+
+            snr_sr2_mipi_mode         = <1>;
+            snr_sr2_mipi_mclk_mode    = <1>;
+            snr_sr2_rst_gpio          = <74>;
+            snr_sr2_pdn_gpio          = <12>;
+            /* Config mclk 37.125MHz supported */
+
+            snr_sr0_mclk_37p125 = <1>;
+            snr_sr1_mclk_37p125 = <1>;
+            snr_sr2_mclk_37p125 = <1>;
+
+            status = "ok";
+        };
+    };
+};

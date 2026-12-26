@@ -1,0 +1,12 @@
+config SGS_CPU_FREQ
+	tristate "Sgs CPU frequency scaling driver"
+	select CPU_FREQ
+	select CPU_FREQ_STAT_DETAILS
+	select CPU_FREQ_GOV_POWERSAVE
+	select CPU_FREQ_GOV_ONDEMAND
+	select CPU_FREQ_GOV_USERSPACE
+	select PM_OPP
+
+config SGS_CPU_FREQ_THROTTLER
+	tristate "Add support to throttle the duration of specified DVFS frequency"
+	depends on SGS_CPU_FREQ

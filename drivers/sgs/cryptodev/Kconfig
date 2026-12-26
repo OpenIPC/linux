@@ -1,0 +1,5 @@
+config CRYPTODEV
+	tristate "Support cryptodev"
+	default y
+	help
+	  Support \dev\crypto

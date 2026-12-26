@@ -1,0 +1,84 @@
+/*
+ * SSC385, SSC385D and SSC387 (QFN88) camera boards. The voltage
+ * regulator follows CONFIG_SGS_VOLTAGE_VID (SSC385, SSC387) or
+ * CONFIG_SGS_VOLTAGE_IDAC (SSC385D).
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation.
+ */
+
+/dts-v1/;
+#include "ifliegen.dtsi"
+#include "ifliegen-camdriver.dtsi"
+#include "ifliegen-ssc385-padmux.dtsi"
+#include "ifliegen-ssc034b-s01a-interface.dtsi"
+#include "ifliegen-ssc034b-opp_table.dtsi"
+
+/ {
+    #address-cells = <1>;
+    #size-cells = <1>;
+    model = "IFLIEGEN";
+    compatible = "sgs,ifliegen";
+
+    soc {
+        spi0@0 {
+            /delete-node/ spidev0@0;
+            /delete-node/ spidev1@1;
+        };
+
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_IDAC)
+        cpu_power: cpu_power {
+            regulator-name = "cpu_power";
+            regulator-min-microvolt = <760000>;
+            regulator-max-microvolt = <1300000>;
+            regulator-ramp-delay = <10>;
+            regulator-always-on;
+            compatible = "sgs,regulator-idac";
+            gpio = <PAD_PM_GPIO4>;
+            base-voltage = <1000000>;
+            sample-resistor = <20000>;
+            init-voltage = <1000000>;
+            status = "okay";
+        };
+#endif
+
+#if IS_ENABLED(CONFIG_SGS_VOLTAGE_VID)
+        cpu_power: cpu_power {
+            regulator-name = "cpu_power";
+            regulator-min-microvolt = <950000>;
+            regulator-max-microvolt = <1000000>;
+            regulator-ramp-delay = <10>;
+            regulator-always-on;
+            compatible = "regulator-gpio";
+            gpios = <&gpio PAD_PM_GPIO4 0>;
+            states = < 950000 0
+                      1000000 1>;
+            init-voltage = <1000000>;
+            status = "okay";
+        };
+#endif
+    };
+};
+
+&spi1 {
+    /delete-node/ spidev0@0;
+    /delete-node/ spidev1@1;
+};
+
+&pwm9 {
+    status = "disabled";
+};
+
+&pwm10 {
+    status = "disabled";
+};
+
+&sgs_sdmmc0 {
+    max-frequency = <20000000>;
+    support-runtime-pm = /bits/ 8 <0>;
+};
+
+&sgs_sdmmc1 {
+    support-runtime-pm = /bits/ 8 <0>;
+    status = "disabled";
+};

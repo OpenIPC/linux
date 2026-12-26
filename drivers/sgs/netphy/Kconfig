@@ -1,0 +1,6 @@
+config SGS_NETPHY
+      tristate "SGS 10/100 PHYs"
+      default n
+      help
+        Currently supports the SGS ALBANY(10/100)
+

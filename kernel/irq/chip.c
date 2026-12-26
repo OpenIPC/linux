@@ -21,6 +21,12 @@
 
 #include "internals.h"
 
+#if defined(CONFIG_ARCH_SGS)
+#if defined(CONFIG_SGS_SWLA)
+#include "sgs_swla.h"
+#endif
+#endif
+
 static irqreturn_t bad_chained_irq(int irq, void *dev_id)
 {
 	WARN_ONCE(1, "Chained irq %d should not call an action\n", irq);
@@ -765,8 +771,14 @@ void handle_percpu_devid_irq(struct irq_desc *desc)
 
 	if (likely(action)) {
 		trace_irq_handler_entry(irq, action);
+#if defined(CONFIG_ARCH_SGS) && defined(CONFIG_SGS_SWLA)
+		sys_swla_log_add_irq(irq, SS_SWLA_LOG_START);
+#endif
 		res = action->handler(irq, raw_cpu_ptr(action->percpu_dev_id));
 		trace_irq_handler_exit(irq, action, res);
+#if defined(CONFIG_ARCH_SGS) && defined(CONFIG_SGS_SWLA)
+		sys_swla_log_add_irq(irq, SS_SWLA_LOG_STOP);
+#endif
 	} else {
 		unsigned int cpu = smp_processor_id();
 		bool enabled = cpumask_test_cpu(cpu, desc->percpu_enabled);

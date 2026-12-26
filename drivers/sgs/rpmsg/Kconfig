@@ -1,0 +1,22 @@
+config SGS_RPMSG
+    bool "SGS RPMSG-based inter OS communication"
+    default n
+        select RPMSG_LITE
+
+config SGS_CA7_VIRTIO
+	bool "SGS ca7 virtio driver"
+	default n
+	select SGS_RPMSG
+	select RPMSG_LITE
+	depends on ENABLE_CA7
+	help
+	  Say y here to enable I7 CA7 virtio device driver
+
+config SGS_LH_RTOS_VIRTIO
+    bool "SGS Light-Hypervisor RTOS virtio driver"
+    default n
+    select SGS_RPMSG
+    select RPMSG_LITE
+    depends on LH_RTOS
+    help
+      Say y here to enable Light-Hypervisor RTOS virtio device driver

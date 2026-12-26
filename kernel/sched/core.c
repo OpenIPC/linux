@@ -91,6 +91,12 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/sched.h>
 
+#if defined(CONFIG_ARCH_SGS)
+#if defined(CONFIG_SGS_SWLA)
+#include "sgs_swla.h"
+#endif
+#endif
+
 DEFINE_MUTEX(sched_domains_mutex);
 DEFINE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 
@@ -3399,6 +3405,9 @@ static void __sched notrace __schedule(bool preempt)
 		++*switch_count;
 
 		trace_sched_switch(preempt, prev, next);
+#if defined(CONFIG_ARCH_SGS) && defined(CONFIG_SGS_SWLA)
+		sys_swla_log_add_event(next->comm, SS_SWLA_LOG_SWITCH_IN);
+#endif
 		rq = context_switch(rq, prev, next, cookie); /* unlocks the rq */
 	} else {
 		lockdep_unpin_lock(&rq->lock, cookie);
@@ -3798,7 +3807,7 @@ int can_nice(const struct task_struct *p, const int nice)
 	return (nice_rlim <= task_rlimit(p, RLIMIT_NICE) ||
 		capable(CAP_SYS_NICE));
 }
-
+EXPORT_SYMBOL(can_nice);
 #ifdef __ARCH_WANT_SYS_NICE
 
 /*
@@ -7400,10 +7409,16 @@ int sched_cpu_deactivate(unsigned int cpu)
 	 *
 	 * Do sync before park smpboot threads to take care the rcu boost case.
 	 */
+#if defined(CONFIG_ARCH_SGS)
+	if (IS_ENABLED(CONFIG_PREEMPT))
+		synchronize_sched_expedited();
+	synchronize_rcu_expedited();
+#else
 	if (IS_ENABLED(CONFIG_PREEMPT))
 		synchronize_rcu_mult(call_rcu, call_rcu_sched);
 	else
 		synchronize_rcu();
+#endif
 
 	if (!sched_smp_initialized)
 		return 0;

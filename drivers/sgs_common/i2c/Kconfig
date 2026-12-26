@@ -1,0 +1,4 @@
+config SGS_I2C
+    tristate "Sgs I2C driver"
+    help
+        Sgs I2C driver function

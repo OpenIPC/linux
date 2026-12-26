@@ -1324,6 +1324,12 @@ int genphy_update_link(struct phy_device *phydev)
 	else
 		phydev->link = 1;
 
+	/* Consider the case that autoneg was started and "aneg complete"
+	 * bit has been reset, but "link up" bit not yet.
+	 */
+	if (phydev->autoneg == AUTONEG_ENABLE && !(status & BMSR_ANEGCOMPLETE))
+		phydev->link = 0;
+
 	return 0;
 }
 EXPORT_SYMBOL(genphy_update_link);

@@ -1,0 +1,19 @@
+config SGS_FSP_QSPI
+    tristate "Sgs FSP-QSPI Driver"
+    default n
+
+config SGS_FSP_QSPI_HWCS
+    bool "USE HWCS"
+    depends on SGS_FSP_QSPI
+    default y
+
+config SGS_FSP_QSPI_DEBUG
+    bool "FSP-QSPI debug message"
+    depends on SGS_FSP_QSPI
+    default n
+
+config SGS_FSP_QSPI_RECORD_MAX
+    int "FSP Transfer record cnt"
+    depends on SGS_FSP_QSPI_DEBUG
+    default 20
+

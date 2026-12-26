@@ -19,6 +19,10 @@
 
 #include "usb.h"
 
+#ifdef CONFIG_ARCH_SGS
+#include "usb_common_sgs.h"
+#endif
+
 static void cancel_async_set_config(struct usb_device *udev);
 
 struct api_context {
@@ -33,7 +37,6 @@ static void usb_api_blocking_completion(struct urb *urb)
 	ctx->status = urb->status;
 	complete(&ctx->done);
 }
-
 
 /*
  * Starts urb and waits for completion or timeout. Note that this call
@@ -55,6 +58,7 @@ static int usb_start_wait_urb(struct urb *urb, int timeout, int *actual_length)
 		goto out;
 
 	expire = timeout ? msecs_to_jiffies(timeout) : MAX_SCHEDULE_TIMEOUT;
+
 	if (!wait_for_completion_timeout(&ctx.done, expire)) {
 		usb_kill_urb(urb);
 		retval = (ctx.status == -ENOENT ? -ETIMEDOUT : ctx.status);
@@ -68,6 +72,7 @@ static int usb_start_wait_urb(struct urb *urb, int timeout, int *actual_length)
 			urb->transfer_buffer_length);
 	} else
 		retval = ctx.status;
+
 out:
 	if (actual_length)
 		*actual_length = urb->actual_length;
@@ -145,6 +150,23 @@ int usb_control_msg(struct usb_device *dev, unsigned int pipe, __u8 request,
 	dr->wValue = cpu_to_le16(value);
 	dr->wIndex = cpu_to_le16(index);
 	dr->wLength = cpu_to_le16(size);
+#ifdef CONFIG_ARCH_SGS //20121029, for logitech webcam, it needs 1.2 secs but timeout value is 1 sec
+	if ( (le16_to_cpu(dev->descriptor.idVendor) == 0x046d) &&
+		(le16_to_cpu(dev->descriptor.idProduct) == 0x0825) &&
+		usb_pipeout(pipe) )
+	{
+		timeout = USB_CTRL_SET_TIMEOUT + 5000;
+	}
+#endif
+#ifdef CONFIG_ARCH_SGS
+	if ( ((dev->descriptor.idProduct==0x7603 && dev->descriptor.idVendor ==0x0e8d) ||
+		(dev->descriptor.idProduct==0x7601 && dev->descriptor.idVendor ==0x148f))
+		&& (dr->wLength==0x100) )
+	{
+		printk("[USB] change control transfer length from 256 to 255...\n");
+		dr->wLength=0xff;
+	}
+#endif
 
 	ret = usb_internal_control_msg(dev, pipe, dr, data, size, timeout);
 

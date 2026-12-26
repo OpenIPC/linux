@@ -1,0 +1,16 @@
+menuconfig SGS_DEVFREQ
+	tristate "SGS generic frequency scaling driver"
+	select PM_DEVFREQ
+	help
+	  Support voltage and frequency scaling (DVFS) for non-CPU devices
+
+if SGS_DEVFREQ
+
+config SGS_DDRFREQ
+	tristate "SGS DDR frequency scaling driver"
+	select DEVFREQ_GOV_USERSPACE
+	select DEVFREQ_GOV_SIMPLE_ONDEMAND
+	help
+	  Support adjusting DRAM frequency dynamically
+
+endif # SGS_DEVFREQ

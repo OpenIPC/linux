@@ -1,0 +1,5 @@
+config SGS_UT
+    tristate "Sgs UT Framework"
+    default n
+    help
+      enable support for Sgs UT Framework

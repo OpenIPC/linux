@@ -71,6 +71,7 @@
 #include "xhci-trace.h"
 #include "xhci-mtk.h"
 
+
 /*
  * Returns zero if the TRB isn't in this segment, otherwise it returns the DMA
  * address of the TRB.
@@ -918,7 +919,6 @@ void xhci_stop_endpoint_command_watchdog(unsigned long arg)
 	xhci = ep->xhci;
 
 	spin_lock_irqsave(&xhci->lock, flags);
-
 	ep->stop_cmds_pending--;
 	if (!(ep->stop_cmds_pending == 0 && (ep->ep_state & EP_HALT_PENDING))) {
 		xhci_dbg_trace(xhci, trace_xhci_dbg_cancel_urb,
@@ -2746,6 +2746,7 @@ irqreturn_t xhci_irq(struct usb_hcd *hcd)
 	dma_addr_t deq;
 
 	spin_lock(&xhci->lock);
+
 	/* Check if the xHC generated the interrupt, or the irq is shared */
 	status = readl(&xhci->op_regs->status);
 	if (status == 0xffffffff)
@@ -3972,6 +3973,7 @@ int xhci_queue_address_device(struct xhci_hcd *xhci, struct xhci_command *cmd,
 			TRB_TYPE(TRB_ADDR_DEV) | SLOT_ID_FOR_TRB(slot_id)
 			| (setup == SETUP_CONTEXT_ONLY ? TRB_BSR : 0), false);
 }
+
 
 int xhci_queue_vendor_command(struct xhci_hcd *xhci, struct xhci_command *cmd,
 		u32 field1, u32 field2, u32 field3, u32 field4)

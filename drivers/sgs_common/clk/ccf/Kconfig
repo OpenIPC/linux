@@ -1,0 +1,13 @@
+config SGS_CLK_MEASURE
+    tristate "Sgs CLK support peripheral clock measure function"
+    default n
+
+config SGS_CLK_OS_MANAGE
+    tristate "Sgs CLK OS Manage"
+    default n
+
+config SGS_CLK_OS_MANAGE_DUALOS
+    bool "Sgs CLK OS Manage with Dual-OS"
+    depends on SGS_CLK_OS_MANAGE
+    depends on SGS_DUALOS
+    default y

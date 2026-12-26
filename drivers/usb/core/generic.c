@@ -21,6 +21,9 @@
 #include <linux/usb/hcd.h>
 #include "usb.h"
 
+#ifdef CONFIG_ARCH_SGS
+#include "usb_common_sgs.h"
+#endif
 static inline const char *plural(int n)
 {
 	return (n == 1 ? "" : "s");
@@ -169,6 +172,18 @@ static int generic_probe(struct usb_device *udev)
 	else {
 		c = usb_choose_configuration(udev);
 		if (c >= 0) {
+#ifdef CONFIG_ARCH_SGS
+			int i;
+			for (i = 0; i < 3; ++i) {
+				err = usb_set_configuration(udev, c);
+				if (!err)
+					break;
+				if (err && err != -ENODEV) {
+					dev_err(&udev->dev, "can't set config #%d, error %d%s\n",
+						c, err, i<2 ? ", retry...": "");
+				}
+			}
+#else
 			err = usb_set_configuration(udev, c);
 			if (err && err != -ENODEV) {
 				dev_err(&udev->dev, "can't set config #%d, error %d\n",
@@ -176,6 +191,7 @@ static int generic_probe(struct usb_device *udev)
 				/* This need not be fatal.  The user can try to
 				 * set other configurations. */
 			}
+#endif
 		}
 	}
 	/* USB device state == configured ... usable */

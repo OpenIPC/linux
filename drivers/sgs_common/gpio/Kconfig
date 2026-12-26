@@ -1,0 +1,3 @@
+config SGS_GPIO
+    tristate "Sgs GPIO driver"
+    default y

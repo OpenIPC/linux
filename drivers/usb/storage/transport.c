@@ -64,6 +64,9 @@
 #include <linux/blkdev.h>
 #include "../../scsi/sd.h"
 
+#ifdef CONFIG_ARCH_SGS
+#include "usb_common_sgs.h"
+#endif
 
 /***********************************************************************
  * Data transfer routines
@@ -628,6 +631,10 @@ void usb_stor_invoke_transport(struct scsi_cmnd *srb, struct us_data *us)
 	if (test_bit(US_FLIDX_TIMED_OUT, &us->dflags)) {
 		usb_stor_dbg(us, "-- command was aborted\n");
 		srb->result = DID_ABORT << 16;
+#ifdef CONFIG_ARCH_SGS
+		if (srb->cmnd[0] == INQUIRY)	//for HD+bad cable, Colin, 090216
+			printk("[USB] First Inquiry command timeout!!!\n");
+#endif
 		goto Handle_Errors;
 	}
 
