@@ -444,7 +444,8 @@ static int sstar_wdt_probe(struct platform_device *pdev)
     if (ret)
     {
         wdt_err("[WatchDog] cannot register watchdog (%d)\n", ret);
-        goto err;
+        sstar_wdt_stop(wdd);
+        return ret;
     }
 
 #ifdef CONFIG_SSTAR_WATCHDOG_GOV
@@ -498,10 +499,13 @@ static int sstar_wdt_probe(struct platform_device *pdev)
 
     return 0;
 
+#ifdef CONFIG_SSTAR_WATCHDOG_GOV
 err:
     watchdog_unregister_device(wdd);
+    sstar_wdt_stop(wdd);
 
     return ret;
+#endif
 }
 
 static int sstar_wdt_remove(struct platform_device *dev)
