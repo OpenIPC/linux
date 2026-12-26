@@ -632,6 +632,11 @@ CamOsRet_e CamOsThreadCreate(CamOsThread *pThread,
         nStkSz = ptAttrb->nStackSize;
     }
     tpThreadHandle = kthread_run((CamOsThreadEntry_t *)pfnStartRoutine, pArg, "CAMOS");
+    if (IS_ERR(tpThreadHandle))
+    {
+        *pThread = NULL;
+        return CAM_OS_FAIL;
+    }
     sched_setscheduler(tpThreadHandle, SCHED_RR, &tSche);
     *pThread = (CamOsThread *)tpThreadHandle;
 #endif
