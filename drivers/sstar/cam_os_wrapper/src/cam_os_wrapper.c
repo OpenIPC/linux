@@ -1181,6 +1181,11 @@ CamOsRet_e CamOsThreadCreate(CamOsThread *ptThread,
     s32 nNiceVal = 0;
 
     tpThreadHandle = kthread_run((CamOsThreadEntry_t *)pfnStartRoutine, pArg, (ptAttrb && ptAttrb->szName)? ptAttrb->szName : "CAMOS");
+    if (IS_ERR(tpThreadHandle))
+    {
+        *ptThread = NULL;
+        return CAM_OS_FAIL;
+    }
 
     if(ptAttrb != NULL)
     {
