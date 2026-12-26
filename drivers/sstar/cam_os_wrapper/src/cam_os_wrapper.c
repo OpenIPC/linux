@@ -1181,6 +1181,11 @@ CamOsRet_e CamOsThreadCreate(CamOsThread *ptThread,
     s32 nNiceVal = 0;
 
     tpThreadHandle = kthread_run((CamOsThreadEntry_t *)pfnStartRoutine, pArg, (ptAttrb && ptAttrb->szName)? ptAttrb->szName : "CAMOS");
+    if (IS_ERR(tpThreadHandle))
+    {
+        *ptThread = NULL;
+        return CAM_OS_FAIL;
+    }
 
     if(ptAttrb != NULL)
     {
@@ -3176,7 +3181,14 @@ CamOsRet_e CamOsWorkQueueCreate(CamOsWorkQueue *ptWorkQueue, const char *szName,
     tAttr.nStackSize = 2048;
     tAttr.szName = (char *)szName;
 
-    CamOsThreadCreate(&(ptWorkQueuePriv->tThread), &tAttr,_CamOsWorkQueueProcThread, ptWorkQueuePriv);
+    if (CamOsThreadCreate(&(ptWorkQueuePriv->tThread), &tAttr,_CamOsWorkQueueProcThread, ptWorkQueuePriv) != CAM_OS_OK)
+    {
+        CamOsTsemDeinit(&ptWorkQueuePriv->tTsem);
+        CamOsMemRelease(ptWorkQueuePriv->tWorks);
+        CamOsMemRelease(ptWorkQueuePriv);
+        *ptWorkQueue = NULL;
+        return CAM_OS_FAIL;
+    }
 
     CamOsAtomicSet(&ptWorkQueuePriv->tReady, 1);
 
@@ -3224,7 +3236,7 @@ CamOsRet_e CamOsWorkQueueAdd(CamOsWorkQueue ptWorkQueue, void (*pfnFunc)(void *)
     CamOsWork_t* ptWork = NULL;
     u32 i = 0;
 
-    if (!CamOsAtomicRead(&ptWorkQueuePriv->tReady))
+    if (!ptWorkQueuePriv || !CamOsAtomicRead(&ptWorkQueuePriv->tReady))
         return CAM_OS_FAIL;
 
     CamOsSpinLockIrqSave(&ptWorkQueuePriv->tLock);
@@ -3271,7 +3283,7 @@ CamOsRet_e CamOsWorkQueueCancel(CamOsWorkQueue ptWorkQueue, void *pData)
     CamOsWorkQueuePriv_t *ptWorkQueuePriv = (CamOsWorkQueuePriv_t *)ptWorkQueue;
     u32 i = 0;
 
-    if (!CamOsAtomicRead(&ptWorkQueuePriv->tReady))
+    if (!ptWorkQueuePriv || !CamOsAtomicRead(&ptWorkQueuePriv->tReady))
         return CAM_OS_FAIL;
 
     CamOsSpinLockIrqSave(&ptWorkQueuePriv->tLock);
