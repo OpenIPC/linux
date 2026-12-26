@@ -323,7 +323,7 @@ s32 drv_clk_get_od_shift(void *clk_handler)
     struct clk *          clk       = (struct clk *)clk_handler;
     struct clk_composite *composite = to_clk_composite(__clk_get_hw(clk));
     struct clk_mux_info * hw        = to_clk_mux_info(composite->mux_hw);
-    od_shift                        = hw->od_shift;
+    od_shift                        = composite->mux_hw ? hw->od_shift : 0;
     return od_shift;
 #endif
     return CAM_OS_FAIL;
@@ -342,7 +342,7 @@ int drv_clk_set_dfs_config(void *clk_handler, u8 numerator, u8 denominator)
     struct clk *            clk       = (struct clk *)clk_handler;
     struct clk_composite *  composite = to_clk_composite(__clk_get_hw(clk));
     struct clk_dfs_divider *hw        = to_clk_dfs_div(composite->rate_hw);
-    if (hw->reg)
+    if (composite->rate_hw && hw->reg)
     {
         hw->dfs_num = numerator;
         hw->dfs_den = denominator;
@@ -370,7 +370,7 @@ int drv_clk_get_dfs_config(void *clk_handler, u8 *numerator, u8 *denominator)
     struct clk *            clk       = (struct clk *)clk_handler;
     struct clk_composite *  composite = to_clk_composite(__clk_get_hw(clk));
     struct clk_dfs_divider *hw        = to_clk_dfs_div(composite->rate_hw);
-    if (hw->reg)
+    if (composite->rate_hw && hw->reg)
     {
         *numerator   = hw->dfs_num;
         *denominator = hw->dfs_den;
@@ -404,7 +404,7 @@ int drv_clk_clr_dfs(void *clk_handler)
     struct clk *          clk       = (struct clk *)clk_handler;
     struct clk_composite *composite = to_clk_composite(__clk_get_hw(clk));
     struct clk_mux_info * hw        = to_clk_mux_info(composite->mux_hw);
-    if (hw->dfs_div.reg)
+    if (composite->mux_hw && hw->dfs_div.reg)
     {
         clk_prepare_enable(clk);
         drv_clk_dfs_clr_cfg(&hw->dfs_div);
