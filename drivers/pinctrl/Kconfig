@@ -265,6 +265,16 @@ config PINCTRL_EYEQ5
 	  Pin muxing supports two functions for each pin: first is GPIO, second
 	  is pin-dependent. Pin config is about bias & drive strength.
 
+config PINCTRL_FH8626V100
+	bool "Pin controller of the Fullhan FH8626V100"
+	depends on OF && (ARCH_FULLHAN || COMPILE_TEST)
+	select GENERIC_PINCONF
+	select MFD_SYSCON
+	select PINMUX
+	help
+	  Support for the pin controller in the PMU of the Fullhan
+	  FH8626V100.
+
 config PINCTRL_GEMINI
 	bool
 	depends on ARCH_GEMINI
