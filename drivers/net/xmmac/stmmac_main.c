@@ -303,7 +303,8 @@ static int stmmac_init_phy(struct net_device *dev)
             " Link = %d\n", dev->name, phydev->phy_id, phydev->link);
 
     if (!priv->plat->has_gmac) {
-        phydev->supported &= PHY_BASIC_FEATURES;
+        phydev->supported &= ~(SUPPORTED_1000baseT_Half |
+                SUPPORTED_1000baseT_Full);
         phydev->advertising &= phydev->supported;
     }
 
