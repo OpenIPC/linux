@@ -330,6 +330,15 @@
 			};
 		};
 
+		pwm: pwm@1c000000 {
+			compatible = "molchip,fy01-pwm";
+			reg = <0x1c000000 0x1000>;
+			clocks = <&ap_apb FY01_PERI_PWM>,
+				 <&ap_apb FY01_PERI_APB_PWM>;
+			clock-names = "pwm", "apb";
+			#pwm-cells = <3>;
+		};
+
 		sfc: spi@1f000000 {
 			compatible = "molchip,fy01-sfc";
 			reg = <0x1f000000 0x4000>;
