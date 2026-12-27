@@ -390,7 +390,9 @@ static int dwxgmac2_get_hw_feature(void __iomem *ioaddr,
 	dma_cap->vlhash = (hw_cap & XGMAC_HWFEAT_VLHASH) >> 4;
 	dma_cap->half_duplex = (hw_cap & XGMAC_HWFEAT_HDSEL) >> 3;
 	dma_cap->mbps_1000 = (hw_cap & XGMAC_HWFEAT_GMIISEL) >> 1;
-	if (dma_cap->mbps_1000 && priv->synopsys_id >= DWXGMAC_CORE_2_20)
+	if (dma_cap->mbps_1000 &&
+	    (priv->synopsys_id >= DWXGMAC_CORE_2_20 ||
+	     priv->plat->flags & STMMAC_FLAG_XGMAC_10_100))
 		dma_cap->mbps_10_100 = 1;
 
 	/* MAC HW feature 1 */
