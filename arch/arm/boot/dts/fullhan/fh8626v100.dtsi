@@ -47,11 +47,57 @@
 		clock-output-names = "osc";
 	};
 
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		media_pool: media-pool {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x1800000>;
+			alignment = <0x400000>;
+		};
+	};
+
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
 		#size-cells = <1>;
 		ranges;
+
+		media: media@e7000000 {
+			compatible = "fullhan,fh8626v100-media";
+			reg = <0xe7000000 0x4000>,
+			      <0xe7010000 0x20000>,
+			      <0x10000000 0x8000>,
+			      <0xe8400000 0x4000>,
+			      <0xe8300000 0x600>,
+			      <0xf1100000 0x1000>,
+			      <0xf1000000 0x100>;
+			reg-names = "pae", "pae-tables", "sram", "isp",
+				    "jpeg", "csi", "csi-wrap";
+			interrupts = <4>, <5>, <8>;
+			interrupt-names = "pae", "isp", "jpeg";
+			clocks = <&clk FH8626_CLK_PAE>,
+				 <&clk FH8626_CLK_PAE_HCLK>,
+				 <&clk FH8626_CLK_MULTI_PAE>,
+				 <&clk FH8626_CLK_PAE_ADPT>,
+				 <&clk FH8626_CLK_ISP_ACLK>,
+				 <&clk FH8626_CLK_ISP_HCLK>,
+				 <&clk FH8626_CLK_JPEG>,
+				 <&clk FH8626_CLK_JPEG_HCLK>,
+				 <&clk FH8626_CLK_MIPI_DPHY>,
+				 <&clk FH8626_CLK_MIPI_WRAP_PCLK>,
+				 <&clk FH8626_CLK_MIPIC_PCLK>,
+				 <&clk FH8626_CLK_CIS_OUT>;
+			clock-names = "pae", "pae_hclk", "multi_pae",
+				      "pae_adpt", "isp", "isp_hclk", "jpeg",
+				      "jpeg_hclk", "mipi_dphy", "mipi_wrap",
+				      "mipi_pclk", "cis";
+			memory-region = <&media_pool>;
+			fullhan,pmu = <&pmu>;
+		};
 
 		intc: interrupt-controller@e0200000 {
 			compatible = "snps,dw-apb-ictl";
@@ -114,7 +160,7 @@
 		pmu: system-controller@f0000000 {
 			compatible = "fullhan,fh8626v100-pmu", "syscon",
 				     "simple-mfd";
-			reg = <0xf0000000 0x1000>;
+			reg = <0xf0000000 0x4000>;
 
 			clk: clock-controller {
 				compatible = "fullhan,fh8626v100-clk";
