@@ -1,0 +1,39 @@
+/*
+ * Dolob S5: an AK3918EV300L pan/tilt camera with two SmartSens SC1346
+ * (ID 0xda4d) on one MIPI input behind a switch, wired as
+ * ak3918ev300l-switch-sc1346: sensor0 (0x32, FSYNC master) behind the
+ * pan/tilt lens, sensor1 (0x31) behind the fixed lens. 8 MB SPI NOR, an
+ * RTL8188FU on USB, microSD, microphone and speaker.
+ */
+
+#include "ak3918ev300l-switch-sc1346.dts"
+
+/* The S5 uses the EVB's TF wiring. GPIO 98 powers USB Wi-Fi instead. */
+&tf_en_pins {
+	anyka,pins = <XGPIO_050>;
+	anyka,function = <XGPIO_050_FUNC_GPIO50>;
+	anyka,pull = <0x10010>;
+};
+
+&tf_det_pins {
+	anyka,pins = <XGPIO_009>;
+	anyka,function = <XGPIO_009_FUNC_GPIO9>;
+	anyka,pull = <0x10010>;
+};
+
+&mmc1 {
+	detect-gpio = <&gpio XGPIO_009 1>;
+	power-pins = <&gpio XGPIO_050 1>;
+	power-inverted;
+};
+
+/*
+ * GPIO 69 is a tilt coil. Leave the amplifier (GPIO 37, active low)
+ * to majestic, which enables it only while playing audio.
+ */
+&adc_dac {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	/delete-property/ speak-gpios;
+	/delete-property/ speak-gpios-en;
+};
