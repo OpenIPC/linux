@@ -704,6 +704,8 @@ patternProperties:
     description: Goramo Gorecki
   "^gplus,.*":
     description: GPLUS
+  "^grainmedia,.*":
+    description: Grain Media, Inc.
   "^graperain,.*":
     description: Shenzhen Graperain Technology Co., Ltd.
   "^grinn,.*":
@@ -1779,6 +1781,8 @@ patternProperties:
     description: Transpeed
   "^traverse,.*":
     description: Traverse Technologies Australia Pty Ltd
+  "^trendnet,.*":
+    description: TRENDnet, Inc.
   "^tronfy,.*":
     description: Tronfy
   "^tronsmart,.*":
