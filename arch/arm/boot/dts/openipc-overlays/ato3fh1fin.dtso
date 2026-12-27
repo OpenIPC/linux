@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * ATO3FH1FIN: a 4-bit SD slot and a USB Wi-Fi module in place of Ethernet.
+ * GPIO6 switches the module's power, GPIO7 low holds it in reset.
+ */
+/dts-v1/;
+/plugin/;
+
+&gmac {
+	status = "disabled";
+};
+
+&gpio0 {
+	usb-vbus-hog {
+		gpio-hog;
+		gpios = <6 0>;
+		output-high;
+		line-name = "usb-vbus";
+	};
+
+	wifi-en-hog {
+		gpio-hog;
+		gpios = <7 0>;
+		output-high;
+		line-name = "wifi-en";
+	};
+};
+
+&pinctrl {
+	sdc0_4bit_pins: sdc0-4bit-pins {
+		clk-pins {
+			pins = "pad63";
+			function = "sdc0";
+			bias-disable;
+			fullhan,drive = <4>;
+		};
+
+		data-pins {
+			pins = "pad61", "pad64", "pad65", "pad66", "pad67", "pad68";
+			function = "sdc0";
+			bias-pull-up;
+			fullhan,drive = <0>;
+		};
+	};
+};
+
+&sdc0 {
+	pinctrl-0 = <&sdc0_4bit_pins>;
+	bus-width = <4>;
+};
