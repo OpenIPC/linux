@@ -130,6 +130,16 @@ config SENSOR_GC1084
 
 	  If unsure, say N.
 
+config SENSOR_CV2003
+	bool "CVSENS CV2003 sensor support"
+	depends on AK_ISP_CHAR
+	help
+	  CVSENS CV2003 (MIPI, 1920x1080) on the ISP2 sensor framework.
+	  Detected at run time by chip ID 0x2003; the ISP loads
+	  /etc/sensor/cv2003.conf.
+
+	  If unsure, say N.
+
 config SENSOR_AR0130_ISP2
 	bool "OnSemi AR0130 (ISP2) sensor support"
 	depends on AK_ISP_CHAR
