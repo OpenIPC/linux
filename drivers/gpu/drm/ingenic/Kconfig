@@ -38,3 +38,24 @@ config DRM_INGENIC_DW_HDMI
 	  select this option.
 
 endif
+
+config DRM_INGENIC_VDE
+	tristate "Display engine of the Ingenic A1"
+	depends on MACH_A1 || COMPILE_TEST
+	depends on DRM && OF && COMMON_CLK
+	select DRM_BRIDGE
+	select DRM_BRIDGE_CONNECTOR
+	select DRM_CLIENT_SELECTION
+	select DRM_DISPLAY_CONNECTOR
+	select DRM_DISPLAY_HELPER
+	select DRM_DW_HDMI
+	select DRM_GEM_DMA_HELPER
+	select DRM_KMS_HELPER
+	select GENERIC_PHY
+	select PHY_ROCKCHIP_INNO_HDMI
+	help
+	  Choose this option for the display engine (VDE) of the Ingenic A1
+	  with its HDMI and VGA outputs.
+
+	  If M is selected the modules will be called ingenic-vde and
+	  ingenic-vde-hdmi.
