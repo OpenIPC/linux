@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config PINCTRL_FY01
+	bool "Molchip FY01 pin controller"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	depends on OF && HAS_IOMEM
+	default ARCH_MOLCHIP
+	select GENERIC_PINCTRL
+	select PINMUX
+	help
+	  Say yes here to support the pin multiplexer and the pads of Molchip's
+	  FY01 SoC (MC6630, MC6830).

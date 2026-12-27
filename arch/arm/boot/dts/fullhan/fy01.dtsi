@@ -4,6 +4,7 @@
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/reset/molchip,fy01-reset.h>
+#include "fy01-pinmux.h"
 
 / {
 	#address-cells = <1>;
@@ -83,6 +84,20 @@
 			#reset-cells = <1>;
 		};
 
+		uart2: serial@18200000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x18200000 0x1000>;
+			interrupts = <GIC_SPI 61 IRQ_TYPE_LEVEL_HIGH>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clocks = <&ap_apb FY01_PERI_UART2>,
+				 <&ap_apb FY01_PERI_APB_UART2>;
+			clock-names = "baudclk", "apb_pclk";
+			pinctrl-0 = <&uart2_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
 		uart0: serial@18300000 {
 			compatible = "snps,dw-apb-uart";
 			reg = <0x18300000 0x1000>;
@@ -92,6 +107,20 @@
 			clocks = <&ap_apb FY01_PERI_UART0>,
 				 <&ap_apb FY01_PERI_APB_UART0>;
 			clock-names = "baudclk", "apb_pclk";
+		};
+
+		uart1: serial@18400000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x18400000 0x1000>;
+			interrupts = <GIC_SPI 19 IRQ_TYPE_LEVEL_HIGH>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clocks = <&ap_apb FY01_PERI_UART1>,
+				 <&ap_apb FY01_PERI_APB_UART1>;
+			clock-names = "baudclk", "apb_pclk";
+			pinctrl-0 = <&uart1_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
 		};
 
 		ap_clk: clock-controller@19f00000 {
@@ -135,6 +164,28 @@
 			compatible = "molchip,fy01-top-clk";
 			reg = <0x28100000 0x1000>;
 			#clock-cells = <1>;
+		};
+
+		pinctrl: pinctrl@28200000 {
+			compatible = "molchip,fy01-pinctrl";
+			reg = <0x28200000 0x1000>,
+			      <0x38000000 0x1000>,
+			      <0x30100000 0x1000>,
+			      <0x34400000 0x1000>;
+
+			uart1_pins: uart1-pins {
+				pins {
+					pinmux = <FY01_PIN_UART1_RXD>,
+						 <FY01_PIN_UART1_TXD>;
+				};
+			};
+
+			uart2_pins: uart2-pins {
+				pins {
+					pinmux = <FY01_PIN_UART2_RXD>,
+						 <FY01_PIN_UART2_TXD>;
+				};
+			};
 		};
 
 		ana: syscon@28500000 {
