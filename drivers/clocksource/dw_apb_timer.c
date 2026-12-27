@@ -182,6 +182,18 @@ static int apbt_resume(struct clock_event_device *evt)
 	return 0;
 }
 
+/*
+ * The timer stops a few cycles of its own clock after the enable bit is
+ * cleared, and one enabled again before that keeps its old count.
+ */
+static void apbt_wait_stopped(struct dw_apb_timer *timer)
+{
+	unsigned int tries = 50;
+
+	while (apbt_readl_relaxed(timer, APBTMR_N_CURRENT_VALUE) && --tries)
+		cpu_relax();
+}
+
 static int apbt_next_event(unsigned long delta,
 			   struct clock_event_device *evt)
 {
@@ -192,6 +204,7 @@ static int apbt_next_event(unsigned long delta,
 	ctrl = apbt_readl_relaxed(&dw_ced->timer, APBTMR_N_CONTROL);
 	ctrl &= ~APBTMR_CONTROL_ENABLE;
 	apbt_writel_relaxed(&dw_ced->timer, ctrl, APBTMR_N_CONTROL);
+	apbt_wait_stopped(&dw_ced->timer);
 	/* write new count */
 	apbt_writel_relaxed(&dw_ced->timer, delta, APBTMR_N_LOAD_COUNT);
 	ctrl |= APBTMR_CONTROL_ENABLE;
