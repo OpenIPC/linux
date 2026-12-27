@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config COMMON_CLK_FY01
+	bool "Molchip FY01 clock and reset controller support"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	default ARCH_MOLCHIP
+	select MFD_SYSCON
+	select RESET_CONTROLLER
+	help
+	  Support for the clock muxes, dividers and gates and for the reset
+	  lines of Molchip's FY01 SoC (MC6630, MC6830). They are spread over
+	  the system registers of the CPU's and of the media subsystems.
