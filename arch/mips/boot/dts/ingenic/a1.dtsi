@@ -424,6 +424,46 @@
 		status = "disabled";
 	};
 
+	ssi0: spi@10043000 {
+		compatible = "ingenic,a1-spi";
+		reg = <0x10043000 0x1000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <9>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cgu A1_CLK_SSI0>;
+		assigned-clocks = <&cgu A1_CLK_SSIPLL>;
+		assigned-clock-rates = <48000000>;
+
+		dmas = <&pdma 0x17 0xffffffff>, <&pdma 0x16 0xffffffff>;
+		dma-names = "rx", "tx";
+
+		status = "disabled";
+	};
+
+	ssi1: spi@10044000 {
+		compatible = "ingenic,a1-spi";
+		reg = <0x10044000 0x1000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <8>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cgu A1_CLK_SSI1>;
+		assigned-clocks = <&cgu A1_CLK_SSIPLL>;
+		assigned-clock-rates = <48000000>;
+
+		dmas = <&pdma 0x19 0xffffffff>, <&pdma 0x18 0xffffffff>;
+		dma-names = "rx", "tx";
+
+		status = "disabled";
+	};
+
 	pdma: dma-controller@13420000 {
 		compatible = "ingenic,a1-dma";
 		reg = <0x13420000 0x400>, <0x13421000 0x40>;
