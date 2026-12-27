@@ -65,5 +65,15 @@
 #define A1_CLK_DES		56
 #define A1_CLK_PDMA		57
 #define A1_CLK_HASH		58
+#define A1_CLK_I2S0TMUX		59
+#define A1_CLK_I2S0T		60
+#define A1_CLK_I2S0RMUX		61
+#define A1_CLK_I2S0R		62
+#define A1_CLK_I2S1TMUX		63
+#define A1_CLK_I2S1T		64
+#define A1_CLK_I2S1RMUX		65
+#define A1_CLK_I2S1R		66
+#define A1_CLK_AIC0		67
+#define A1_CLK_AIC1		68
 
 #endif /* __DT_BINDINGS_CLOCK_INGENIC_A1_CGU_H__ */

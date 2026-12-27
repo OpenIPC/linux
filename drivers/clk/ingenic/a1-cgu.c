@@ -8,6 +8,7 @@
 #include <linux/io.h>
 #include <linux/math64.h>
 #include <linux/of.h>
+#include <linux/rational.h>
 
 #include <dt-bindings/clock/ingenic,a1-cgu.h>
 
@@ -28,6 +29,8 @@
 #define CGU_REG_SFC1CDR		0x94
 #define CGU_REG_MSC0CDR		0x98
 #define CGU_REG_MSC1CDR		0x9c
+#define CGU_REG_I2S0TCDR	0xa0
+#define CGU_REG_I2S0RCDR	0xa8
 #define CGU_REG_VDEVCDR		0xb0
 #define CGU_REG_VDEACDR		0xb4
 #define CGU_REG_VDEMCDR		0xb8
@@ -39,6 +42,8 @@
 #define CGU_REG_MAC1TXCDR	0xd4
 #define CGU_REG_BT0CDR		0xf8
 #define CGU_REG_PWMCDR		0xfc
+#define CGU_REG_I2S1TCDR	0x100
+#define CGU_REG_I2S1RCDR	0x108
 
 #define PLL_M			GENMASK(31, 20)
 #define PLL_N			GENMASK(19, 14)
@@ -69,6 +74,33 @@ static unsigned long a1_pll_recalc_rate(struct clk_hw *hw,
 static const struct clk_ops a1_pll_ops = {
 	.recalc_rate = a1_pll_recalc_rate,
 };
+
+static void a1_i2s_calc_m_n_od(const struct ingenic_cgu_pll_info *pll_info,
+			       unsigned long rate, unsigned long parent_rate,
+			       unsigned int *pm, unsigned int *pn,
+			       unsigned int *pod)
+{
+	unsigned long m, n;
+
+	rational_best_approximation(rate, parent_rate,
+				    GENMASK(pll_info->m_bits - 1, 0),
+				    GENMASK(pll_info->n_bits - 1, 0), &m, &n);
+	*pm = m;
+	*pn = max(n, 2 * m);
+	*pod = 1;
+}
+
+#define A1_I2S_DIVIDER(_reg) {			\
+	.reg = (_reg),				\
+	.rate_multiplier = 1,			\
+	.m_shift = 20,				\
+	.m_bits = 9,				\
+	.n_bits = 20,				\
+	.bypass_bit = -1,			\
+	.enable_bit = 29,			\
+	.stable_bit = -1,			\
+	.calc_m_n_od = a1_i2s_calc_m_n_od,	\
+}
 
 static const struct ingenic_cgu_clk_info a1_cgu_clocks[] = {
 	[A1_CLK_EXCLK] = { "ext", CGU_CLK_EXT },
@@ -452,6 +484,66 @@ static const struct ingenic_cgu_clk_info a1_cgu_clocks[] = {
 		"hash", CGU_CLK_GATE,
 		.parents = { A1_CLK_AHB2, -1, -1, -1 },
 		.gate = { CGU_REG_CLKGR1, 2 },
+	},
+
+	[A1_CLK_I2S0TMUX] = {
+		"i2s0t_mux", CGU_CLK_MUX,
+		.parents = { A1_CLK_SCLKA, A1_CLK_MPLL, A1_CLK_VPLL, A1_CLK_EPLL },
+		.mux = { CGU_REG_I2S0TCDR, 30, 2 },
+	},
+
+	[A1_CLK_I2S0T] = {
+		"i2s0t", CGU_CLK_PLL,
+		.parents = { A1_CLK_I2S0TMUX, -1, -1, -1 },
+		.pll = A1_I2S_DIVIDER(CGU_REG_I2S0TCDR),
+	},
+
+	[A1_CLK_I2S0RMUX] = {
+		"i2s0r_mux", CGU_CLK_MUX,
+		.parents = { A1_CLK_SCLKA, A1_CLK_MPLL, A1_CLK_VPLL, A1_CLK_EPLL },
+		.mux = { CGU_REG_I2S0RCDR, 30, 2 },
+	},
+
+	[A1_CLK_I2S0R] = {
+		"i2s0r", CGU_CLK_PLL,
+		.parents = { A1_CLK_I2S0RMUX, -1, -1, -1 },
+		.pll = A1_I2S_DIVIDER(CGU_REG_I2S0RCDR),
+	},
+
+	[A1_CLK_I2S1TMUX] = {
+		"i2s1t_mux", CGU_CLK_MUX,
+		.parents = { A1_CLK_SCLKA, A1_CLK_MPLL, A1_CLK_VPLL, A1_CLK_EPLL },
+		.mux = { CGU_REG_I2S1TCDR, 30, 2 },
+	},
+
+	[A1_CLK_I2S1T] = {
+		"i2s1t", CGU_CLK_PLL,
+		.parents = { A1_CLK_I2S1TMUX, -1, -1, -1 },
+		.pll = A1_I2S_DIVIDER(CGU_REG_I2S1TCDR),
+	},
+
+	[A1_CLK_I2S1RMUX] = {
+		"i2s1r_mux", CGU_CLK_MUX,
+		.parents = { A1_CLK_SCLKA, A1_CLK_MPLL, A1_CLK_VPLL, A1_CLK_EPLL },
+		.mux = { CGU_REG_I2S1RCDR, 30, 2 },
+	},
+
+	[A1_CLK_I2S1R] = {
+		"i2s1r", CGU_CLK_PLL,
+		.parents = { A1_CLK_I2S1RMUX, -1, -1, -1 },
+		.pll = A1_I2S_DIVIDER(CGU_REG_I2S1RCDR),
+	},
+
+	[A1_CLK_AIC0] = {
+		"aic0", CGU_CLK_GATE,
+		.parents = { A1_CLK_PCLK, -1, -1, -1 },
+		.gate = { CGU_REG_CLKGR0, 30 },
+	},
+
+	[A1_CLK_AIC1] = {
+		"aic1", CGU_CLK_GATE,
+		.parents = { A1_CLK_PCLK, -1, -1, -1 },
+		.gate = { CGU_REG_CLKGR0, 23 },
 	},
 };
 
