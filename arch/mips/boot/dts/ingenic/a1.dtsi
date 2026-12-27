@@ -521,6 +521,23 @@
 		status = "disabled";
 	};
 
+	efuse: efuse@13540200 {
+		compatible = "ingenic,a1-efuse";
+		reg = <0x13540200 0x54>;
+
+		clocks = <&cgu A1_CLK_EFUSE>;
+
+		nvmem-layout {
+			compatible = "fixed-layout";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			chip-type@52 {
+				reg = <0x52 0x2>;
+			};
+		};
+	};
+
 	otg_phy0: usb-phy@10000050 {
 		compatible = "ingenic,a1-phy";
 		reg = <0x10000050 0x10>;
