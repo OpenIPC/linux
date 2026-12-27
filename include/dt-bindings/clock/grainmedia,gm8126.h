@@ -35,6 +35,7 @@
 /* dividers */
 #define GM8126_CLK_SSP2_DIV	27
 #define GM8126_CLK_ADDA_DIV	28
-#define GM8126_CLK_NUM		29
+#define GM8126_CLK_ISP		29
+#define GM8126_CLK_NUM		30
 
 #endif
