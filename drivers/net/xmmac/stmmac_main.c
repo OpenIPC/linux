@@ -302,6 +302,11 @@ static int stmmac_init_phy(struct net_device *dev)
     pr_debug("stmmac_init_phy:  %s: attached to PHY (UID 0x%x)"
             " Link = %d\n", dev->name, phydev->phy_id, phydev->link);
 
+    if (!priv->plat->has_gmac) {
+        phydev->supported &= PHY_BASIC_FEATURES;
+        phydev->advertising &= phydev->supported;
+    }
+
     priv->phydev = phydev;
 
     return 0;
