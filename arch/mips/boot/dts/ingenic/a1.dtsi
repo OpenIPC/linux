@@ -199,6 +199,95 @@
 		status = "disabled";
 	};
 
+	hdmi_phy: phy@10075000 {
+		compatible = "ingenic,a1-hdmi-phy";
+		reg = <0x10075000 0x1000>;
+
+		clocks = <&cgu A1_CLK_HDMI>, <&exclk>, <&exclk>;
+		clock-names = "sysclk", "refoclk", "refpclk";
+
+		#clock-cells = <0>;
+		clock-output-names = "hdmi_phy";
+		#phy-cells = <0>;
+
+		status = "disabled";
+	};
+
+	vde: display-controller@13300000 {
+		compatible = "ingenic,a1-vde";
+		reg = <0x13300000 0x80000>, <0x10076000 0x1000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <20>;
+
+		clocks = <&cgu A1_CLK_VDEA>, <&cgu A1_CLK_VDEM>,
+			 <&cgu A1_CLK_VDEV>, <&cgu A1_CLK_HDMI>,
+			 <&cgu A1_CLK_VGA>;
+		clock-names = "bus", "core", "pixel", "hdmi", "dac";
+
+		assigned-clocks = <&cgu A1_CLK_VPLL>, <&cgu A1_CLK_VDEA>,
+				  <&cgu A1_CLK_VDEM>, <&cgu A1_CLK_VDEV>,
+				  <&cgu A1_CLK_VDEA>;
+		assigned-clock-parents = <0>, <&cgu A1_CLK_VPLL>,
+					 <&cgu A1_CLK_VPLL>, <&cgu A1_CLK_VPLL>;
+		assigned-clock-rates = <1188000000>, <0>, <0>, <0>, <594000000>;
+
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+
+				vde_hdmi: endpoint {
+					remote-endpoint = <&hdmi_in>;
+				};
+			};
+
+			vde_vga: port@1 {
+				reg = <1>;
+			};
+		};
+	};
+
+	hdmi: hdmi@13380000 {
+		compatible = "ingenic,a1-dw-hdmi";
+		reg = <0x13380000 0x20000>;
+		reg-io-width = <4>;
+		#sound-dai-cells = <0>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <18>;
+
+		clocks = <&cgu A1_CLK_HDMI>, <&cgu A1_CLK_HDMI>,
+			 <&hdmi_phy>, <&cgu A1_CLK_HDMILINK>;
+		clock-names = "iahb", "isfr", "phy", "link";
+
+		phys = <&hdmi_phy>;
+		phy-names = "hdmi";
+
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+
+				hdmi_in: endpoint {
+					remote-endpoint = <&vde_hdmi>;
+				};
+			};
+
+			hdmi_out: port@1 {
+				reg = <1>;
+			};
+		};
+	};
+
 	aic1: audio-controller@10021000 {
 		compatible = "ingenic,a1-hdmi-i2s";
 		reg = <0x10021000 0x40>;

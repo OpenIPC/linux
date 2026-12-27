@@ -25,6 +25,43 @@
 		reg = <0x0 0x08000000>;
 	};
 
+	hdmi-connector {
+		compatible = "hdmi-connector";
+		type = "a";
+		hpd-gpios = <&gpb 31 GPIO_ACTIVE_HIGH>;
+
+		port {
+			hdmi_connector: endpoint {
+				remote-endpoint = <&hdmi_out_connector>;
+			};
+		};
+	};
+
+	vga-connector {
+		compatible = "vga-connector";
+
+		port {
+			vga_connector: endpoint {
+				remote-endpoint = <&vde_out_vga>;
+			};
+		};
+	};
+
+	hdmi-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "A1 HDMI";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&aic1>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&hdmi>;
+		};
+	};
+
 	sound {
 		compatible = "simple-audio-card";
 		simple-audio-card,name = "A1 Line Out";
@@ -39,6 +76,36 @@
 		codec_dai: simple-audio-card,codec {
 			sound-dai = <&codec>;
 		};
+	};
+};
+
+&vde {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_vga>;
+};
+
+&vde_vga {
+	vde_out_vga: endpoint {
+		remote-endpoint = <&vga_connector>;
+	};
+};
+
+&hdmi_phy {
+	status = "okay";
+};
+
+&hdmi {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_hdmi_ddc>;
+};
+
+&hdmi_out {
+	hdmi_out_connector: endpoint {
+		remote-endpoint = <&hdmi_connector>;
 	};
 };
 
@@ -136,6 +203,18 @@
 };
 
 &pinctrl {
+	pins_vga: vga {
+		function = "vga";
+		groups = "vga";
+		bias-disable;
+	};
+
+	pins_hdmi_ddc: hdmi-ddc {
+		function = "hdmi-ddc";
+		groups = "hdmi-ddc-b";
+		bias-disable;
+	};
+
 	pins_sfc0: sfc0 {
 		function = "sfc0";
 		groups = "sfc0";
@@ -159,6 +238,10 @@
 		groups = "uart1-data";
 		bias-disable;
 	};
+};
+
+&aic1 {
+	status = "okay";
 };
 
 &aic0 {
