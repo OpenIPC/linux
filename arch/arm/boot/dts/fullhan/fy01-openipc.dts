@@ -36,6 +36,10 @@
 	status = "okay";
 };
 
+&sata {
+	status = "okay";
+};
+
 /* The strap that selects the boot flash says which of the two is there */
 &sfc {
 	assigned-clocks = <&ap_clk FY01_AP_SPIC_SSI>;

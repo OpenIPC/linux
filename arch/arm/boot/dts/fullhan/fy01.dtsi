@@ -68,6 +68,12 @@
 		#phy-cells = <1>;
 	};
 
+	sata_phy: sata-phy {
+		compatible = "molchip,fy01-sata-phy";
+		molchip,syscon-vdu = <&vdu_ahb>;
+		#phy-cells = <0>;
+	};
+
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -323,6 +329,28 @@
 			clock-names = "vcodec";
 		};
 
+		sata: sata@27000000 {
+			compatible = "snps,dwc-ahci";
+			reg = <0x27000000 0x180>;
+			interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&vdu_ahb FY01_VDU_AXI_SATA>,
+				 <&vdu_ahb FY01_VDU_SATA_PMALIVE>,
+				 <&vdu_ahb FY01_VDU_SATA_RXOOB>;
+			clock-names = "aclk", "pmalive", "rxoob";
+			assigned-clocks = <&vdu_ahb FY01_VDU_VDU_SYS>,
+					  <&vdu_ahb FY01_VDU_SATA_PMALIVE_SEL>,
+					  <&vdu_ahb FY01_VDU_SATA_RXOOB_SEL>;
+			assigned-clock-parents = <&top_clk FY01_TOP_EPLL2>,
+						 <&top_clk FY01_TOP_UPLL_64>,
+						 <&top_clk FY01_TOP_EPLL_50>;
+			phys = <&sata_phy>;
+			phy-names = "sata-phy";
+			ports-implemented = <0x1>;
+			pinctrl-0 = <&sata_led_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
 		glb_apb: syscon@28000000 {
 			compatible = "molchip,fy01-glb-apb", "syscon";
 			reg = <0x28000000 0x1000>;
@@ -347,6 +375,12 @@
 				pins {
 					pinmux = <FY01_PIN_EPHY_LED_LINK>,
 						 <FY01_PIN_EPHY_LED_DATA>;
+				};
+			};
+
+			sata_led_pins: sata-led-pins {
+				pins {
+					pinmux = <FY01_PIN_SATA_LED>;
 				};
 			};
 
