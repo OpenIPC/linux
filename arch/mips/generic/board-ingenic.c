@@ -13,6 +13,7 @@
 #include <linux/of_fdt.h>
 #include <linux/pm.h>
 #include <linux/sizes.h>
+#include <linux/string.h>
 #include <linux/suspend.h>
 #include <linux/types.h>
 
@@ -107,6 +108,32 @@ static __init void ingenic_force_12M_ext(const void *fdt, unsigned int mask)
 	iounmap(cgu);
 }
 
+/*
+ * The boards come with a SPI NOR or a SPI NAND on the same chip select. The
+ * boot loader names the one it started from in its partition table.
+ */
+static __init void ingenic_a1_pick_flash(void *fdt)
+{
+	int nor = fdt_path_offset(fdt, "nor");
+	int nand = fdt_path_offset(fdt, "nand");
+	const char **argv = (const char **)fw_arg1;
+	unsigned int i;
+
+	if (nor < 0 || nand < 0)
+		return;
+
+	if (fw_arg0 < CKSEG0 && fw_arg1 >= CKSEG0) {
+		for (i = 1; i < (fw_arg0 & 0xffff); i++) {
+			if (strstr(argv[i], "mtdparts=sfc_nand:")) {
+				fdt_nop_node(fdt, nor);
+				return;
+			}
+		}
+	}
+
+	fdt_nop_node(fdt, nand);
+}
+
 static __init const void *ingenic_fixup_fdt(const void *fdt, const void *match_data)
 {
 	/*
@@ -127,6 +154,9 @@ static __init const void *ingenic_fixup_fdt(const void *fdt, const void *match_d
 		break;
 	case MACH_INGENIC_JZ4760:
 		ingenic_force_12M_ext(fdt, JZ4760_CGU_CPCCR_ECS);
+		break;
+	case MACH_INGENIC_A1:
+		ingenic_a1_pick_flash((void *)fdt);
 		break;
 	default:
 		break;

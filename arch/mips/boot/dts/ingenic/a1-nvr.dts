@@ -10,6 +10,8 @@
 
 	aliases {
 		ethernet0 = &mac0;
+		nand = &nand;
+		nor = &nor;
 		serial0 = &uart0;
 		serial1 = &uart1;
 		serial2 = &uart2;
@@ -122,7 +124,8 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&pins_sfc0>;
 
-	flash@0 {
+	/* one of the two: board-ingenic.c drops the other */
+	nor: nor@0 {
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		label = "jz_sfc";
@@ -150,6 +153,37 @@
 				compatible = "openipc,uimage-firmware";
 				label = "firmware";
 				reg = <0x50000 0x0>;
+			};
+		};
+	};
+
+	nand: nand@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		label = "sfc_nand";
+
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0xc0000>;
+			};
+
+			partition@c0000 {
+				label = "env";
+				reg = <0xc0000 0x40000>;
+			};
+
+			partition@100000 {
+				label = "ubi";
+				reg = <0x100000 0x0>;
 			};
 		};
 	};
