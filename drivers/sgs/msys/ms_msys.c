@@ -2377,7 +2377,7 @@ static ssize_t unfix_dmem_store(struct device *dev, struct device_attribute *att
         if (!len)
             return -EINVAL;
 
-        memcpy(nbuf, str, strnlen(str, 31));
+        memcpy(nbuf, buf, min_t(size_t, len, 31));
 
         error = msys_unfix_dmem(nbuf);
         return error ? error : n;
@@ -2403,7 +2403,7 @@ static ssize_t fixed_dmem_store(struct device *dev, struct device_attribute *att
         if (!len)
             return -EINVAL;
 
-        memcpy(nbuf, str, strnlen(str, 31));
+        memcpy(nbuf, buf, min_t(size_t, len, 31));
 
         if (1 == len)
         {
