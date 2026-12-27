@@ -100,7 +100,7 @@ static const char * const fh8626v100_compat[] __initconst = {
 	NULL
 };
 
-DT_MACHINE_START(FH8626V100, "Fullhan FH8626V100")
+DT_MACHINE_START(FH8626V100, "FH8626V100")
 	.dt_compat	= fh8626v100_compat,
 	.init_early	= fh8626v100_init_early,
 	.init_machine	= fh8626v100_init_machine,
