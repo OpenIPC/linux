@@ -13,6 +13,10 @@
 		gpio3 = &gpio3;
 		gpio4 = &gpio4;
 		i2c0 = &i2c0;
+		i2s0 = &i2s0;
+		i2s1 = &i2s1;
+		i2s2 = &i2s2;
+		i2s3 = &i2s3;
 		serial0 = &uart0;
 		serial1 = &uart1;
 		serial2 = &uart2;
@@ -38,6 +42,22 @@
 };
 
 &i2c0 {
+	status = "okay";
+};
+
+&i2s0 {
+	status = "okay";
+};
+
+&i2s1 {
+	status = "okay";
+};
+
+&i2s2 {
+	status = "okay";
+};
+
+&i2s3 {
 	status = "okay";
 };
 

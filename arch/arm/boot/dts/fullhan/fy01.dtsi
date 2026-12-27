@@ -94,6 +94,18 @@
 			#reset-cells = <1>;
 		};
 
+		dma: dma-controller@10200000 {
+			compatible = "molchip,dma64";
+			reg = <0x10200000 0x60>, <0x10201000 0x800>,
+			      <0x10202000 0x100>;
+			interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_ahb FY01_AHB_DMA>,
+				 <&ap_ahb FY01_AHB_DMA_FORCE>,
+				 <&ap_ahb FY01_AHB_DMA_AUTO>;
+			clock-names = "dma_eb", "dma_force", "dma_auto";
+			dma-channels = <32>;
+		};
+
 		usb0: usb@10d00000 {
 			compatible = "molchip,fy01-usb", "snps,dwc2";
 			reg = <0x10d00000 0x40000>;
@@ -199,6 +211,60 @@
 			pinctrl-names = "default";
 			#address-cells = <1>;
 			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2s0: i2s@19700000 {
+			compatible = "molchip,i2s0";
+			reg = <0x19700000 0x100>;
+			clocks = <&ap_apb FY01_PERI_I2S0>,
+				 <&ap_apb FY01_PERI_APB_I2S0>,
+				 <&ap_clk FY01_AP_I2S0>;
+			clock-names = "ckg_i2s0", "ckg_apb_i2s0",
+				      "ckg_topclk_i2s0";
+			mochip,syscon-ap-apb = <&ap_apb>;
+			pinctrl-0 = <&i2s0_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
+		i2s1: i2s@19800000 {
+			compatible = "molchip,i2s1";
+			reg = <0x19800000 0x100>;
+			clocks = <&ap_apb FY01_PERI_I2S1>,
+				 <&ap_apb FY01_PERI_APB_I2S1>,
+				 <&ap_clk FY01_AP_I2S1>;
+			clock-names = "ckg_i2s1", "ckg_apb_i2s1",
+				      "ckg_topclk_i2s1";
+			mochip,syscon-ap-apb = <&ap_apb>;
+			pinctrl-0 = <&i2s1_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
+		i2s2: i2s@19900000 {
+			compatible = "molchip,i2s2";
+			reg = <0x19900000 0x100>;
+			clocks = <&ap_apb FY01_PERI_I2S2>,
+				 <&ap_apb FY01_PERI_APB_I2S2>,
+				 <&ap_clk FY01_AP_I2S2>;
+			clock-names = "ckg_i2s2", "ckg_apb_i2s2",
+				      "ckg_topclk_i2s2";
+			mochip,syscon-ap-apb = <&ap_apb>;
+			pinctrl-0 = <&i2s2_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
+		i2s3: i2s@19a00000 {
+			compatible = "molchip,i2s3";
+			reg = <0x19a00000 0x100>;
+			clocks = <&ap_apb FY01_PERI_I2S3>,
+				 <&ap_apb FY01_PERI_APB_I2S3>,
+				 <&ap_clk FY01_AP_I2S3>;
+			clock-names = "ckg_i2s3", "ckg_apb_i2s3",
+				      "ckg_topclk_i2s3";
+			mochip,syscon-ap-apb = <&ap_apb>;
 			status = "disabled";
 		};
 
@@ -444,6 +510,30 @@
 				};
 			};
 
+			i2s0_pins: i2s0-pins {
+				pins {
+					pinmux = <FY01_PINMUX(61, 0)>,
+						 <FY01_PINMUX(62, 0)>,
+						 <FY01_PINMUX(63, 0)>;
+				};
+			};
+
+			i2s1_pins: i2s1-pins {
+				pins {
+					pinmux = <FY01_PINMUX(56, 0)>,
+						 <FY01_PINMUX(57, 0)>,
+						 <FY01_PINMUX(58, 0)>;
+				};
+			};
+
+			i2s2_pins: i2s2-pins {
+				pins {
+					pinmux = <FY01_PINMUX(53, 1)>,
+						 <FY01_PINMUX(54, 1)>,
+						 <FY01_PINMUX(55, 1)>;
+				};
+			};
+
 			sata_led_pins: sata-led-pins {
 				pins {
 					pinmux = <FY01_PIN_SATA_LED>;
@@ -491,6 +581,17 @@
 			clock-names = "vpu_vppu_clk", "vpu_mux_vppu",
 				      "vpu_apb_vdma", "vpu_axi_vdma";
 			mochip,syscon-ap-vpu = <&vpu_apb>;
+		};
+
+		vpu: vpu@30d00000 {
+			compatible = "molchip,fy01-vpu";
+			reg = <0x30d00000 0x10000>;
+			interrupts = <GIC_SPI 80 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&vpu_apb FY01_VPU_VPU>,
+				 <&vpu_apb FY01_VPU_AHB_VPU>,
+				 <&vdu_ahb FY01_VDU_VDU>;
+			clock-names = "clk_vpu_en", "clk_ahb_vpu_en",
+				      "clk_vdu_en";
 		};
 
 		vio_apb: syscon@34000000 {
