@@ -841,6 +841,16 @@ config MMC_DW_EXYNOS
 	  Synopsys DesignWare Memory Card Interface driver. Select this option
 	  for platforms based on Exynos4 and Exynos5 SoC's.
 
+config MMC_DW_FULLHAN
+	tristate "Fullhan FH8626V100 specific extensions for Synopsys DW Memory Card Interface"
+	depends on MMC_DW && OF
+	depends on ARCH_FULLHAN || COMPILE_TEST
+	select MFD_SYSCON
+	select MMC_DW_PLTFM
+	help
+	  This selects support for the SD/MMC controllers of the Fullhan
+	  FH8626V100.
+
 config MMC_DW_HI3798CV200
 	tristate "Hi3798CV200 specific extensions for Synopsys DW Memory Card Interface"
 	depends on MMC_DW
