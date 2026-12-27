@@ -234,6 +234,17 @@
 		clocks = <&cgu A1_CLK_VC8000D>;
 	};
 
+	jpeg: jpeg-encoder@13200000 {
+		compatible = "ingenic,a1-jpeg";
+		reg = <0x13200000 0x100000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <33>;
+
+		clocks = <&cgu A1_CLK_JPEG>, <&cgu A1_CLK_VC8000D>;
+		ingenic,cgu = <&cgu>;
+	};
+
 	vde: display-controller@13300000 {
 		compatible = "ingenic,a1-vde";
 		reg = <0x13300000 0x80000>, <0x10076000 0x1000>;
