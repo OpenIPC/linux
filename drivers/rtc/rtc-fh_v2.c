@@ -182,7 +182,8 @@ int tsensor_adjust_lut(void)
 	int tsensor_out_value_diff;
 	int lut_cof = fh_rtc->plat_data->lut_cof;
 #if defined(CONFIG_ARCH_FH885xV200) || \
-defined(CONFIG_ARCH_FH865x)
+defined(CONFIG_ARCH_FH865x) || \
+defined(CONFIG_ARCH_FH8636)
 	tsensor_init_data = fh_pmu_get_tsensor_init_data();
 #else
 	unsigned int low_data, high_data;

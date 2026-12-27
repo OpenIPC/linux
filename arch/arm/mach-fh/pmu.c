@@ -149,6 +149,9 @@ void fh_pmu_usb_resume(void)
 	pmu_reg |= (USB_SLEEP_MODE_BIT);
 	fh_pmu_set_reg(REG_PMU_USB_SYS, pmu_reg);
 	mdelay(1);
+#ifdef CONFIG_ARCH_FH8636
+	fh_pmu_set_reg(REG_PMU_USB_TUNE, 0x78203344);
+#endif
 }
 EXPORT_SYMBOL_GPL(fh_pmu_usb_resume);
 
@@ -264,6 +267,7 @@ EXPORT_SYMBOL_GPL(fh_pmu_dwi2s_set_clk);
 
 void fh_pmu_eth_set_speed(unsigned int speed)
 {
+#ifndef CONFIG_FH_EPHY
 	unsigned int reg;
 
 	reg = fh_pmu_get_reg(PMU_RMII_SPEED_MODE);
@@ -276,6 +280,7 @@ void fh_pmu_eth_set_speed(unsigned int speed)
 			speed);
 
 	fh_pmu_set_reg(PMU_RMII_SPEED_MODE, reg);
+#endif
 }
 EXPORT_SYMBOL_GPL(fh_pmu_eth_set_speed);
 
@@ -352,11 +357,102 @@ void refix_train_data(int *pdata)
 }
 #endif
 
+#ifdef CONFIG_FH_EPHY
+struct fh_ephy_reg {
+	u16 reg;
+	u32 val;
+};
+
+static const struct fh_ephy_reg fh_ephy_init1[] = {
+	{ 0x1274, 0x3c3 }, { 0xb6c, 0xf04 }, { 0x1340, 0 },
+	{ 0xba8, 0x20 }, { 0x18, 0xc02800 }, { 0x1c, 0x810000 },
+	{ 0x20, 0x340c }, { 0x24, 0x10131500 }, { 0x28, 0x1402800 },
+	{ 0x1c, 0xa1800000 }, { 0x28, 0x402800 }, { 0x14, 0x6000000 },
+	{ 0x20, 0x2340c }, { 0xc, 0xba0edfff }, { 0x10, 0x7fcbf9de },
+	{ 0xb98, 0xd150 }, { 0x1224, 0 }, { 0x12f0, 0 },
+	{ 0xbc0, 0x7de }, { 0xbc8, 0x9de }, { 0x70c, 0x401 },
+	{ 0xa84, 0x1d20 }, { 0x6d4, 0x3130 }, { 0xa6c, 0x818 },
+	{ 0xaec, 0x1000 }, { 0x658, 0x1c00 }, { 0x7d4, 0x6900 },
+	{ 0x6b8, 4 }, { 0x6e4, 0x4a0 }, { 0xbbc, 0x1759 },
+	{ 0xbf8, 0x100 }, { 0x794, 0x9000 }, { 0x788, 0xb },
+	{ 0x1378, 0x1823 },
+};
+
+static const struct fh_ephy_reg fh_ephy_init2[] = {
+	{ 0x680, 0x552 }, { 0x1274, 0 }, { 0xb6c, 0x704 },
+	{ 0x1340, 0 }, { 0xba8, 0 }, { 0x6c8, 0xc000 },
+	{ 0x6e0, 0x8508 }, { 0x1360, 0x137 }, { 0x76c, 0x430 },
+	{ 0x6b4, 0xfd00 },
+};
+
+static const struct fh_ephy_reg fh_ephy_linkup[] = {
+	{ 0xb10, 0x5000 }, { 0xb14, 0x8000 }, { 0xb1c, 0xe },
+	{ 0xb20, 4 }, { 0xaec, 0x1800 }, { 0xb10, 0 }, { 0xb14, 0 },
+};
+
+static void fh_ephy_write(const struct fh_ephy_reg *r, int n)
+{
+	for (; n--; r++)
+		writel(r->val, (void __iomem *)VA_EPHY_REG_BASE + r->reg);
+}
+
+static void fh_ephy_set_m(u32 reg, u32 val, u32 mask)
+{
+	void __iomem *p = (void __iomem *)VA_EPHY_REG_BASE + reg;
+
+	writel((readl(p) & ~mask) | (val & mask), p);
+}
+
+static void fh_ephy_trim(void)
+{
+	u32 trim = fh_pmu_get_reg(REG_PMU_EPHY_PARAM);
+	u32 cp = trim & BIT(15) ? trim >> 6 & 3 : 0;
+	u32 tx100 = trim & BIT(5) ? trim & 0x1f : 0;
+	u32 tx10 = trim & BIT(13) ? trim >> 8 & 0x1f : 0;
+
+	if (trim & BIT(5))
+		tx100 = tx100 < 16 ? 31 - tx100 : tx100 - 16;
+	if (trim & BIT(13))
+		tx10 = tx10 < 16 ? 31 - tx10 : tx10 - 16;
+
+	fh_ephy_set_m(0x18, cp << 22, 3 << 22);
+	fh_ephy_set_m(0xb7c, cp << 6, 3 << 6);
+	fh_ephy_set_m(0x24, tx100 << 8, 0x1f << 8);
+	fh_ephy_set_m(0x1308, tx100 << 8, 0x1f << 8);
+	fh_ephy_set_m(0x24, tx10 << 16, 0x1f << 16);
+	fh_ephy_set_m(0x1308, tx10, 0x1f);
+}
+
+void fh_pmu_ephy_link_up(void)
+{
+	fh_ephy_write(fh_ephy_linkup, ARRAY_SIZE(fh_ephy_linkup));
+}
+
+bool fh_pmu_ephy_needs_reset(void)
+{
+	return (readl((void __iomem *)VA_EPHY_REG_BASE + 0x38) & 0x7f) == 0x20;
+}
+#endif
+
 int fh_pmu_internal_ephy_reset(void)
 {
 #if defined CONFIG_FH_EPHY
-	pr_err("fh_pmu_internal_ephy_reset v2 get in...\n");
-	//add internal phy reset code below...
+	fh_ephy_set_m(0, 0, 0x180);
+	writel(0x247875, (void __iomem *)VA_EPHY_REG_BASE + 0x28);
+	writel(0x3c3, (void __iomem *)VA_EPHY_REG_BASE + 0x1274);
+
+	_pmu_nsr_reset(~(1 << EPHY_RSTN_BIT), 200);
+
+	fh_ephy_set_m(0x1370, 0, 1 << 3);
+	fh_ephy_write(fh_ephy_init1, ARRAY_SIZE(fh_ephy_init1));
+	fh_ephy_set_m(0, 0x23000000, 0xff000000);
+	fh_ephy_set_m(0x4, 0x18, 0xff);
+	fh_ephy_write(fh_ephy_init2, ARRAY_SIZE(fh_ephy_init2));
+	fh_ephy_set_m(0x778, 0x2400, 0xff00);
+	fh_ephy_set_m(0x77c, 0x24, 0xff);
+	fh_ephy_trim();
+	writel(3, (void __iomem *)VA_EPHY_REG_BASE + 0x2c);
+	fh_ephy_set_m(0x7f8, 1 << 8, 1 << 8);
 #elif defined(CONFIG_ARCH_FH885xV200) || \
 defined(CONFIG_ARCH_FH865x)
 	int train_data;
@@ -415,9 +511,8 @@ EXPORT_SYMBOL(fh_pmu_internal_ephy_reset);
 void fh_pmu_ephy_sel(__u32 phy_sel)
 {
 #if defined CONFIG_FH_EPHY
-	pr_err("fh_pmu_ephy_sel v2 get in...\n");
-	//add multi phy sel code below...
-
+	fh_pmu_set_reg_m(REG_PMU_CLK_DIV7, 0, 1 << 7);
+	fh_pmu_set_reg_m(REG_PMU_CLK_GATE1, 0, 1 << 0);
 #elif defined(CONFIG_ARCH_FH885xV200) || \
 defined(CONFIG_ARCH_FH865x)
 	fh_pmu_set_reg_m(REG_PMU_CLK_SEL,

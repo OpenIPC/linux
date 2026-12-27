@@ -92,6 +92,18 @@ config ARCH_FH865x
 	  peripherals around a Cortex-A7, with a GIC-400 in place of the
 	  Fullhan interrupt controller.
 
+config ARCH_FH8852V201
+	bool "Fullhan FH8852V201"
+	depends on !USE_OF
+	select ARCH_FH8636
+	select CPU_V7
+	select ARM_GIC
+	select FULLHAN_TIMER
+	help
+	  Support for the Fullhan FH8852V201: a Cortex-A7 on the FH8636 die,
+	  with a clock tree, pads and an internal Ethernet PHY of its own.
+	  Despite the name it is not an FH885xV200 part.
+
 config ARCH_FH885xV200
         bool "Fullhan FH885xV200"
         select CPU_V6
@@ -102,11 +114,16 @@ config ARCH_FH885xV200
           Support for Fullhan FH885xV200 SoC
 
 endchoice
+
+config ARCH_FH8636
+	bool
+
 config FH_CHIP_NAME
         string
         prompt "Select chip name, keep default"
         default "fh8626v100" if MACH_FH8626V100
         default "fh865x" if MACH_FH865X
+        default "fh8852v201" if MACH_FH8852V201
         default "fh8856v200" if MACH_FH8856V200
         default "fh8852v200" if MACH_FH8852V200
         default "fh8858v200" if MACH_FH8858V200
@@ -157,6 +174,14 @@ config MACH_FH865X
 	  One machine description for the whole FH865x family, as the
 	  vendor kernel has; the package is told apart at runtime by
 	  fh_chipid (PMU CHIP_INFO bits 3:2).
+
+config MACH_FH8852V201
+	bool "FullHan FH8852V201 board"
+	default y
+	depends on ARCH_FH8852V201
+	select FH_EPHY if FH_GMAC
+	help
+	  Machine description for boards with the FH8852V201.
 
 config MACH_FH8856V200
     bool "FullHan FH8856V200 board"

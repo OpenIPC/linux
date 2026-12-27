@@ -1,0 +1,8 @@
+#ifndef BOARD_CONFIG_H_
+#define BOARD_CONFIG_H_
+
+#define CONFIG_SD_CD_FIXED
+
+#define USB_VBUS_PWR_GPIO    (47)
+
+#endif /* BOARD_CONFIG_H_ */

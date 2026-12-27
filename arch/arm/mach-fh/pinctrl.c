@@ -70,6 +70,10 @@ static int fh_pinctrl_func_select(PinCtrl_Pin *pin, unsigned int flag)
 	pin->reg->bit.st = 1;
 
 	pin->reg->bit.ie = 1;
+#ifdef CONFIG_ARCH_FH8636
+	if (!strncmp(pin->func_name, "MIPI", 4))
+		pin->reg->bit.ie = 0;
+#endif
 	pin->reg->bit.oe = pin->output_enable;
 
 	SET_REG(pinctrl_obj.vbase + pin->reg_offset, pin->reg->dw);

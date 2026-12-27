@@ -18,6 +18,7 @@
 #define FH_GMAC_PHY_JL1101_4027	0x937C4027
 #define FH_GMAC_PHY_TI83848	0xFFFFFFFF
 #define FH_GMAC_PHY_INTERNAL 0x441400
+#define FH_GMAC_PHY_INTERNAL_V2 0x46480000
 
 enum
 {
@@ -99,4 +100,5 @@ enum {
 };
 
 int fh_phy_reset_api(struct phy_device *phydev);
+int fh_phy_poll_api(struct phy_device *phydev);
 #endif /* FH_GMAC_PHYT_H_ */

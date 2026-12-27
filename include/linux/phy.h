@@ -590,6 +590,7 @@ struct phy_driver {
 	void (*get_stats)(struct phy_device *dev,
 			  struct ethtool_stats *stats, u64 *data);
 	int (*no_link_timeout_process)(struct phy_device *dev);
+	int (*poll_process)(struct phy_device *dev);
 };
 
 static inline void bind_no_link_process(struct phy_driver *drv,
@@ -597,6 +598,13 @@ int (*handler)(struct phy_device *))
 {
 	if (drv)
 		drv->no_link_timeout_process = handler;
+}
+
+static inline void bind_poll_process(struct phy_driver *drv,
+int (*handler)(struct phy_device *))
+{
+	if (drv)
+		drv->poll_process = handler;
 }
 
 #define to_phy_driver(d) container_of(to_mdio_common_driver(d),		\
