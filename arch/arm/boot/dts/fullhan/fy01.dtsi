@@ -129,6 +129,15 @@
 			#clock-cells = <1>;
 		};
 
+		watchdog@1a900000 {
+			compatible = "molchip,fy01-wdt";
+			reg = <0x1a900000 0x1000>;
+			interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_WDG>,
+				 <&ap_apb FY01_PERI_APB_WDG>;
+			clock-names = "wdt", "apb";
+		};
+
 		gpio0: gpio@1b000000 {
 			compatible = "molchip,fy01-gpio";
 			reg = <0x1b000000 0x1000>;

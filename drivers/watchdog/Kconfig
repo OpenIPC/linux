@@ -1148,6 +1148,18 @@ config VISCONTI_WATCHDOG
 	  Say Y here to include support for the watchdog timer in Toshiba
 	  Visconti SoCs.
 
+config FY01_WATCHDOG
+	tristate "Molchip FY01 watchdog"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	select WATCHDOG_CORE
+	help
+	  Say Y here to include support for the watchdog of Molchip's FY01 SoC
+	  (MC6630, MC6830). The driver also restarts the system: the SoC has no
+	  other way.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called fy01_wdt.
+
 config MSC313E_WATCHDOG
 	tristate "MStar MSC313e watchdog"
 	depends on ARCH_MSTARV7 || COMPILE_TEST
