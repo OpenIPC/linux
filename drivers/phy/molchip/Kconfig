@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config PHY_FY01_USB2
+	tristate "Molchip FY01 USB 2.0 PHY driver"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	depends on HAS_IOMEM && OF
+	select GENERIC_PHY
+	select MFD_SYSCON
+	help
+	  Enable this to support the two USB 2.0 PHYs of Molchip's FY01
+	  (MC6630, MC6830), as hosts.

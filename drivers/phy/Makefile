@@ -36,6 +36,7 @@ obj-$(CONFIG_GENERIC_PHY)		+= allwinner/	\
 					   marvell/	\
 					   mediatek/	\
 					   microchip/	\
+					   molchip/	\
 					   motorola/	\
 					   mscc/	\
 					   nuvoton/	\
