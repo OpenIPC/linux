@@ -164,10 +164,16 @@ static int sgs_wdt_start(struct watchdog_device *wdd)
 {
     struct sgs_wdt *wdt = watchdog_get_drvdata(wdd);
     unsigned long   lunch_time;
+    int             ret;
 
     if (!IS_ERR_OR_NULL(wdt->clk))
     {
-        clk_prepare_enable(wdt->clk);
+        ret = clk_prepare_enable(wdt->clk);
+        if (ret)
+        {
+            wdt_err("failed to enable the clock (%d)\n", ret);
+            return ret;
+        }
     }
     wdt_clk_rate_update(wdt);
 
@@ -559,9 +565,8 @@ static int sgs_wdt_probe(struct platform_device *pdev)
         }
     }
 
-    if (start_on_boot)
+    if (start_on_boot && !sgs_wdt_start(wdd))
     {
-        sgs_wdt_start(wdd);
         set_bit(WDOG_HW_RUNNING, &wdd->status);
         dev_info(dev, "started at boot, %u s\n", wdt->margin);
     }
