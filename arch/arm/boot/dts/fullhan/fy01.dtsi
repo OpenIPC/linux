@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Molchip FY01 (MC6630, MC6830) */
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&gic>;
+	compatible = "molchip,fy01";
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@f00 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0xf00>;
+		};
+	};
+
+	timer {
+		compatible = "arm,armv7-timer";
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>;
+		/* The CPU's clock: U-Boot leaves its rate in CNTFRQ */
+	};
+
+	clk24m: clock-24m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		gic: interrupt-controller@201000 {
+			compatible = "arm,cortex-a7-gic";
+			#interrupt-cells = <3>;
+			interrupt-controller;
+			reg = <0x00201000 0x1000>, <0x00202000 0x2000>;
+		};
+
+		ap_ahb: syscon@10000000 {
+			compatible = "molchip,fy01-ap-ahb", "syscon";
+			reg = <0x10000000 0x1000>;
+		};
+
+		ap_apb: syscon@18000000 {
+			compatible = "molchip,fy01-ap-apb", "syscon";
+			reg = <0x18000000 0x1000>;
+		};
+
+		uart0: serial@18300000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x18300000 0x1000>;
+			interrupts = <GIC_SPI 18 IRQ_TYPE_LEVEL_HIGH>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clocks = <&clk24m>;
+		};
+
+		vdu_ahb: syscon@24000000 {
+			compatible = "molchip,fy01-vdu-ahb", "syscon";
+			reg = <0x24000000 0x1000>;
+		};
+
+		jpeg: jpeg@24300000 {
+			compatible = "molchip,mc-jpeg";
+			reg = <0x24300000 0x600>;
+			interrupts = <GIC_SPI 82 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk24m>;
+			clock-names = "vdu_jpeg_clk";
+			mochip,syscon-ap-vdu = <&vdu_ahb>;
+		};
+
+		vdu: vdu@24900000 {
+			compatible = "molchip,vdu";
+			reg = <0x24900000 0x4000>;
+			interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		glb_apb: syscon@28000000 {
+			compatible = "molchip,fy01-glb-apb", "syscon";
+			reg = <0x28000000 0x1000>;
+		};
+
+		ana: syscon@28500000 {
+			compatible = "molchip,fy01-ana", "syscon";
+			reg = <0x28500000 0x1000>;
+		};
+
+		vpu_apb: syscon@30000000 {
+			compatible = "molchip,fy01-vpu-apb", "syscon";
+			reg = <0x30000000 0x1000>;
+		};
+
+		vppu: vppu@30200000 {
+			compatible = "molchip,mc-vppu";
+			reg = <0x30200000 0x1000>, <0x30300000 0x200>,
+			      <0x30c00000 0x400>;
+			interrupts = <GIC_SPI 81 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 71 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 66 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk24m>, <&clk24m>, <&clk24m>, <&clk24m>;
+			clock-names = "vpu_vppu_clk", "vpu_mux_vppu",
+				      "vpu_apb_vdma", "vpu_axi_vdma";
+			mochip,syscon-ap-vpu = <&vpu_apb>;
+		};
+
+		vio_apb: syscon@34000000 {
+			compatible = "molchip,fy01-vio-apb", "syscon";
+			reg = <0x34000000 0x1000>;
+		};
+
+		vou: vou@34100000 {
+			compatible = "molchip,mc-vou";
+			reg = <0x34100000 0x2000>, <0x34e00000 0x20>;
+			interrupts = <GIC_SPI 77 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 78 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		viu: viu@34d00000 {
+			compatible = "molchip,mc-viu";
+			reg = <0x34d00000 0x20000>;
+			interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 56 IRQ_TYPE_LEVEL_HIGH>;
+		};
+	};
+};
