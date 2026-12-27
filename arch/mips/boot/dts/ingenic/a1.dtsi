@@ -213,6 +213,16 @@
 		status = "disabled";
 	};
 
+	vc8000d: video-codec@13100000 {
+		compatible = "ingenic,a1-vc8000d";
+		reg = <0x13100000 0x2000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <42>;
+
+		clocks = <&cgu A1_CLK_VC8000D>;
+	};
+
 	vde: display-controller@13300000 {
 		compatible = "ingenic,a1-vde";
 		reg = <0x13300000 0x80000>, <0x10076000 0x1000>;
