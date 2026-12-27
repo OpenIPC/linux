@@ -64,6 +64,11 @@
 #define X1830_GPIO_SR				0x150
 #define X1830_GPIO_SMT				0x160
 
+#define A1_GPIO_PU					0x110
+#define A1_GPIO_PD					0x120
+#define A1_GPIO_SR					0x160
+#define A1_GPIO_SMT					0x170
+
 #define X2000_GPIO_EDG				0x70
 #define X2000_GPIO_PEPU				0x80
 #define X2000_GPIO_PEPD				0x90
@@ -111,6 +116,7 @@ enum jz_version {
 	ID_X1000,
 	ID_X1500,
 	ID_X1830,
+	ID_A1,
 	ID_X1600,
 	ID_X2000,
 	ID_X2100,
@@ -163,6 +169,7 @@ static const unsigned long enabled_socs =
 	IS_ENABLED(CONFIG_MACH_X1500) << ID_X1500 |
 	IS_ENABLED(CONFIG_MACH_X1600) << ID_X1600 |
 	IS_ENABLED(CONFIG_MACH_X1830) << ID_X1830 |
+	IS_ENABLED(CONFIG_MACH_A1) << ID_A1 |
 	IS_ENABLED(CONFIG_MACH_X2000) << ID_X2000 |
 	IS_ENABLED(CONFIG_MACH_X2100) << ID_X2100;
 
@@ -2829,6 +2836,147 @@ static const struct ingenic_chip_info x1830_chip_info = {
 	.access_table = &x1830_access_table,
 };
 
+static const u32 a1_pull_ups[5] = {
+	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x0fffffff,
+};
+
+static const u32 a1_pull_downs[5] = {
+	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x0fffffff,
+};
+
+static int a1_uart0_data_b_pins[] = { 0x36, 0x37, };
+static int a1_uart0_data_c_pins[] = { 0x42, 0x43, };
+static int a1_uart0_data_c18_pins[] = { 0x52, 0x53, };
+static int a1_uart1_data_pins[] = { 0x46, 0x47, };
+static int a1_uart2_data_c_pins[] = { 0x4e, 0x4f, };
+static int a1_uart2_data_b_pins[] = { 0x30, 0x31, };
+static int a1_uart2_data_a_pins[] = { 0x04, 0x05, };
+static int a1_i2c0_data_a_pins[] = { 0x04, 0x05, };
+static int a1_i2c0_data_b4_pins[] = { 0x24, 0x25, };
+static int a1_i2c0_data_b24_pins[] = { 0x38, 0x39, };
+static int a1_i2c1_data_a_pins[] = { 0x0a, 0x0b, };
+static int a1_i2c1_data_b_pins[] = { 0x2a, 0x2b, };
+static int a1_i2c1_data_c_pins[] = { 0x42, 0x43, };
+static int a1_hdmi_ddc_b_pins[] = { 0x3d, 0x3e, };
+static int a1_hdmi_ddc_c_pins[] = { 0x44, 0x45, };
+static int a1_hdmi_hpd_pins[] = { 0x3f, };
+static int a1_hdmi_cec_pins[] = { 0x3c, };
+static int a1_vga_pins[] = { 0x42, 0x43, 0x44, 0x45, };
+static int a1_mmc0_4bit_b_pins[] = { 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, };
+static int a1_mmc0_4bit_c_pins[] = { 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, };
+static int a1_mmc1_4bit_pins[] = { 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, };
+static int a1_sfc0_pins[] = { 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, };
+static int a1_sfc1_pins[] = { 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, };
+static int a1_ssi0_b0_pins[] = { 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, };
+static int a1_ssi0_b6_pins[] = { 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, };
+static int a1_ssi1_b_pins[] = { 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, };
+static int a1_ssi1_c_pins[] = { 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, };
+static int a1_mac0_rmii_p0_pins[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, };
+static int a1_mac0_rmii_p1_pins[] = {
+	0x00, 0x07, 0x08, 0x09, 0x0a, 0x0b,
+	0x0c, 0x0d, 0x0e,
+};
+static int a1_mac1_rmii_p0_pins[] = { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, };
+static int a1_mac1_rmii_p1_pins[] = {
+	0x0f, 0x16, 0x17, 0x18, 0x19, 0x1a,
+	0x1b, 0x1c, 0x1d,
+};
+
+static const struct group_desc a1_groups[] = {
+	INGENIC_PIN_GROUP("uart0-data-b", a1_uart0_data_b, 1),
+	INGENIC_PIN_GROUP("uart0-data-c", a1_uart0_data_c, 1),
+	INGENIC_PIN_GROUP("uart0-data-c18", a1_uart0_data_c18, 0),
+	INGENIC_PIN_GROUP("uart1-data", a1_uart1_data, 0),
+	INGENIC_PIN_GROUP("uart2-data-c", a1_uart2_data_c, 0),
+	INGENIC_PIN_GROUP("uart2-data-b", a1_uart2_data_b, 2),
+	INGENIC_PIN_GROUP("uart2-data-a", a1_uart2_data_a, 1),
+	INGENIC_PIN_GROUP("i2c0-data-a", a1_i2c0_data_a, 2),
+	INGENIC_PIN_GROUP("i2c0-data-b4", a1_i2c0_data_b4, 2),
+	INGENIC_PIN_GROUP("i2c0-data-b24", a1_i2c0_data_b24, 2),
+	INGENIC_PIN_GROUP("i2c1-data-a", a1_i2c1_data_a, 1),
+	INGENIC_PIN_GROUP("i2c1-data-b", a1_i2c1_data_b, 2),
+	INGENIC_PIN_GROUP("i2c1-data-c", a1_i2c1_data_c, 2),
+	INGENIC_PIN_GROUP("hdmi-ddc-b", a1_hdmi_ddc_b, 1),
+	INGENIC_PIN_GROUP("hdmi-ddc-c", a1_hdmi_ddc_c, 1),
+	INGENIC_PIN_GROUP("hdmi-hpd", a1_hdmi_hpd, 1),
+	INGENIC_PIN_GROUP("hdmi-cec", a1_hdmi_cec, 1),
+	INGENIC_PIN_GROUP("vga", a1_vga, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit-b", a1_mmc0_4bit_b, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit-c", a1_mmc0_4bit_c, 2),
+	INGENIC_PIN_GROUP("mmc1-4bit", a1_mmc1_4bit, 0),
+	INGENIC_PIN_GROUP("sfc0", a1_sfc0, 0),
+	INGENIC_PIN_GROUP("sfc1", a1_sfc1, 1),
+	INGENIC_PIN_GROUP("ssi0-b0", a1_ssi0_b0, 1),
+	INGENIC_PIN_GROUP("ssi0-b6", a1_ssi0_b6, 0),
+	INGENIC_PIN_GROUP("ssi1-b", a1_ssi1_b, 1),
+	INGENIC_PIN_GROUP("ssi1-c", a1_ssi1_c, 0),
+	INGENIC_PIN_GROUP("mac0-rmii-p0", a1_mac0_rmii_p0, 0),
+	INGENIC_PIN_GROUP("mac0-rmii-p1", a1_mac0_rmii_p1, 0),
+	INGENIC_PIN_GROUP("mac1-rmii-p0", a1_mac1_rmii_p0, 0),
+	INGENIC_PIN_GROUP("mac1-rmii-p1", a1_mac1_rmii_p1, 0),
+};
+
+static const char *a1_uart0_groups[] = { "uart0-data-b", "uart0-data-c", "uart0-data-c18", };
+static const char *a1_uart1_groups[] = { "uart1-data", };
+static const char *a1_uart2_groups[] = { "uart2-data-c", "uart2-data-b", "uart2-data-a", };
+static const char *a1_i2c0_groups[] = { "i2c0-data-a", "i2c0-data-b4", "i2c0-data-b24", };
+static const char *a1_i2c1_groups[] = { "i2c1-data-a", "i2c1-data-b", "i2c1-data-c", };
+static const char *a1_hdmi_ddc_groups[] = { "hdmi-ddc-b", "hdmi-ddc-c", };
+static const char *a1_hdmi_hpd_groups[] = { "hdmi-hpd", };
+static const char *a1_hdmi_cec_groups[] = { "hdmi-cec", };
+static const char *a1_vga_groups[] = { "vga", };
+static const char *a1_mmc0_groups[] = { "mmc0-4bit-b", "mmc0-4bit-c", };
+static const char *a1_mmc1_groups[] = { "mmc1-4bit", };
+static const char *a1_sfc0_groups[] = { "sfc0", };
+static const char *a1_sfc1_groups[] = { "sfc1", };
+static const char *a1_ssi0_groups[] = { "ssi0-b0", "ssi0-b6", };
+static const char *a1_ssi1_groups[] = { "ssi1-b", "ssi1-c", };
+static const char *a1_mac0_groups[] = { "mac0-rmii-p0", "mac0-rmii-p1", };
+static const char *a1_mac1_groups[] = { "mac1-rmii-p0", "mac1-rmii-p1", };
+
+static const struct pinfunction a1_functions[] = {
+	INGENIC_PIN_FUNCTION("uart0", a1_uart0),
+	INGENIC_PIN_FUNCTION("uart1", a1_uart1),
+	INGENIC_PIN_FUNCTION("uart2", a1_uart2),
+	INGENIC_PIN_FUNCTION("i2c0", a1_i2c0),
+	INGENIC_PIN_FUNCTION("i2c1", a1_i2c1),
+	INGENIC_PIN_FUNCTION("hdmi-ddc", a1_hdmi_ddc),
+	INGENIC_PIN_FUNCTION("hdmi-hpd", a1_hdmi_hpd),
+	INGENIC_PIN_FUNCTION("hdmi-cec", a1_hdmi_cec),
+	INGENIC_PIN_FUNCTION("vga", a1_vga),
+	INGENIC_PIN_FUNCTION("mmc0", a1_mmc0),
+	INGENIC_PIN_FUNCTION("mmc1", a1_mmc1),
+	INGENIC_PIN_FUNCTION("sfc0", a1_sfc0),
+	INGENIC_PIN_FUNCTION("sfc1", a1_sfc1),
+	INGENIC_PIN_FUNCTION("ssi0", a1_ssi0),
+	INGENIC_PIN_FUNCTION("ssi1", a1_ssi1),
+	INGENIC_PIN_FUNCTION("mac0", a1_mac0),
+	INGENIC_PIN_FUNCTION("mac1", a1_mac1),
+};
+
+static const struct regmap_range a1_access_ranges[] = {
+	regmap_reg_range(0x0000, 0x5000 - 4),
+	regmap_reg_range(0x7000, 0x8000 - 4),
+};
+
+static const struct regmap_access_table a1_access_table = {
+	.yes_ranges = a1_access_ranges,
+	.n_yes_ranges = ARRAY_SIZE(a1_access_ranges),
+};
+
+static const struct ingenic_chip_info a1_chip_info = {
+	.num_chips = 5,
+	.reg_offset = 0x1000,
+	.version = ID_A1,
+	.groups = a1_groups,
+	.num_groups = ARRAY_SIZE(a1_groups),
+	.functions = a1_functions,
+	.num_functions = ARRAY_SIZE(a1_functions),
+	.pull_ups = a1_pull_ups,
+	.pull_downs = a1_pull_downs,
+	.access_table = &a1_access_table,
+};
+
 static const u32 x2000_pull_ups[5] = {
 	0x0003ffff, 0xffffffff, 0x1ff0ffff, 0xc7fe3f3f, 0x8fff003f,
 };
@@ -4095,6 +4243,10 @@ static int ingenic_pinconf_get(struct pinctrl_dev *pctldev,
 				!ingenic_get_pin_config(jzpc, pin, X2000_GPIO_PEPU) &&
 				(jzpc->info->pull_downs[offt] & BIT(idx));
 
+	} else if (is_soc(jzpc, ID_A1)) {
+		pullup = ingenic_get_pin_config(jzpc, pin, A1_GPIO_PU);
+		pulldown = ingenic_get_pin_config(jzpc, pin, A1_GPIO_PD);
+
 	} else if (is_soc(jzpc, ID_X1830)) {
 		unsigned int half = PINS_PER_GPIO_CHIP / 2;
 		unsigned int idxh = (pin % half) * 2;
@@ -4147,6 +4299,8 @@ static int ingenic_pinconf_get(struct pinctrl_dev *pctldev,
 	case PIN_CONFIG_INPUT_SCHMITT_ENABLE:
 		if (is_soc_or_above(jzpc, ID_X2000))
 			reg = X2000_GPIO_SMT;
+		else if (is_soc(jzpc, ID_A1))
+			reg = A1_GPIO_SMT;
 		else if (is_soc(jzpc, ID_X1830))
 			reg = X1830_GPIO_SMT;
 		else
@@ -4158,6 +4312,8 @@ static int ingenic_pinconf_get(struct pinctrl_dev *pctldev,
 	case PIN_CONFIG_SLEW_RATE:
 		if (is_soc_or_above(jzpc, ID_X2000))
 			reg = X2000_GPIO_SR;
+		else if (is_soc(jzpc, ID_A1))
+			reg = A1_GPIO_SR;
 		else if (is_soc(jzpc, ID_X1830))
 			reg = X1830_GPIO_SR;
 		else
@@ -4195,6 +4351,10 @@ static void ingenic_set_bias(struct ingenic_pinctrl *jzpc,
 			ingenic_config_pin(jzpc, pin, X2000_GPIO_PEPD, false);
 		}
 
+	} else if (is_soc(jzpc, ID_A1)) {
+		ingenic_config_pin(jzpc, pin, A1_GPIO_PU, bias == GPIO_PULL_UP);
+		ingenic_config_pin(jzpc, pin, A1_GPIO_PD, bias == GPIO_PULL_DOWN);
+
 	} else if (is_soc(jzpc, ID_X1830)) {
 		unsigned int idx = pin % PINS_PER_GPIO_CHIP;
 		unsigned int half = PINS_PER_GPIO_CHIP / 2;
@@ -4229,6 +4389,8 @@ static void ingenic_set_schmitt_trigger(struct ingenic_pinctrl *jzpc,
 {
 	if (is_soc_or_above(jzpc, ID_X2000))
 		ingenic_config_pin(jzpc, pin, X2000_GPIO_SMT, enable);
+	else if (is_soc(jzpc, ID_A1))
+		ingenic_config_pin(jzpc, pin, A1_GPIO_SMT, enable);
 	else
 		ingenic_config_pin(jzpc, pin, X1830_GPIO_SMT, enable);
 }
@@ -4249,6 +4411,8 @@ static void ingenic_set_slew_rate(struct ingenic_pinctrl *jzpc,
 {
 	if (is_soc_or_above(jzpc, ID_X2000))
 		ingenic_config_pin(jzpc, pin, X2000_GPIO_SR, slew);
+	else if (is_soc(jzpc, ID_A1))
+		ingenic_config_pin(jzpc, pin, A1_GPIO_SR, slew);
 	else
 		ingenic_config_pin(jzpc, pin, X1830_GPIO_SR, slew);
 }
@@ -4303,7 +4467,8 @@ static int ingenic_pinconf_set(struct pinctrl_dev *pctldev, unsigned int pin,
 			break;
 
 		case PIN_CONFIG_INPUT_SCHMITT_ENABLE:
-			if (!is_soc(jzpc, ID_X1830) && !is_soc_or_above(jzpc, ID_X2000))
+			if (!is_soc(jzpc, ID_X1830) && !is_soc(jzpc, ID_A1) &&
+			    !is_soc_or_above(jzpc, ID_X2000))
 				return -EINVAL;
 
 			ingenic_set_schmitt_trigger(jzpc, pin, arg);
@@ -4319,7 +4484,8 @@ static int ingenic_pinconf_set(struct pinctrl_dev *pctldev, unsigned int pin,
 			break;
 
 		case PIN_CONFIG_SLEW_RATE:
-			if (!is_soc(jzpc, ID_X1830) && !is_soc_or_above(jzpc, ID_X2000))
+			if (!is_soc(jzpc, ID_X1830) && !is_soc(jzpc, ID_A1) &&
+			    !is_soc_or_above(jzpc, ID_X2000))
 				return -EINVAL;
 
 			ingenic_set_slew_rate(jzpc, pin, arg);
@@ -4409,6 +4575,7 @@ static const struct of_device_id ingenic_gpio_of_matches[] __initconst = {
 	{ .compatible = "ingenic,x1000-gpio" },
 	{ .compatible = "ingenic,x1600-gpio" },
 	{ .compatible = "ingenic,x1830-gpio" },
+	{ .compatible = "ingenic,a1-gpio" },
 	{ .compatible = "ingenic,x2000-gpio" },
 	{ .compatible = "ingenic,x2100-gpio" },
 	{},
@@ -4659,6 +4826,10 @@ static const struct of_device_id ingenic_pinctrl_of_matches[] = {
 	{
 		.compatible = "ingenic,x1830-pinctrl",
 		.data = IF_ENABLED(CONFIG_MACH_X1830, &x1830_chip_info)
+	},
+	{
+		.compatible = "ingenic,a1-pinctrl",
+		.data = IF_ENABLED(CONFIG_MACH_A1, &a1_chip_info)
 	},
 	{
 		.compatible = "ingenic,x2000-pinctrl",
