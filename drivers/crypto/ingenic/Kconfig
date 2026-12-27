@@ -17,3 +17,26 @@ config CRYPTO_DEV_INGENIC_AES
 
 	  To compile this driver as a module, choose M here: the module will
 	  be called ingenic-aes.
+
+config CRYPTO_DEV_INGENIC_HASH
+	tristate "Support for the hash engine of Ingenic SoCs"
+	depends on MACH_INGENIC || COMPILE_TEST
+	depends on HAS_IOMEM && HAS_DMA
+	select CRYPTO_ENGINE
+	select CRYPTO_HASH
+	select CRYPTO_LIB_MD5
+	select CRYPTO_LIB_SHA1
+	select CRYPTO_LIB_SHA256
+	select CRYPTO_LIB_SHA512
+	select CRYPTO_MD5
+	select CRYPTO_SHA1
+	select CRYPTO_SHA256
+	select CRYPTO_SHA512
+	help
+	  Say Y here for MD5, SHA-1 and SHA-2 by the hash engine of the
+	  Ingenic A1. The engine takes whole messages only; hashes built up
+	  in steps, HMAC among them, are computed in software. It serves only
+	  users of the kernel's crypto API.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called ingenic-hash.
