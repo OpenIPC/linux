@@ -152,9 +152,13 @@ static bool ingenic_sfc_can_dma(const struct spi_mem_op *op)
 {
 	unsigned int align = dma_get_cache_alignment();
 
-	return op->data.nbytes >= align &&
-	       IS_ALIGNED(op->data.nbytes, align) &&
-	       IS_ALIGNED((uintptr_t)op->data.buf.in, align);
+	if (op->data.nbytes < align ||
+	    !IS_ALIGNED((uintptr_t)op->data.buf.in, align))
+		return false;
+
+	/* Only a read must not share its last cache line */
+	return IS_ALIGNED(op->data.nbytes,
+			  op->data.dir == SPI_MEM_DATA_IN ? align : 4);
 }
 
 static int ingenic_sfc_adjust_op_size(struct spi_mem *mem,
