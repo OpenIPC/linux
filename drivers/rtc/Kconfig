@@ -1802,6 +1802,17 @@ config RTC_DRV_MPC5121
 	  This driver can also be built as a module. If so, the module
 	  will be called rtc-mpc5121.
 
+config RTC_DRV_INGENIC_A1
+	tristate "Ingenic A1 RTC"
+	depends on MACH_INGENIC || COMPILE_TEST
+	help
+	  The RTC of the Ingenic A1 is a seconds counter on the battery that
+	  can't be set. The driver adds an offset to it, which user space has
+	  to keep across reboots, in the offset_seconds attribute.
+
+	  This driver can also be built as a module. If so, the module will
+	  be called rtc-ingenic-a1.
+
 config RTC_DRV_JZ4740
 	tristate "Ingenic JZ4740 SoC"
 	depends on MIPS || COMPILE_TEST
