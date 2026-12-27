@@ -45,9 +45,8 @@
  * EV300's table the ISP takes other words for DMA addresses and writes over
  * the kernel. In block 3 the words from FCS on follow one later.
  *
- * Not handled: H3B has 3D-NR's block height and scale in words 16, 17 and 20
- * and more of it in 43, and starts NR2 at word 20, where EV300 has them in 20
- * and 21. ak_isp_vi_set_crop() and _set_3d_nr_attr() still write EV300's.
+ * Not handled: the rest of H3B's 3D-NR, more of it in word 43, and NR2, which
+ * starts at word 20 there and at 21 on EV300.
  */
 #define R3_FCS					(isp_h3b ? 40 : 39)
 #define R3_EFFECT				(isp_h3b ? 41 : 40)
@@ -1275,6 +1274,27 @@ int ak_isp_vi_set_crop(int sx, int sy, int width, int height)
 			height_block_size = height/16;
 			isp->tnr_height_block_num = 16;
 		}
+	if (isp_h3b) {
+		/*
+		 * EV330 keeps the block count in REG3[16] bit 31 and the block
+		 * size in REG3[17] bits 24-31. The count has to reach the
+		 * hardware: it decides where the AWB statistics start.
+		 */
+		cmd = isp->reg_blkaddr3[16];
+		CLEAR_BITS(cmd, 31, 1);
+		cmd |= LOW_BITS(height_block_num_flg, 1) << TNR_HEIGHT_BLOCK_NUM;
+		isp->reg_blkaddr3[16] = cmd;
+		cmd = isp->reg_blkaddr3[17];
+		CLEAR_BITS(cmd, 24, 8);
+		cmd |= LOW_BITS(height_block_size, 8) << TNR_HEIGHT_BLOCK_SIZE;
+		isp->reg_blkaddr3[17] = cmd;
+		cmd = isp->reg_blkaddr3[20];
+		CLEAR_BITS(cmd, 0, 16);
+		cmd |= LOW_BITS(4096 / (width / 32), 8)
+			| (LOW_BITS(4096 / height_block_size, 8) << 8);
+		isp->reg_blkaddr3[20] = cmd;
+		return 0;
+	}
 	cmd  = 0;
 	cmd = isp->reg_blkaddr3[20];
 	CLEAR_BITS(cmd, 24, 8);
@@ -2713,6 +2733,13 @@ int _set_3d_nr_attr(AK_ISP_3D_NR  *_3d_nr)
 #endif
 	
 	isp_dbg("%s enter.\n", __func__);
+
+	/*
+	 * EV330's 3D-NR has other fields in REG3[8]-[20]. Writing EV300's there
+	 * would overwrite the statistics block layout set_crop programmed.
+	 */
+	if (isp_h3b)
+		return 0;
 
 	_3d_nr_still = &isp->_3d_nr_para.linkage_3d_nr[8];
 	tnr_stat = &isp->_3d_nr_stat_para;
