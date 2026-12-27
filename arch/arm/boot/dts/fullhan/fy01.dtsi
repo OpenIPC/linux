@@ -633,5 +633,15 @@
 			reg = <0x38900000 0x1000>;
 			#clock-cells = <1>;
 		};
+
+		veu: veu@38a00000 {
+			compatible = "molchip,fy01-veu";
+			reg = <0x38a00000 0xcc000>, <0x38900000 0x10>,
+			      <0x28100000 0x1000>;
+			interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&top_clk FY01_TOP_VEU_SYS>,
+				 <&veu_apb FY01_VEU_AHB_VEU>;
+			clock-names = "sys", "ahb";
+		};
 	};
 };
