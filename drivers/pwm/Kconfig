@@ -259,6 +259,13 @@ config PWM_EP93XX
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-ep93xx.
 
+config PWM_FH8626V100
+	tristate "Fullhan FH8626V100 PWM support"
+	depends on HAS_IOMEM && COMMON_CLK
+	depends on ARCH_FULLHAN || COMPILE_TEST
+	help
+	  PWM driver for the Fullhan FH8626V100.
+
 config PWM_FSL_FTM
 	tristate "Freescale FlexTimer Module (FTM) PWM support"
 	depends on HAS_IOMEM
