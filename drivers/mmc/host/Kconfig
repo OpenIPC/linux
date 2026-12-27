@@ -204,6 +204,18 @@ config MMC_SDHCI_OF_ASPEED_TEST
 
 	  If unsure, say N.
 
+config MMC_SDHCI_INGENIC
+	tristate "SDHCI support for Ingenic XBurst2 SoCs"
+	depends on MMC_SDHCI_PLTFM
+	depends on MACH_INGENIC || COMPILE_TEST
+	depends on COMMON_CLK
+	select MFD_SYSCON
+	help
+	  This selects the SD host of Ingenic SoCs with XBurst2 cores, such as
+	  the A1. The older MSC controller is MMC_JZ4740.
+
+	  If unsure, say N.
+
 config MMC_SDHCI_OF_AT91
 	tristate "SDHCI OF support for the Atmel SDMMC controller"
 	depends on MMC_SDHCI_PLTFM
