@@ -205,6 +205,20 @@
 			#interrupt-cells = <2>;
 		};
 
+		sfc: spi@1f000000 {
+			compatible = "molchip,fy01-sfc";
+			reg = <0x1f000000 0x4000>;
+			clocks = <&ap_ahb FY01_AHB_SPIC_SSI>,
+				 <&ap_ahb FY01_AHB_AHB_SPIC>,
+				 <&ap_apb FY01_PERI_APB_SPIC>;
+			clock-names = "ssi", "ahb", "apb";
+			resets = <&ap_ahb FY01_AHB_RST_SPIC>;
+			molchip,syscon-glb = <&glb_apb>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		vdu_ahb: syscon@24000000 {
 			compatible = "molchip,fy01-vdu-ahb", "syscon";
 			reg = <0x24000000 0x1000>;

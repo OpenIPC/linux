@@ -413,6 +413,18 @@ config SPI_FALCON
 	  has only been tested with m25p80 type chips. The hardware has no
 	  support for other types of SPI peripherals.
 
+config SPI_FY01_SFC
+	tristate "Molchip FY01 SPI flash controller"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	depends on HAS_IOMEM && OF
+	select MFD_SYSCON
+	select MTD_NAND_ECC if MTD
+	select OF_DYNAMIC
+	help
+	  This enables the SPI flash controller of Molchip's FY01 (MC6630,
+	  MC6830), for SPI NOR and for SPI NAND with the controller's ECC
+	  engine. It is a SPI memory controller only.
+
 config SPI_FSI
 	tristate "FSI SPI driver"
 	depends on FSI

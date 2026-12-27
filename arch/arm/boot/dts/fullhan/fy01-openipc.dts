@@ -27,6 +27,54 @@
 	};
 };
 
+/* The strap that selects the boot flash says which of the two is there */
+&sfc {
+	assigned-clocks = <&ap_clk FY01_AP_SPIC_SSI>;
+	assigned-clock-parents = <&top_clk FY01_TOP_UPLL_91>;
+	status = "okay";
+
+	nor: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <2>;
+		status = "fail-needs-probe";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0x40000>;
+			};
+
+			partition@40000 {
+				label = "env";
+				reg = <0x40000 0x10000>;
+			};
+
+			partition@50000 {
+				compatible = "openipc,uimage-firmware";
+				label = "firmware";
+				reg = <0x50000 0x0>;
+			};
+		};
+	};
+
+	/* U-Boot's mtdparts= has the partitions, by this label */
+	nand: nand@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		label = "spi-nand";
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <2>;
+		nand-ecc-engine = <&sfc>;
+		status = "fail-needs-probe";
+	};
+};
+
 &uart1 {
 	status = "okay";
 };
