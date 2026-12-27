@@ -1828,11 +1828,22 @@ static void sgs_uart_console_putchar(struct uart_port *p, s32 ch)
     unsigned char    c        = (unsigned char)(ch & 0xFF);
     struct sgs_uart *sgs_uart = (struct sgs_uart *)(p->private_data);
 
+    static bool      stuck;
+    int              retries  = stuck ? 1 : 10000;
+
     if (sgs_uart_console->tx_silent)
         return;
 
     while (1 != hal_uart_write(&sgs_uart->hal, &c, 1))
-        ;
+    {
+        if (!--retries)
+        {
+            stuck = true;
+            return;
+        }
+        udelay(10);
+    }
+    stuck = false;
 }
 
 static void sgs_uart_console_write(struct console *co, const char *str, u32 count)
