@@ -55,7 +55,7 @@
 		media_pool: media-pool {
 			compatible = "shared-dma-pool";
 			reusable;
-			size = <0x1800000>;
+			size = <0x2000000>;
 			alignment = <0x400000>;
 		};
 	};
@@ -96,6 +96,8 @@
 				      "jpeg_hclk", "mipi_dphy", "mipi_wrap",
 				      "mipi_pclk", "cis";
 			memory-region = <&media_pool>;
+			pinctrl-0 = <&cis_clk_pins>, <&mipi_pins>;
+			pinctrl-names = "default";
 			fullhan,pmu = <&pmu>;
 		};
 
@@ -176,10 +178,23 @@
 			pinctrl: pinctrl {
 				compatible = "fullhan,fh8626v100-pinctrl";
 
+				cis_clk_pins: cis-clk-pins {
+					pins = "pad47";
+					function = "cis-clk";
+					bias-pull-up;
+				};
+
 				i2c0_pins: i2c0-pins {
 					pins = "pad52", "pad53";
 					function = "i2c0";
 					bias-disable;
+				};
+
+				mipi_pins: mipi-pins {
+					pins = "pad9", "pad10", "pad11",
+					       "pad12", "pad13", "pad14";
+					function = "mipi";
+					bias-pull-down;
 				};
 
 				rmii_pins: rmii-pins {
@@ -378,6 +393,21 @@
 			reg-shift = <2>;
 			reg-io-width = <4>;
 			status = "disabled";
+		};
+
+		audio: audio@f0a00000 {
+			compatible = "fullhan,fh8626v100-audio";
+			reg = <0xf0a00000 0x1000>,
+			      <0xe0300000 0x1000>;
+			reg-names = "acw", "dmac";
+			interrupts = <12>, <21>;
+			interrupt-names = "acw", "dmac";
+			clocks = <&clk FH8626_CLK_AC>,
+				 <&clk FH8626_CLK_I2S>,
+				 <&clk FH8626_CLK_ACODEC_MCLK>,
+				 <&clk FH8626_CLK_ACODEC_PCLK>,
+				 <&clk FH8626_CLK_DMAC_HCLK>;
+			clock-names = "ac", "i2s", "mclk", "pclk", "dmac";
 		};
 
 		i2c1: i2c@f0b00000 {

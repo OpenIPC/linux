@@ -52,6 +52,10 @@
 	status = "okay";
 };
 
+&media {
+	sensor-reset-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+};
+
 &pwm {
 	status = "okay";
 };
