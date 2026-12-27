@@ -408,6 +408,8 @@ static void fh_mci_init_card(struct fhmci_host *host)
 
 	/* clear MMC host intr */
 	fhmci_writel(ALL_INT_CLR, host->base + MCI_RINTSTS);
+	fhmci_writel(0, host->base + MCI_IDINTEN);
+	fhmci_writel(0xffffffff, host->base + MCI_IDSTS);
 
 	spin_lock_irqsave(&host->lock, flags);
 	host->pending_events = 0;
