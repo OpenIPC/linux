@@ -513,6 +513,15 @@ config SPI_IMX
 	help
 	  This enables support for the Freescale i.MX SPI controllers.
 
+config SPI_INGENIC_SFC
+	tristate "Ingenic XBurst2 SPI flash controller"
+	depends on MACH_INGENIC || COMPILE_TEST
+	depends on SPI_MEM
+	help
+	  This enables support for the SPI flash controller of Ingenic SoCs
+	  with XBurst2 cores, such as the A1. It serves SPI NOR and SPI NAND
+	  chips only.
+
 config SPI_INGENIC
 	tristate "Ingenic SoCs SPI controller"
 	depends on MACH_INGENIC || COMPILE_TEST
