@@ -208,7 +208,7 @@ static int part_is_squashfs( struct mtd_info *part_mtd )
         return 0;
     }
 
-    for (offset=0; ; offset+=part_mtd->erasesize)
+    for (offset=0; offset < part_mtd->size; offset+=part_mtd->erasesize)
     {
         if (part_mtd->_block_isbad &&
              part_mtd->_block_isbad(part_mtd, offset))
@@ -232,6 +232,7 @@ static int part_is_squashfs( struct mtd_info *part_mtd )
             return 0;
         }
     }
+    return 0;
 }
 #endif
 
