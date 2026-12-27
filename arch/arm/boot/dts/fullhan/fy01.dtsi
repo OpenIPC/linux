@@ -205,6 +205,45 @@
 			#interrupt-cells = <2>;
 		};
 
+		gmac: ethernet@1b900000 {
+			compatible = "molchip,fy01-gmac", "snps,dwmac-4.10a";
+			reg = <0x1b900000 0x4000>;
+			interrupts = <GIC_SPI 32 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "macirq";
+			clocks = <&ap_ahb FY01_AHB_GMAC>,
+				 <&ap_apb FY01_PERI_GMAC_CSR>;
+			clock-names = "stmmaceth", "pclk";
+			molchip,syscon-ahb = <&ap_ahb>;
+			molchip,syscon-apb = <&ap_apb>;
+			molchip,syscon-glb = <&glb_apb>;
+			snps,txpbl = <8>;
+			snps,rxpbl = <2>;
+			snps,axi-config = <&gmac_axi>;
+			status = "disabled";
+
+			gmac_axi: stmmac-axi-config {
+				snps,wr_osr_lmt = <1>;
+				snps,rd_osr_lmt = <15>;
+				snps,blen = <0 0 0 0 16 8 4>;
+			};
+
+			mdio {
+				compatible = "snps,dwmac-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				/* Inside the chip */
+				ephy: ethernet-phy@a {
+					compatible = "ethernet-phy-id0017.7c01";
+					reg = <10>;
+					resets = <&ana FY01_ANA_RST_EPHY>;
+					reset-names = "phy";
+					reset-assert-us = <100000>;
+					reset-deassert-us = <20000>;
+				};
+			};
+		};
+
 		sfc: spi@1f000000 {
 			compatible = "molchip,fy01-sfc";
 			reg = <0x1f000000 0x4000>;
@@ -262,6 +301,13 @@
 			      <0x38000000 0x1000>,
 			      <0x30100000 0x1000>,
 			      <0x34400000 0x1000>;
+
+			ephy_led_pins: ephy-led-pins {
+				pins {
+					pinmux = <FY01_PIN_EPHY_LED_LINK>,
+						 <FY01_PIN_EPHY_LED_DATA>;
+				};
+			};
 
 			uart1_pins: uart1-pins {
 				pins {

@@ -119,6 +119,18 @@ config DWMAC_MEDIATEK
 
 	  This selects the MT2712 SoC support for the stmmac driver.
 
+config DWMAC_FY01
+	tristate "Molchip FY01 dwmac support"
+	default ARCH_MOLCHIP
+	depends on OF && (ARCH_MOLCHIP || COMPILE_TEST)
+	select MFD_SYSCON
+	help
+	  Support for the Ethernet controller on Molchip's FY01 (MC6630,
+	  MC6830).
+
+	  This selects the FY01's glue layer for the stmmac device driver. The
+	  PHY inside the chip has a driver of its own, MOLCHIP_PHY.
+
 config DWMAC_MESON
 	tristate "Amlogic Meson dwmac support"
 	default ARCH_MESON
