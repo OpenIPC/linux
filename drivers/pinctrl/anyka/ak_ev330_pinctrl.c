@@ -2134,15 +2134,12 @@ static int ak_pinctrl_probe(struct platform_device *pdev)
 	irq_set_chained_handler_and_data(pc->irq,
 						 ak_pinctrl_irq_handler, pc);
 
-	ret = gpiochip_add(&pc->gc);
-	if (ret) {
-		dev_err(dev, "could not add GPIO chip\n");
-		goto clk_err;
-	}
-
+	/*
+	 * The pin controller and its GPIO range first: gpiochip_add() requests
+	 * the device tree's gpio-hogs, and a request needs the range.
+	 */
 	pc->pctl_dev = pinctrl_register(&ak_pinctrl_desc, dev, pc);
 	if (IS_ERR(pc->pctl_dev)) {
-		gpiochip_remove(&pc->gc);
 		ret = PTR_ERR(pc->pctl_dev);
 		goto clk_err;
 	}
@@ -2151,6 +2148,13 @@ static int ak_pinctrl_probe(struct platform_device *pdev)
 	pc->gpio_range.base = pc->gc.base;
 	pc->gpio_range.gc = &pc->gc;
 	pinctrl_add_gpio_range(pc->pctl_dev, &pc->gpio_range);
+
+	ret = gpiochip_add(&pc->gc);
+	if (ret) {
+		dev_err(dev, "could not add GPIO chip\n");
+		pinctrl_unregister(pc->pctl_dev);
+		goto clk_err;
+	}
 
 	return 0;
 
