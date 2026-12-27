@@ -199,6 +199,16 @@
 		status = "disabled";
 	};
 
+	dtrng: rng@10072000 {
+		compatible = "ingenic,a1-dtrng";
+		reg = <0x10072000 0x100>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <34>;
+
+		clocks = <&cgu A1_CLK_DTRNG>;
+	};
+
 	hdmi_phy: phy@10075000 {
 		compatible = "ingenic,a1-hdmi-phy";
 		reg = <0x10075000 0x1000>;
