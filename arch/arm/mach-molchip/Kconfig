@@ -1,0 +1,11 @@
+config ARCH_MOLCHIP
+	bool "Molchip SoC Support"
+	depends on ARCH_MULTI_V7
+	select ARCH_HAS_RESET_CONTROLLER
+	select ARM_ERRATA_814220
+	select ARM_GIC
+	select HAVE_ARM_ARCH_TIMER
+	select MFD_SYSCON
+	help
+	  Support for Molchip's (Fullhan's) FY01 SoC for video recorders, sold
+	  as MC6630 and MC6830. It has two Cortex-A7 cores.
