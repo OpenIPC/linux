@@ -975,6 +975,9 @@ void phy_state_machine(struct work_struct *work)
 	if (phydev->drv->link_change_notify)
 		phydev->drv->link_change_notify(phydev);
 
+	if (phydev->drv->poll_process)
+		phydev->drv->poll_process(phydev);
+
 	switch (phydev->state) {
 	case PHY_DOWN:
 	case PHY_STARTING:

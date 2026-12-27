@@ -34,6 +34,8 @@ void fh_pmu_restart(void);
 
 int fh_pmu_internal_ephy_reset(void);
 void fh_pmu_ephy_sel(__u32 phy_sel);
+void fh_pmu_ephy_link_up(void);
+bool fh_pmu_ephy_needs_reset(void);
 void fh_pmu_arxc_write_A625_INT_RAWSTAT(unsigned int val);
 unsigned int fh_pmu_arxc_read_ARM_INT_RAWSTAT(void);
 void fh_pmu_arxc_write_ARM_INT_RAWSTAT(unsigned int val);

@@ -50,7 +50,11 @@ static int dma_rxsize = DMA_RX_SIZE;
 static int flow_ctrl = FLOW_AUTO;
 static int pause = PAUSE_TIME;
 
+#ifdef CONFIG_FH_EPHY
+static unsigned int phymode = PHY_INTERFACE_MODE_MII;
+#else
 static unsigned int phymode = PHY_INTERFACE_MODE_RMII;
+#endif
 extern int auto_find_phy(Gmac_Object* gmac);
 
 #if defined(FH_GMAC_XMIT_DEBUG) || defined(FH_GMAC_RX_DEBUG)
@@ -297,6 +301,11 @@ static void fh_gmac_adjust_link(struct net_device *ndev)
 		pGmac->speed = 0;
 		pGmac->oldduplex = -1;
 	}
+
+#ifdef CONFIG_FH_EPHY
+	if (new_state && phydev->link)
+		fh_pmu_ephy_link_up();
+#endif
 
 	if (new_state && netif_msg_link(pGmac))
 		phy_print_status(phydev);
@@ -896,6 +905,7 @@ static int gmac_dev_open(struct net_device *ndev)
 	Gmac_Object *pGmac = netdev_priv(ndev);
 
 	bind_no_link_process(pGmac->phydev->drv, fh_phy_reset_api);
+	bind_poll_process(pGmac->phydev->drv, fh_phy_poll_api);
 	phy_start(pGmac->phydev);
 	GMAC_DMA_StartTx(pGmac);
 	GMAC_DMA_StartRx(pGmac);

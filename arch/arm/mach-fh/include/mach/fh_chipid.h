@@ -13,6 +13,9 @@
 #define FH_CHIP_FH8858V200      0x8858A200
 #define FH_CHIP_FH8856V201      0x8856A201
 #define FH_CHIP_FH8858V201      0x8858A201
+#define FH_CHIP_FH8852V201      0x8852A201
+#define FH_CHIP_FH8852V202      0x8852A202
+#define FH_CHIP_FH8636          0x8636A100
 #define FH_CHIP_FH8852V210      0x8852A210
 #define FH_CHIP_FH8856V210      0x8856A210
 #define FH_CHIP_FH8858V210      0x8858A210
@@ -43,6 +46,7 @@ unsigned int fh_is_8626v100(void);
 unsigned int fh_is_8852v200(void);
 unsigned int fh_is_8856v200(void);
 unsigned int fh_is_8858v200(void);
+unsigned int fh_is_8852v201(void);
 unsigned int fh_is_8856v201(void);
 unsigned int fh_is_8858v201(void);
 unsigned int fh_is_8852v210(void);

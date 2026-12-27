@@ -11,9 +11,12 @@ static int fh_gmac_ephy_reset(Gmac_Object *pGmac, __u32 phy_sel);
 static int fh_mdio_set_mii(struct mii_bus *bus);
 
 char *phy_driver_array[] = {
+#ifndef CONFIG_FH_EPHY
 	"Generic PHY",
+#endif
 #if defined(CONFIG_ARCH_FH885xV200) || \
-defined(CONFIG_ARCH_FH865x)
+defined(CONFIG_ARCH_FH865x) || \
+defined(CONFIG_FH_EPHY)
 	"FH EPHY",
 #endif
 	0,
@@ -37,6 +40,7 @@ unsigned int phy_support_list[] = {
 	FH_GMAC_PHY_JL1101_4027,
 	FH_GMAC_PHY_TI83848,
 	FH_GMAC_PHY_INTERNAL,
+	FH_GMAC_PHY_INTERNAL_V2,
 };
 
 struct mdio_pin_mux_ref _mdio_pin_ref_obj[] = {
@@ -187,6 +191,15 @@ int fh_phy_reset_api(struct phy_device *phydev)
 }
 EXPORT_SYMBOL(fh_phy_reset_api);
 
+int fh_phy_poll_api(struct phy_device *phydev)
+{
+#ifdef CONFIG_FH_EPHY
+	if (fh_pmu_ephy_needs_reset())
+		return fh_phy_reset_api(phydev);
+#endif
+	return 0;
+}
+
 int auto_find_phy(Gmac_Object *gmac)
 {
 	int i;
@@ -291,7 +304,8 @@ static int fh_gmac_ephy_reset(Gmac_Object *pGmac, __u32 phy_sel)
 {
 	int ret = 0;
 #if defined(CONFIG_ARCH_FH885xV200) || \
-defined(CONFIG_ARCH_FH865x)
+defined(CONFIG_ARCH_FH865x) || \
+defined(CONFIG_FH_EPHY)
 	if (phy_sel == EXTERNAL_PHY) {
 		ret = gpio_request(pGmac->phyreset_gpio, "phyreset-gpio");
 		if (ret) {
@@ -438,6 +452,9 @@ static int fh_mdio_set_mii(struct mii_bus *bus)
 		ret = fh_mdio_read(bus, phyid, 0x1e);
 		pr_err("AFE driver [Raw] : [100M] : [10M] = [%x] : [%x] : [%x]\n",
 		ret, (ret >> 8) & 0x1f, (ret & 0x1f));
+		break;
+
+	case FH_GMAC_PHY_INTERNAL_V2:
 		break;
 
 	default:
