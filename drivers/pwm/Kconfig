@@ -336,6 +336,17 @@ config PWM_IMX_TPM
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-imx-tpm.
 
+config PWM_INGENIC
+	tristate "Ingenic A1 PWM support"
+	depends on MACH_INGENIC || COMPILE_TEST
+	depends on COMMON_CLK && HAS_IOMEM
+	help
+	  Generic PWM framework driver for the 16-channel PWM controller of
+	  the Ingenic A1. Older Ingenic SoCs use the TCU, see PWM_JZ4740.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called pwm-ingenic.
+
 config PWM_INTEL_LGM
 	tristate "Intel LGM PWM support"
 	depends on HAS_IOMEM
