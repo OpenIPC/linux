@@ -208,6 +208,13 @@
 			#clock-cells = <1>;
 		};
 
+		rtc@1a800000 {
+			compatible = "molchip,fy01-rtc";
+			reg = <0x1a800000 0x1000>;
+			interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_APB_RTC>;
+		};
+
 		watchdog@1a900000 {
 			compatible = "molchip,fy01-wdt";
 			reg = <0x1a900000 0x1000>;
