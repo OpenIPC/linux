@@ -57,6 +57,17 @@
 		clock-output-names = "rtc32k";
 	};
 
+	usb2_phy: usb2-phy {
+		compatible = "molchip,fy01-usb2-phy";
+		resets = <&ap_ahb FY01_AHB_RST_USB0_UTMI>,
+			 <&ap_ahb FY01_AHB_RST_USB1_UTMI>;
+		reset-names = "utmi0", "utmi1";
+		molchip,syscon-ahb = <&ap_ahb>;
+		molchip,syscon-apb = <&ap_apb>;
+		molchip,syscon-ana = <&ana>;
+		#phy-cells = <1>;
+	};
+
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -75,6 +86,36 @@
 			reg = <0x10000000 0x1000>;
 			#clock-cells = <1>;
 			#reset-cells = <1>;
+		};
+
+		usb0: usb@10d00000 {
+			compatible = "molchip,fy01-usb", "snps,dwc2";
+			reg = <0x10d00000 0x40000>;
+			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_ahb FY01_AHB_USB0>;
+			clock-names = "otg";
+			resets = <&ap_ahb FY01_AHB_RST_USB0>,
+				 <&ap_ahb FY01_AHB_RST_USB0_AHB>;
+			reset-names = "dwc2", "dwc2-ecc";
+			phys = <&usb2_phy 0>;
+			phy-names = "usb2-phy";
+			dr_mode = "host";
+			status = "disabled";
+		};
+
+		usb1: usb@10e00000 {
+			compatible = "molchip,fy01-usb", "snps,dwc2";
+			reg = <0x10e00000 0x40000>;
+			interrupts = <GIC_SPI 37 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_ahb FY01_AHB_USB1>;
+			clock-names = "otg";
+			resets = <&ap_ahb FY01_AHB_RST_USB1>,
+				 <&ap_ahb FY01_AHB_RST_USB1_AHB>;
+			reset-names = "dwc2", "dwc2-ecc";
+			phys = <&usb2_phy 1>;
+			phy-names = "usb2-phy";
+			dr_mode = "host";
+			status = "disabled";
 		};
 
 		ap_apb: syscon@18000000 {
