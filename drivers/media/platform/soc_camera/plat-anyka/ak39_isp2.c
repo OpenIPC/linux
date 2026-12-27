@@ -1,5 +1,7 @@
 #include <linux/kernel.h>
+#include <linux/delay.h>
 #include <linux/errno.h>
+#include <linux/of.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <plat-anyka/ak_isp_drv.h>
@@ -8,6 +10,7 @@
 #include "ak39_isp2_3a.h"
 
 #define DMA_CONFIG_REG_SIZE			3540
+#define DUAL_SENSOR_DATA_SIZE			8568
 #define DMA_STAT_DATA_SIZE			4800
 #define STATIC_DEAD_PIXELS_SIZE		(1024*4)
 
@@ -35,6 +38,22 @@
 #define REG_BLK5_SIZE				144
 #endif
 
+/*
+ * EV330's ISP ("H3B" in the vendor's driver) reads a longer table: there are
+ * more words in blocks 3 and 5, so block 4, block 5 - the first buffer's
+ * addresses and the module enables - and the dead pixel list all move. With
+ * EV300's table the ISP takes other words for DMA addresses and writes over
+ * the kernel. In block 3 the words from FCS on follow one later.
+ *
+ * Not handled: H3B has 3D-NR's block height and scale in words 16, 17 and 20
+ * and more of it in 43, and starts NR2 at word 20, where EV300 has them in 20
+ * and 21. ak_isp_vi_set_crop() and _set_3d_nr_attr() still write EV300's.
+ */
+#define R3_FCS					(isp_h3b ? 40 : 39)
+#define R3_EFFECT				(isp_h3b ? 41 : 40)
+#define H3B_BLK3_EXTRA				92
+#define H3B_BLK5_EXTRA				96
+
 /* each memory block bytes */
 #define MEM_BLK1_SIZE				512
 #define MEM_BLK2_SIZE				512
@@ -60,6 +79,8 @@
 int _isp_update_isp_d_gain(T_U32 isp_d_gain);
 
 AK_ISP_STRUCT *isp=NULL;
+
+static bool isp_h3b;
 
 //static int printk_flag = 0;
 //static int ccm_printk_flag = 0;
@@ -505,17 +526,25 @@ void ak_isp_get_flip_mirror(int * flip_en, int * mirror_en, int * height_block_n
 
 int ak_isp_vo_update_regtable( enum  reg_updata_mode  mode)
 {
+#ifndef CONFIG_CPU_AK3918EV200
+	/* The top byte is the MIPI line end timing, see _isp_set_misc_attr(). */
+	unsigned long keep = isp_h3b ?
+		(REG32(isp->base + REG_UPDATE) & 0xff000000) | (1 << 23) : 0;
+#else
+	const unsigned long keep = 0;
+#endif
+
     switch(mode)
     {
     case MODE_LEAST:
-         REG32(isp->base + 0x1c) = 0x1<<2 ;
+         REG32(isp->base + 0x1c) = keep | (0x1<<2);
          break;
 
     case MODE_MOST:
-         REG32(isp->base + 0x1c) = 0x1<<1;
+         REG32(isp->base + 0x1c) = keep | (0x1<<1);
          break;
     case MODE_ALL:
-         REG32(isp->base + 0x1c) = 0x1<<0 ;
+         REG32(isp->base + 0x1c) = keep | (0x1<<0);
          break;
          
     default:
@@ -566,7 +595,8 @@ int  _isp_enable_buffer(void)
 		SET_BITS(cmd, MAIN_ADDR1_EN, 1);
 		SET_BITS(cmd, SUB_ADDR1_EN, 1);
 #ifndef CONFIG_CPU_AK3918EV200
-		SET_BITS(cmd, CH3_ADDR1_EN, 1);
+		if (!isp_h3b)	/* no buffers behind channel 3 */
+			SET_BITS(cmd, CH3_ADDR1_EN, 1);
 #endif
 	}
 
@@ -575,7 +605,8 @@ int  _isp_enable_buffer(void)
 		SET_BITS(cmd, MAIN_ADDR2_EN, 1);
 		SET_BITS(cmd, SUB_ADDR2_EN, 1);
 #ifndef CONFIG_CPU_AK3918EV200
-		SET_BITS(cmd, CH3_ADDR2_EN, 1);
+		if (!isp_h3b)	/* no buffers behind channel 3 */
+			SET_BITS(cmd, CH3_ADDR2_EN, 1);
 #endif
 	}
 
@@ -584,7 +615,8 @@ int  _isp_enable_buffer(void)
 		SET_BITS(cmd, MAIN_ADDR3_EN, 1);
 		SET_BITS(cmd, SUB_ADDR3_EN, 1);
 #ifndef CONFIG_CPU_AK3918EV200
-		SET_BITS(cmd, CH3_ADDR3_EN, 1);
+		if (!isp_h3b)	/* no buffers behind channel 3 */
+			SET_BITS(cmd, CH3_ADDR3_EN, 1);
 #endif
 	}
 
@@ -593,7 +625,8 @@ int  _isp_enable_buffer(void)
 		SET_BITS(cmd, MAIN_ADDR4_EN, 1);
 		SET_BITS(cmd, SUB_ADDR4_EN, 1);
 #ifndef CONFIG_CPU_AK3918EV200
-		SET_BITS(cmd, CH3_ADDR4_EN, 1);
+		if (!isp_h3b)	/* no buffers behind channel 3 */
+			SET_BITS(cmd, CH3_ADDR4_EN, 1);
 #endif
 	}
 
@@ -914,6 +947,29 @@ int _isp_set_pp_frame_ctrl(int ch1_frame_ctrl, int ch2_frame_ctrl,int ch3_frame_
 	return 0;
 }
 
+/*
+ * MODE_ALL makes the ISP fetch the whole register table by DMA. It must not
+ * run before it has: until then it has no buffer addresses. Called with
+ * interrupts off, so it is a bounded busy wait.
+ */
+static int isp2_wait_regtable(void)
+{
+#ifndef CONFIG_CPU_AK3918EV200
+	int i;
+
+	for (i = 0; i < 5000; i++) {
+		if (REG32(isp->base + STATUS_REG_ADDR) & (1 << REG_DMA_DONE))
+			return 0;
+		udelay(10);
+	}
+	pr_err("ak_isp: register table was not fetched, status 0x%08x\n",
+	       (unsigned int)REG32(isp->base + STATUS_REG_ADDR));
+	return -ETIMEDOUT;
+#else
+	return 0;
+#endif
+}
+
 static int isp2_reg_init(void)
 {
 	AK_ISP_WB_GAIN wb_gain;
@@ -1039,6 +1095,8 @@ int ak_isp_vi_start_capturing(void)
     isp2_reg_init();
     ak_isp_vo_update_regtable(MODE_ALL);
     //isp2_print_reg_table();
+	if (isp2_wait_regtable())
+		return -ETIMEDOUT;
     
     /* start capturing bit */
     peri_status = REG32(isp->base + GEN_CTRL_ADDR); //add by xc
@@ -3270,7 +3328,7 @@ int _set_fcs_attr(AK_ISP_FCS *fcs)
     	| (LOW_BITS(fcs->fcs_gain_slop, 6) << FCS_SLOP) 
     	| (LOW_BITS(fcs->fcs_uv_nr_th, 10) << FCS_UV_NR_TH);
     //*pReg++ = cmd;
-    isp->reg_blkaddr3[39]=  cmd;
+    isp->reg_blkaddr3[R3_FCS]=  cmd;
 
     cmd = 0;                                            //reg5
     cmd = isp->reg_blkaddr5[R5_ENABLE];
@@ -4539,19 +4597,19 @@ int ak_isp_vp_set_effect_attr(AK_ISP_EFFECT_ATTR *p_effect_attr)
 
     //yuv_reg_41
     cmd = 0;
-	cmd = isp->reg_blkaddr3[40];
+	cmd = isp->reg_blkaddr3[R3_EFFECT];
 	CLEAR_BITS(cmd, 0, 25);
     cmd |= ((LOW_BITS(p_effect_attr->y_a, 8) << ENHANCE_Y_A) 
     	|  (LOW_BITS(p_effect_attr->y_b, 8) << ENHANCE_Y_B) 
     	|  (LOW_BITS(p_effect_attr->uv_a, 9) << ENHANCE_UV_A));
-    isp->reg_blkaddr3[40] = cmd;
+    isp->reg_blkaddr3[R3_EFFECT] = cmd;
 
 	//yuv_reg_42
     cmd = 0;
-	cmd = isp->reg_blkaddr3[41];
+	cmd = isp->reg_blkaddr3[R3_EFFECT + 1];
 	CLEAR_BITS(cmd, 0, 9);
 	cmd |= (LOW_BITS(p_effect_attr->uv_b, 9) << ENHANCE_UV_B);
-	isp->reg_blkaddr3[41] = cmd;
+	isp->reg_blkaddr3[R3_EFFECT + 1] = cmd;
 
     //dark margen enable
     cmd = 0;                                            //reg5
@@ -4603,6 +4661,8 @@ int ak_isp_set_isp_capturing(int resume)
 		ak_isp_vi_apply_mode(isp->cur_mode);
 		_isp_enable_buffer();
 		ak_isp_vo_update_regtable(MODE_ALL);
+		if (isp2_wait_regtable())
+			return -ETIMEDOUT;
 		peri_status = REG32(isp->base + GEN_CTRL_ADDR);
 		SET_BITS(peri_status, ISP_ENABLE, 1);
 		REG32(isp->base + GEN_CTRL_ADDR) = peri_status;
@@ -4650,6 +4710,8 @@ int ak_isp_set_isp_capturing(int resume)
 /***************************************************************************/
 int  isp2_module_init(AK_ISP_FUNC_CB *cb, AK_ISP_SENSOR_CB *sensor_cb, void *reg_base)
 {
+	unsigned int config_size = DMA_CONFIG_REG_SIZE;
+
     if (!cb || !cb->cb_malloc || !cb->cb_free || !cb->cb_printk || !sensor_cb)
         return -EINVAL;
 
@@ -4665,8 +4727,17 @@ int  isp2_module_init(AK_ISP_FUNC_CB *cb, AK_ISP_SENSOR_CB *sensor_cb, void *reg
     isp->base = reg_base;
     isp->tnr_height_block_num = 16;
     //register table total size is (32 * 4 * 6) = 768byte. here is more than real size.
+#ifndef CONFIG_CPU_AK3918EV200
+	isp_h3b = of_machine_is_compatible("anyka,ak3918ev330") ||
+		  of_machine_is_compatible("anyka,ak3918ev331") ||
+		  of_machine_is_compatible("anyka,ak39ev330");
+	if (isp_h3b)
+		config_size += H3B_BLK3_EXTRA + H3B_BLK5_EXTRA;
+#endif
     isp->bytes = STATIC_DEAD_PIXELS_SIZE 
-    	+ DMA_CONFIG_REG_SIZE + DMA_STAT_DATA_SIZE;  
+    	+ config_size + DMA_STAT_DATA_SIZE;  
+	if (isp_h3b)
+		isp->bytes += DUAL_SENSOR_DATA_SIZE;
     isp->area = cb->cb_dmamalloc(isp->bytes, &(isp->handle));
     if (!isp->area) {
         printk("Failed to allocate memory for register table\n");
@@ -4728,16 +4799,25 @@ int  isp2_module_init(AK_ISP_FUNC_CB *cb, AK_ISP_SENSOR_CB *sensor_cb, void *reg
     isp->reg_blkaddr3 = isp->cfg_mem_blkaddr6 + (MEM_BLK6_SIZE / 4);
     /* REG_BLOCK_4 */
     isp->reg_blkaddr4 = isp->reg_blkaddr3 + (REG_BLK3_SIZE / 4);
+	if (isp_h3b)
+		isp->reg_blkaddr4 += H3B_BLK3_EXTRA / 4;
     /* REG_BLOCK_5 */
     isp->reg_blkaddr5 = isp->reg_blkaddr4 + (REG_BLK4_SIZE / 4);
 
-    isp->sdpc_area = (unsigned long *)(isp->area + DMA_CONFIG_REG_SIZE);
-    isp->sdpc_handle = isp->handle + DMA_CONFIG_REG_SIZE;
+    isp->sdpc_area = (unsigned long *)(isp->area + config_size);
+    isp->sdpc_handle = isp->handle + config_size;
 
-    isp->stat_area = (isp->area + DMA_CONFIG_REG_SIZE 
+    isp->stat_area = (isp->area + config_size 
     	+ STATIC_DEAD_PIXELS_SIZE);
-    isp->stat_handle = (isp->handle + DMA_CONFIG_REG_SIZE 
+    isp->stat_handle = (isp->handle + config_size 
     	+ STATIC_DEAD_PIXELS_SIZE);
+
+#ifndef CONFIG_CPU_AK3918EV200
+	/* The dual sensor work area; unused with one sensor, but never 0. */
+	if (isp_h3b)
+		isp->reg_blkaddr1[67] = LOW_BITS(isp->stat_handle +
+						 DMA_STAT_DATA_SIZE, 30);
+#endif
 
    	//isp_init_awb_parms(isp);
    	//_cmos_cam_exp_time_init();  //comment by xc
