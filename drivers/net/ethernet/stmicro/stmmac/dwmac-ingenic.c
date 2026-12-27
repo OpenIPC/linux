@@ -36,6 +36,14 @@
 #define MACPHYC_SOFT_RST_MASK		GENMASK(3, 3)
 #define MACPHYC_PHY_INFT_MASK		GENMASK(2, 0)
 
+#define A1_MACPHYC_SPEED_MASK		GENMASK(31, 29)
+#define A1_MACPHYC_SPEED_1000		3
+#define A1_MACPHYC_SPEED_100		4
+#define A1_MACPHYC_SPEED_10		7
+#define A1_MACPHYC_INFT_MASK		GENMASK(1, 0)
+#define A1_MACPHYC_INFT_RGMII		1
+#define A1_MACPHYC_INFT_RMII		2
+
 #define MACPHYC_TX_DELAY_PS_MAX		2496
 #define MACPHYC_TX_DELAY_PS_MIN		20
 
@@ -43,6 +51,7 @@
 #define MACPHYC_RX_DELAY_PS_MIN		20
 
 enum ingenic_mac_version {
+	ID_A1,
 	ID_JZ4775,
 	ID_X1000,
 	ID_X1600,
@@ -65,6 +74,7 @@ struct ingenic_soc_info {
 	u32 mask;
 
 	int (*set_mode)(struct ingenic_mac *mac, u8 phy_intf_sel);
+	int (*init)(struct ingenic_mac *mac);
 
 	u8 valid_phy_intf_sel;
 };
@@ -132,6 +142,61 @@ static int x2000_mac_set_mode(struct ingenic_mac *mac, u8 phy_intf_sel)
 
 	/* Update MAC PHY control register */
 	return regmap_update_bits(mac->regmap, 0, mac->soc_info->mask, val);
+}
+
+static int a1_mac_set_mode(struct ingenic_mac *mac, u8 phy_intf_sel)
+{
+	unsigned int val;
+
+	val = phy_intf_sel == PHY_INTF_SEL_RMII ? A1_MACPHYC_INFT_RMII :
+						  A1_MACPHYC_INFT_RGMII;
+
+	return regmap_update_bits(mac->regmap, 0, mac->soc_info->mask, val);
+}
+
+static void a1_mac_fix_speed(void *bsp_priv, phy_interface_t interface,
+			     int speed, unsigned int mode)
+{
+	struct ingenic_mac *mac = bsp_priv;
+	unsigned int val;
+
+	switch (speed) {
+	case SPEED_1000:
+		val = A1_MACPHYC_SPEED_1000;
+		break;
+	case SPEED_100:
+		val = A1_MACPHYC_SPEED_100;
+		break;
+	default:
+		val = A1_MACPHYC_SPEED_10;
+		break;
+	}
+
+	regmap_update_bits(mac->regmap, 0, A1_MACPHYC_SPEED_MASK,
+			   FIELD_PREP(A1_MACPHYC_SPEED_MASK, val));
+}
+
+static int a1_mac_init(struct ingenic_mac *mac)
+{
+	struct plat_stmmacenet_data *plat_dat = mac->plat_dat;
+	struct clk *phy_clk;
+
+	/* What the SoC feeds the external PHY */
+	phy_clk = devm_clk_get_enabled(mac->dev, "phy");
+	if (IS_ERR(phy_clk))
+		return dev_err_probe(mac->dev, PTR_ERR(phy_clk),
+				     "no PHY clock\n");
+
+	plat_dat->clk_tx_i = devm_clk_get_enabled(mac->dev, "tx");
+	if (IS_ERR(plat_dat->clk_tx_i))
+		return dev_err_probe(mac->dev, PTR_ERR(plat_dat->clk_tx_i),
+				     "no TX clock\n");
+
+	plat_dat->set_clk_tx_rate = stmmac_set_clk_tx_rate;
+	plat_dat->fix_mac_speed = a1_mac_fix_speed;
+	plat_dat->flags |= STMMAC_FLAG_XGMAC_10_100;
+
+	return 0;
 }
 
 static int ingenic_set_phy_intf_sel(void *bsp_priv, u8 phy_intf_sel)
@@ -212,8 +277,24 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 	plat_dat->bsp_priv = mac;
 	plat_dat->set_phy_intf_sel = ingenic_set_phy_intf_sel;
 
+	if (data->init) {
+		ret = data->init(mac);
+		if (ret)
+			return ret;
+	}
+
 	return devm_stmmac_pltfr_probe(pdev, plat_dat, &stmmac_res);
 }
+
+static struct ingenic_soc_info a1_soc_info = {
+	.version = ID_A1,
+	.mask = A1_MACPHYC_INFT_MASK,
+
+	.set_mode = a1_mac_set_mode,
+	.init = a1_mac_init,
+	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RGMII) |
+			      BIT(PHY_INTF_SEL_RMII),
+};
 
 static struct ingenic_soc_info jz4775_soc_info = {
 	.version = ID_JZ4775,
@@ -260,6 +341,7 @@ static struct ingenic_soc_info x2000_soc_info = {
 };
 
 static const struct of_device_id ingenic_mac_of_matches[] = {
+	{ .compatible = "ingenic,a1-mac", .data = &a1_soc_info },
 	{ .compatible = "ingenic,jz4775-mac", .data = &jz4775_soc_info },
 	{ .compatible = "ingenic,x1000-mac", .data = &x1000_soc_info },
 	{ .compatible = "ingenic,x1600-mac", .data = &x1600_soc_info },
