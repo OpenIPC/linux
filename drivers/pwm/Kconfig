@@ -271,6 +271,16 @@ config PWM_FSL_FTM
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-fsl-ftm.
 
+config PWM_FY01
+	tristate "Molchip FY01 PWM support"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	depends on HAS_IOMEM && COMMON_CLK
+	help
+	  PWM driver for the four channels of Molchip's FY01 (MC6630, MC6830).
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called pwm-fy01.
+
 config PWM_GPIO
 	tristate "GPIO PWM support"
 	depends on GPIOLIB
