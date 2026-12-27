@@ -12,6 +12,7 @@
 		gpio2 = &gpio2;
 		gpio3 = &gpio3;
 		gpio4 = &gpio4;
+		i2c0 = &i2c0;
 		serial0 = &uart0;
 		serial1 = &uart1;
 		serial2 = &uart2;
@@ -33,6 +34,10 @@
 	phy-mode = "rmii";
 	pinctrl-0 = <&ephy_led_pins>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&i2c0 {
 	status = "okay";
 };
 

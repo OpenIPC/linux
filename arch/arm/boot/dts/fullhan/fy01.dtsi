@@ -170,6 +170,38 @@
 			status = "disabled";
 		};
 
+		i2c0: i2c@18d00000 {
+			compatible = "snps,designware-i2c";
+			reg = <0x18d00000 0x1000>;
+			interrupts = <GIC_SPI 14 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_I2C0>,
+				 <&ap_apb FY01_PERI_APB_I2C0>;
+			clock-names = "ref", "pclk";
+			clock-frequency = <100000>;
+			i2c-sda-hold-time-ns = <2500>;
+			pinctrl-0 = <&i2c0_pins>;
+			pinctrl-names = "default";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@18e00000 {
+			compatible = "snps,designware-i2c";
+			reg = <0x18e00000 0x1000>;
+			interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_I2C1>,
+				 <&ap_apb FY01_PERI_APB_I2C1>;
+			clock-names = "ref", "pclk";
+			clock-frequency = <100000>;
+			i2c-sda-hold-time-ns = <2500>;
+			pinctrl-0 = <&i2c1_pins>;
+			pinctrl-names = "default";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		ap_clk: clock-controller@19f00000 {
 			compatible = "molchip,fy01-ap-clk";
 			reg = <0x19f00000 0x1000>;
@@ -375,6 +407,24 @@
 				pins {
 					pinmux = <FY01_PIN_EPHY_LED_LINK>,
 						 <FY01_PIN_EPHY_LED_DATA>;
+				};
+			};
+
+			i2c0_pins: i2c0-pins {
+				pins {
+					pinmux = <FY01_PIN_I2C0_SDA>,
+						 <FY01_PIN_I2C0_SCL>;
+					bias-pull-up;
+					drive-strength = <8>;
+				};
+			};
+
+			i2c1_pins: i2c1-pins {
+				pins {
+					pinmux = <FY01_PIN_I2C1_SDA>,
+						 <FY01_PIN_I2C1_SCL>;
+					bias-pull-up;
+					drive-strength = <8>;
 				};
 			};
 
