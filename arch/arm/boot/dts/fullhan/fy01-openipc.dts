@@ -7,6 +7,8 @@
 
 	aliases {
 		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
 	};
 
 	chosen {
@@ -18,4 +20,12 @@
 		device_type = "memory";
 		reg = <0x80000000 0x10000000>;
 	};
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&uart2 {
+	status = "okay";
 };

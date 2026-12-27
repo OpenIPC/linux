@@ -6,6 +6,7 @@ config ARCH_MOLCHIP
 	select ARM_GIC
 	select HAVE_ARM_ARCH_TIMER
 	select MFD_SYSCON
+	select PINCTRL
 	help
 	  Support for Molchip's (Fullhan's) FY01 SoC for video recorders, sold
 	  as MC6630 and MC6830. It has two Cortex-A7 cores.
