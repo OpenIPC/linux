@@ -1947,6 +1947,17 @@ config RTC_DRV_ST_LPC
 	  To compile this driver as a module, choose M here: the
 	  module will be called rtc-st-lpc.
 
+config RTC_DRV_FY01
+	tristate "Molchip FY01 RTC"
+	depends on ARCH_MOLCHIP || COMPILE_TEST
+	depends on HAS_IOMEM && OF
+	help
+	  If you say yes here you get support for the real time clock of
+	  Molchip's FY01 (MC6630, MC6830).
+
+	  This driver can also be built as a module. If so, the module
+	  will be called rtc-fy01.
+
 config RTC_DRV_MOXART
 	tristate "MOXA ART RTC"
 	depends on ARCH_MOXART || COMPILE_TEST
