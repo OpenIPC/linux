@@ -213,6 +213,17 @@
 		status = "disabled";
 	};
 
+	aip: image-processor@13090000 {
+		compatible = "ingenic,a1-aip";
+		reg = <0x13090000 0x1000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <40>, <39>, <38>;
+		interrupt-names = "convert", "resize", "warp";
+
+		clocks = <&cgu A1_CLK_AIP>;
+	};
+
 	vc8000d: video-codec@13100000 {
 		compatible = "ingenic,a1-vc8000d";
 		reg = <0x13100000 0x2000>;
