@@ -224,7 +224,12 @@ static int sgs_cpufreq_target_index(struct cpufreq_policy *policy, unsigned int 
 
     if (opp_voltage_mv > voltage_mv)
     {
-        drv_voltage_set(cpu_power, VOLTAGE_DEMANDER_CPUFREQ, opp_voltage_mv);
+        ret = drv_voltage_set(cpu_power, VOLTAGE_DEMANDER_CPUFREQ, opp_voltage_mv);
+        if (ret)
+        {
+            pr_err("[%s] fail to set 'cpu_power' voltage:%d\n", __func__, ret);
+            return ret;
+        }
         udelay(100); // delay 100us to wait voltage stable (from low to high).
         ret = clk_set_rate(policy->clk, new_freq);
     }
@@ -486,7 +491,7 @@ static int sgs_cpufreq_init(struct cpufreq_policy *policy)
     }
 
     thr = kthread_run(monitor_temp_thread_handler, NULL, "monitor_temp");
-    if (!thr)
+    if (IS_ERR(thr))
     {
         pr_err("[%s] kthread_run fail\n", __func__);
     }
