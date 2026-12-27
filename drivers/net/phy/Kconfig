@@ -257,6 +257,11 @@ config ICPLUS_PHY
 	help
 	  Currently supports the IP175C and IP1001 PHYs.
 
+config JLSEMI_PHY
+	tristate "JLSemi PHYs"
+	help
+	  Support for the JLSemi JL1101 10/100 Ethernet PHY.
+
 config LXT_PHY
 	tristate "Intel LXT PHYs"
 	help

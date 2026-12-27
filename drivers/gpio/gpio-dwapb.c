@@ -647,6 +647,13 @@ static struct dwapb_platform_data *dwapb_gpio_get_pdata(struct device *dev)
 		if (is_software_node(fwnode))
 			fwnode_property_read_u32(fwnode, "gpio-base", &pp->gpio_base);
 
+		if (IS_ENABLED(CONFIG_ARCH_FULLHAN) && is_of_node(fwnode)) {
+			int id = of_alias_get_id(to_of_node(fwnode), "gpio");
+
+			if (id >= 0)
+				pp->gpio_base = id * DWAPB_MAX_GPIOS;
+		}
+
 		/*
 		 * Only port A can provide interrupts in all configurations of
 		 * the IP.

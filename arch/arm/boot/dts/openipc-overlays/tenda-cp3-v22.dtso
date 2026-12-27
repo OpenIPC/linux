@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Tenda CP3 V2.2: no Ethernet, whose pads drive the pan and tilt motors
+ * here (the PHY's reset, GPIO11, is a pan coil)
+ */
+/dts-v1/;
+/plugin/;
+
+&gmac {
+	status = "disabled";
+};

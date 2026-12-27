@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
+#ifndef _DT_BINDINGS_RESET_FULLHAN_FH8626V100_PMU_H
+#define _DT_BINDINGS_RESET_FULLHAN_FH8626V100_PMU_H
+
+#define FH8626_RST_GMAC		0
+#define FH8626_RST_SDC0		1
+#define FH8626_RST_SDC1		2
+#define FH8626_RST_USB_UTMI	3
+#define FH8626_RST_ARC		4
+
+#endif

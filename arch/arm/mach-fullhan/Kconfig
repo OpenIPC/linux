@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menuconfig ARCH_FULLHAN
+	bool "Fullhan SoCs"
+	depends on ARCH_MULTI_V6
+	select DW_APB_ICTL
+	select DW_APB_TIMER_OF
+	select GPIOLIB
+	select MFD_SYSCON
+	select PINCTRL
+	select RESET_CONTROLLER
+	help
+	  Support for the IP camera SoCs of Shanghai Fullhan
+	  Microelectronics that have an ARM1176JZF-S core.
+
+if ARCH_FULLHAN
+
+config SOC_FH8626V100
+	bool "FH8626V100"
+	default y
+	select COMMON_CLK_FH8626V100
+	select PINCTRL_FH8626V100
+	help
+	  Support for the Fullhan FH8626V100.
+
+endif

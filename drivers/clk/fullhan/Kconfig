@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config COMMON_CLK_FH8626V100
+	bool "Clocks and resets of the Fullhan FH8626V100"
+	depends on ARCH_FULLHAN || COMPILE_TEST
+	select MFD_SYSCON
+	select RESET_CONTROLLER
+	help
+	  Support for the clocks and block resets in the PMU of the Fullhan
+	  FH8626V100.
