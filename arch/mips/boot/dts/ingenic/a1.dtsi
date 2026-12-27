@@ -257,6 +257,18 @@
 		status = "disabled";
 	};
 
+	pdma: dma-controller@13420000 {
+		compatible = "ingenic,a1-dma", "ingenic,x1830-dma";
+		reg = <0x13420000 0x400>, <0x13421000 0x40>;
+		#dma-cells = <2>;
+		ingenic,reserved-channels = <0x3>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <10>;
+
+		clocks = <&cgu A1_CLK_PDMA>;
+	};
+
 	sfc0: spi@13440000 {
 		compatible = "ingenic,a1-sfc";
 		reg = <0x13440000 0x10000>;
