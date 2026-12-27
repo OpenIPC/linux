@@ -1293,6 +1293,7 @@ u8 mdrv_spinand_unlock_whole_block(struct spinand_handle *handle)
 u8 mdrv_spinand_page_read_raw(struct spinand_handle *handle, u32 page, u16 column, u8 *data, u32 size)
 {
     spinand_ext_info_t *spinand_ext_info = NULL;
+    u8                  ret              = ERR_SPINAND_SUCCESS;
 
     if (!handle->sni)
     {
@@ -1308,25 +1309,29 @@ u8 mdrv_spinand_page_read_raw(struct spinand_handle *handle, u32 page, u16 colum
 
     if (ERR_SPINAND_TIMEOUT <= mdrv_spinand_page_data_read(handle, page))
     {
-        return ERR_SPINAND_DEVICE_FAILURE;
+        ret = ERR_SPINAND_DEVICE_FAILURE;
+        goto restore_ecc;
     }
 
     if (ERR_SPINAND_SUCCESS != drv_spinand_read_from_cache(handle, page, column, data, size))
     {
-        return ERR_SPINAND_DEVICE_FAILURE;
+        ret = ERR_SPINAND_DEVICE_FAILURE;
+        goto restore_ecc;
     }
 
+restore_ecc:
     if (!handle->soc_ecc_en)
     {
         drv_spinand_switch_config(handle, &spinand_ext_info->profile.ext_config.ecc_enabled, 1);
     }
 
-    return ERR_SPINAND_SUCCESS;
+    return ret;
 }
 
 u8 mdrv_spinand_page_program_raw(struct spinand_handle *handle, u32 page, u16 column, u8 *data, u32 size)
 {
     spinand_ext_info_t *spinand_ext_info = NULL;
+    u8                  ret              = ERR_SPINAND_SUCCESS;
 
     if (!handle->sni)
     {
@@ -1344,35 +1349,39 @@ u8 mdrv_spinand_page_program_raw(struct spinand_handle *handle, u32 page, u16 co
 
     if (ERR_SPINAND_SUCCESS != drv_spinand_write_enable(handle))
     {
-        return ERR_SPINAND_DEVICE_FAILURE;
+        ret = ERR_SPINAND_DEVICE_FAILURE;
+        goto restore_ecc;
     }
 
     drv_spinand_wait_device_available(handle);
 
     if (ERR_SPINAND_SUCCESS != drv_spinand_write_to_cache(handle, page, column, data, size))
     {
-        return ERR_SPINAND_DEVICE_FAILURE;
+        ret = ERR_SPINAND_DEVICE_FAILURE;
+        goto restore_ecc;
     }
 
     drv_spinand_wait_device_available(handle);
 
     if (ERR_SPINAND_SUCCESS != drv_spinand_program_execute(handle, page))
     {
-        return ERR_SPINAND_DEVICE_FAILURE;
+        ret = ERR_SPINAND_DEVICE_FAILURE;
+        goto restore_ecc;
     }
 
     if (ERR_SPINAND_P_FAIL == drv_spinand_check_status(handle, NULL))
     {
         flash_impl_log_err("[FLASH] Program fail!\n");
-        return ERR_SPINAND_P_FAIL;
+        ret = ERR_SPINAND_P_FAIL;
     }
 
+restore_ecc:
     if (!handle->soc_ecc_en)
     {
         drv_spinand_switch_config(handle, &spinand_ext_info->profile.ext_config.ecc_enabled, 1);
     }
 
-    return ERR_SPINAND_SUCCESS;
+    return ret;
 }
 
 u8 mdrv_spinand_page_read(struct spinand_handle *handle, u32 page, u16 column, u8 *data, u32 size)
