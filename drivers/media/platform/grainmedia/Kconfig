@@ -26,12 +26,14 @@ config VIDEO_GM_CAP020
 	depends on V4L_PLATFORM_DRIVERS
 	depends on VIDEO_DEV && OF
 	depends on ARCH_GRAINMEDIA || COMPILE_TEST
+	select MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API
 	select V4L2_FWNODE
 	select V4L2_ASYNC
 	select VIDEOBUF2_DMA_CONTIG
 	help
-	  The FTCAP020 capture unit of the GM8126: a sensor's picture,
-	  scaled down, as packed 4:2:2.
+	  The FTCAP020 capture unit of the GM8126: the picture of a sensor
+	  or of the ISP210, scaled down, as packed 4:2:2.
 
 config VIDEO_GM_MCP200
 	tristate "Grain Media GM8126 H.264 encoder"
