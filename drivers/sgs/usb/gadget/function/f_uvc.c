@@ -528,6 +528,9 @@ static int uvc_function_set_alt(struct usb_function *f, unsigned interface, unsi
     if (interface != uvc->streaming_intf)
         return -EINVAL;
 
+    if (alt > ARRAY_SIZE(uvc_hs_streaming_comp_descs))
+        return -EINVAL;
+
     uvc->video.altsetting = alt;
 
     if (opts->bulk_streaming_ep)
