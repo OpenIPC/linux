@@ -466,6 +466,21 @@
 		status = "disabled";
 	};
 
+	pwm: pwm@13460000 {
+		compatible = "ingenic,a1-pwm";
+		reg = <0x13460000 0x400>;
+		#pwm-cells = <3>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <31>;
+
+		clocks = <&cgu A1_CLK_PWM>;
+		assigned-clocks = <&cgu A1_CLK_PWM>;
+		assigned-clock-rates = <50000000>;
+
+		status = "disabled";
+	};
+
 	otg_phy0: usb-phy@10000050 {
 		compatible = "ingenic,a1-phy";
 		reg = <0x10000050 0x10>;
