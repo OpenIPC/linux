@@ -673,13 +673,12 @@ out_unlock_irqrestore:
 	return status;
 }
 
-static bool jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
+static void jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
 				struct jz4780_dma_chan *jzchan)
 {
 	const unsigned int soc_flags = jzdma->soc_data->flags;
 	struct jz4780_dma_desc *desc = jzchan->desc;
 	u32 dcs;
-	bool ack = true;
 
 	spin_lock(&jzchan->vchan.lock);
 
@@ -714,7 +713,6 @@ static bool jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
 				jz4780_dma_begin(jzchan);
 			} else {
 				/* False positive - continue the transfer */
-				ack = false;
 				jz4780_dma_chn_writel(jzdma, jzchan->id,
 						      JZ_DMA_REG_DCS,
 						      JZ_DMA_DCS_CTE);
@@ -726,8 +724,6 @@ static bool jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
 	}
 
 	spin_unlock(&jzchan->vchan.lock);
-
-	return ack;
 }
 
 static irqreturn_t jz4780_dma_irq_handler(int irq, void *data)
@@ -738,20 +734,17 @@ static irqreturn_t jz4780_dma_irq_handler(int irq, void *data)
 	u32 dmac;
 	int i;
 
+	/* Ack first: a channel may complete again while this runs. */
 	pending = jz4780_dma_ctrl_readl(jzdma, JZ_DMA_REG_DIRQP);
+	jz4780_dma_ctrl_writel(jzdma, JZ_DMA_REG_DIRQP, ~pending);
 
-	for_each_set_bit(i, &pending, nb_channels) {
-		if (jz4780_dma_chan_irq(jzdma, &jzdma->chan[i]))
-			pending &= ~BIT(i);
-	}
+	for_each_set_bit(i, &pending, nb_channels)
+		jz4780_dma_chan_irq(jzdma, &jzdma->chan[i]);
 
 	/* Clear halt and address error status of all channels. */
 	dmac = jz4780_dma_ctrl_readl(jzdma, JZ_DMA_REG_DMAC);
 	dmac &= ~(JZ_DMA_DMAC_HLT | JZ_DMA_DMAC_AR);
 	jz4780_dma_ctrl_writel(jzdma, JZ_DMA_REG_DMAC, dmac);
-
-	/* Clear interrupt pending status. */
-	jz4780_dma_ctrl_writel(jzdma, JZ_DMA_REG_DIRQP, pending);
 
 	return IRQ_HANDLED;
 }
