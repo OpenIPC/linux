@@ -4,11 +4,16 @@
 #include <linux/firmware.h>
 #include <plat-anyka/ak_isp_drv.h>
 
+#define AK_ISP_MAX_STYLES 16
+
+struct tuning_module;
+
 struct ak_isp_tuning {
 	const struct firmware *firmware;	/* the fallback firmware file, or */
 	void *buf;				/* the sensor's file, vmalloc()ed */
 	const u8 *data;
-	unsigned int style_size;
+	const struct tuning_module *modules;	/* module table of the file's version */
+	unsigned int style_offset[AK_ISP_MAX_STYLES];
 	unsigned int style_count;
 };
 

@@ -13,6 +13,7 @@
 #define STYLE_HEADER_SIZE 0x200
 #define MAX_TUNING_SIZE (1024 * 1024)
 #define MAX_SENSOR_REGISTERS 4096
+#define MODULE_COUNT 24
 
 struct tuning_write {
 	u16 offset;
@@ -66,6 +67,21 @@ static int tune_sharp(void *data)
 	return ak_isp_vp_set_sharp_attr(sharp);
 }
 
+/*
+ * H3B's AE struct is ours with ten target luminances, one per environment,
+ * where ours has one: keep the first.
+ */
+#define H3B_AE_SIZE (sizeof(AK_ISP_AE_ATTR) + 9 * sizeof(u32))
+
+static int tune_ae_h3b(void *data)
+{
+	size_t head = offsetof(AK_ISP_AE_ATTR, target_lumiance) + sizeof(u32);
+
+	memmove(data + head, data + head + 9 * sizeof(u32),
+		sizeof(AK_ISP_AE_ATTR) - head);
+	return ak_isp_vp_set_ae_attr(data);
+}
+
 #define W(name, type, offset) { offset, sizeof(type), tune_##name }
 
 /*
@@ -77,10 +93,12 @@ static int tune_sharp(void *data)
  */
 #define MODULE_SIZE(type) (4 + sizeof(type))
 
-static const struct tuning_module {
+struct tuning_module {
 	u16 size;
 	struct tuning_write writes[6];
-} modules[] = {
+};
+
+static const struct tuning_module modules_4003[MODULE_COUNT] = {
 	{ 186, { W(blc, AK_ISP_BLC_ATTR, 4) } },
 	{ 192, { W(lsc, AK_ISP_LSC_ATTR, 4) } },
 	{ 876, { W(raw_lut, AK_ISP_RAW_LUT_ATTR, 4) } },
@@ -110,14 +128,61 @@ static const struct tuning_module {
 	{ 996, { W(hue, AK_ISP_HUE_ATTR, 4) } },
 };
 
-static bool known_version(const u8 *data)
+/*
+ * "v1.0.1" files, which EV330 cameras carry (the vendor's H3B interface).
+ * Its structs are larger than ours in NR2 (582 bytes, 482 here), 3D-NR (3724,
+ * 1124) and sharpen (11182 and 18, 11062 and 30), and the NR module has a
+ * UVNR struct after them. Those are checked by size and not applied: the ISP
+ * keeps its defaults for them. LSC and AE differ too, but map onto ours. The
+ * other modules are the same in both.
+ *
+ * The styles of one file differ in length, by the sensor's register list, so
+ * each carries its own size.
+ */
+static const struct tuning_module modules_v101[MODULE_COUNT] = {
+	{ 186, { W(blc, AK_ISP_BLC_ATTR, 4) } },
+	{ 204, { W(lsc, AK_ISP_LSC_ATTR, 4) } },		/* H3B appends to it */
+	{ 876, { W(raw_lut, AK_ISP_RAW_LUT_ATTR, 4) } },
+	{ 2790, { W(nr1, AK_ISP_NR1_ATTR, 4) } },		/* NR2 + UVNR: H3B */
+	{ 3728, { } },						/* 3D-NR: H3B struct */
+	{ 86, { W(gb, AK_ISP_GB_ATTR, 4) } },
+	{ 22, { W(demo, AK_ISP_DEMO_ATTR, 4) } },
+	{ 876, { W(rgb_gamma, AK_ISP_RGB_GAMMA_ATTR, 4) } },
+	{ 136, { W(ccm, AK_ISP_CCM_ATTR, 4) } },
+	{ 106, { W(fcs, AK_ISP_FCS_ATTR, 4) } },
+	{ 9966, { W(wdr, AK_ISP_WDR_ATTR, 4) } },
+	{ 11204, { } },						/* sharpen + EX: H3B */
+	{ 206, { W(sat, AK_ISP_SATURATION_ATTR, 4) } },
+	{ 64, { W(contrast, AK_ISP_CONTRAST_ATTR, 4) } },
+	{ 6, { W(rgb2yuv, AK_ISP_RGB2YUV_ATTR, 4) } },
+	{ 14, { W(effect, AK_ISP_EFFECT_ATTR, 4) } },
+	{ 4188, { W(dpc, AK_ISP_DDPC_ATTR, 4) } },
+	{ 260, { W(weight, AK_ISP_WEIGHT_ATTR, 4) } },
+	{ 46, { W(af, AK_ISP_AF_ATTR, 4) } },
+	{ 528, { W(wb, AK_ISP_WB_TYPE_ATTR, 4), W(mwb, AK_ISP_MWB_ATTR, 6),
+		 W(awb, AK_ISP_AWB_ATTR, 0x12), W(awb_ex, AK_ISP_AWB_EX_ATTR, 0xcc) } },
+	{ 276, { W(raw_hist, AK_ISP_RAW_HIST_ATTR, 4), W(rgb_hist, AK_ISP_RGB_HIST_ATTR, 6),
+		 W(y_hist, AK_ISP_YUV_HIST_ATTR, 8), W(exposure, AK_ISP_EXP_TYPE, 0xa),
+		 W(frame_rate, AK_ISP_FRAME_RATE_ATTR, 0xc),
+		 { 0x24, H3B_AE_SIZE, tune_ae_h3b } } },
+	{ MODULE_SIZE(AK_ISP_MISC_ATTR), { W(misc, AK_ISP_MISC_ATTR, 4) } },
+	{ 306, { W(y_gamma, AK_ISP_Y_GAMMA_ATTR, 4) } },
+	{ 996, { W(hue, AK_ISP_HUE_ATTR, 4) } },
+};
+
+static const struct tuning_module *tuning_table(const u8 *data)
 {
-	return !memcmp(data + 4, "3.05_032401", sizeof("3.05_032401")) ||
-	       !memcmp(data + 4, "4.003", sizeof("4.003") - 1);
+	if (!memcmp(data + 4, "3.05_032401", sizeof("3.05_032401")) ||
+	    !memcmp(data + 4, "4.003", sizeof("4.003") - 1))
+		return modules_4003;
+	if (!memcmp(data + 4, "v1.0.1", sizeof("v1.0.1")))
+		return modules_v101;
+	return NULL;
 }
 
 static int validate_style(const u8 *data, unsigned int size,
-			  unsigned int sensor_id, unsigned int count)
+			  unsigned int sensor_id, unsigned int count,
+			  const struct tuning_module *modules)
 {
 	unsigned int offset = STYLE_HEADER_SIZE;
 	unsigned int i, w, payload;
@@ -125,9 +190,9 @@ static int validate_style(const u8 *data, unsigned int size,
 	if (get_unaligned_le32(data) < count ||
 	    get_unaligned_le32(data + 0x14) != sensor_id ||
 	    get_unaligned_le32(data + 0x24) != size ||
-	    !known_version(data))
+	    tuning_table(data) != modules)
 		return -EINVAL;
-	for (i = 0; i < ARRAY_SIZE(modules); i++) {
+	for (i = 0; i < MODULE_COUNT; i++) {
 		if (size - offset < modules[i].size ||
 		    get_unaligned_le16(data + offset) != i ||
 		    get_unaligned_le16(data + offset + 2) != modules[i].size)
@@ -193,7 +258,8 @@ int ak_isp_tuning_load(struct device *dev, const char *dir,
 		      unsigned int sensor_id, struct ak_isp_tuning *tuning)
 {
 	const struct firmware *firmware = NULL;
-	unsigned int count, size, style;
+	const struct tuning_module *table;
+	unsigned int count, size, style, base;
 	const char *name = fallback;
 	char path[64];
 	void *buf = NULL;
@@ -229,28 +295,41 @@ int ak_isp_tuning_load(struct device *dev, const char *dir,
 		}
 	}
 	/*
-	 * The styles are counted from the file's length. The header's count
-	 * may be larger: the vendor's EV300 files say 4 and carry 2 (#2639).
+	 * The styles follow each other, each with its own size at +0x24 (equal
+	 * in "4.003" files, different in "v1.0.1" files). The header's count may
+	 * be larger than the number of styles present: the vendor's EV300 files
+	 * say 4 and carry 2 (#2639).
 	 */
-	size = get_unaligned_le32(data + 0x24);
-	if (size < STYLE_HEADER_SIZE || size > len || len % size) {
+	table = tuning_table(data);
+	if (len < STYLE_HEADER_SIZE || !table) {
 		ret = -EINVAL;
 		goto fail;
 	}
-	count = len / size;
+	for (count = 0, base = 0; base < len; count++) {
+		size = get_unaligned_le32(data + base + 0x24);
+		if (count >= AK_ISP_MAX_STYLES || size < STYLE_HEADER_SIZE ||
+		    size > len - base) {
+			ret = -EINVAL;
+			goto fail;
+		}
+		tuning->style_offset[count] = base;
+		base += size;
+	}
 	if (get_unaligned_le32(data) < count) {
 		ret = -EINVAL;
 		goto fail;
 	}
-	for (style = 0; style < count; style++) {
-		ret = validate_style(data + style * size, size, sensor_id, count);
+	for (style = 0, base = 0; style < count; style++) {
+		size = get_unaligned_le32(data + base + 0x24);
+		ret = validate_style(data + base, size, sensor_id, count, table);
 		if (ret)
 			goto fail;
+		base += size;
 	}
 	tuning->firmware = firmware;
 	tuning->buf = buf;
 	tuning->data = data;
-	tuning->style_size = size;
+	tuning->modules = table;
 	tuning->style_count = count;
 	dev_info(dev, "ISP tuning %s, %u styles\n", name, count);
 	return 0;
@@ -265,6 +344,7 @@ int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 		       AK_ISP_SENSOR_CB *sensor, bool initialize_sensor)
 {
 	const u8 *data;
+	const struct tuning_module *modules = tuning->modules;
 	unsigned int i, w, offset = STYLE_HEADER_SIZE;
 	unsigned int scratch_size = MAX_SENSOR_REGISTERS * sizeof(AK_ISP_SENSOR_REG_INFO);
 	AK_ISP_SENSOR_INIT_PARA init;
@@ -278,8 +358,8 @@ int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 	scratch = kmalloc(scratch_size, GFP_KERNEL);
 	if (!scratch)
 		return -ENOMEM;
-	data = tuning->data + style * tuning->style_size;
-	for (i = 0; i < ARRAY_SIZE(modules); i++) {
+	data = tuning->data + tuning->style_offset[style];
+	for (i = 0; i < MODULE_COUNT; i++) {
 		for (w = 0; w < ARRAY_SIZE(modules[i].writes); w++) {
 			const struct tuning_write *write = &modules[i].writes[w];
 			if (!write->apply)
