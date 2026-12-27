@@ -9,6 +9,7 @@
 	model = "OpenIPC Ingenic A1 NVR";
 
 	aliases {
+		ethernet0 = &mac0;
 		serial0 = &uart0;
 		serial1 = &uart1;
 		serial2 = &uart2;
@@ -32,7 +33,111 @@
 	pinctrl-0 = <&pins_uart1>;
 };
 
+&sfc0 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_sfc0>;
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "jz_sfc";
+
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
+	};
+};
+
+&mac0 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_mac0>;
+
+	phy-mode = "rmii";
+	phy-handle = <&ethphy0>;
+	max-speed = <100>;
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		reset-gpios = <&gpc 18 GPIO_ACTIVE_LOW>;
+		reset-delay-us = <10000>;
+		reset-post-delay-us = <80000>;
+
+		ethphy0: ethernet-phy@0 {
+			reg = <0>;
+		};
+	};
+};
+
+&sata {
+	status = "okay";
+};
+
+&mmc0 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_mmc0>;
+
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	cap-sd-highspeed;
+	disable-wp;
+	cd-gpios = <&gpc 11 GPIO_ACTIVE_LOW>;
+};
+
+&otg_phy0 {
+	status = "okay";
+};
+
+&otg_phy1 {
+	status = "okay";
+};
+
+&otg_phy2 {
+	status = "okay";
+};
+
+&otg0 {
+	status = "okay";
+	dr_mode = "host";
+};
+
+&otg1 {
+	status = "okay";
+	dr_mode = "host";
+};
+
+&otg2 {
+	status = "okay";
+	dr_mode = "host";
+};
+
 &pinctrl {
+	pins_sfc0: sfc0 {
+		function = "sfc0";
+		groups = "sfc0";
+		bias-disable;
+	};
+
+	pins_mac0: mac0 {
+		function = "mac0";
+		groups = "mac0-rmii-p0", "mac0-rmii-p1";
+		bias-disable;
+	};
+
+	pins_mmc0: mmc0 {
+		function = "mmc0";
+		groups = "mmc0-4bit-b";
+		bias-disable;
+	};
+
 	pins_uart1: uart1 {
 		function = "uart1";
 		groups = "uart1-data";

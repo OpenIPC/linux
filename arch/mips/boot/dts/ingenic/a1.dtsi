@@ -66,7 +66,7 @@
 	};
 
 	cgu: clock-controller@10000000 {
-		compatible = "ingenic,a1-cgu";
+		compatible = "ingenic,a1-cgu", "syscon";
 		reg = <0x10000000 0x200>;
 
 		#clock-cells = <1>;
@@ -216,6 +216,274 @@
 
 		clocks = <&exclk>, <&cgu A1_CLK_UART2>;
 		clock-names = "baud", "module";
+
+		status = "disabled";
+	};
+
+	rtc: rtc@10003000 {
+		compatible = "ingenic,a1-rtc";
+		reg = <0x10003000 0x1000>;
+
+		clocks = <&cgu A1_CLK_RTC>;
+	};
+
+	i2c0: i2c@10050000 {
+		compatible = "ingenic,a1-i2c", "ingenic,x1000-i2c";
+		reg = <0x10050000 0x1000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <60>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cgu A1_CLK_I2C0>;
+
+		status = "disabled";
+	};
+
+	i2c1: i2c@10051000 {
+		compatible = "ingenic,a1-i2c", "ingenic,x1000-i2c";
+		reg = <0x10051000 0x1000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <59>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cgu A1_CLK_I2C1>;
+
+		status = "disabled";
+	};
+
+	sfc0: spi@13440000 {
+		compatible = "ingenic,a1-sfc";
+		reg = <0x13440000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <7>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cgu A1_CLK_SFC0>;
+
+		status = "disabled";
+	};
+
+	sfc1: spi@13450000 {
+		compatible = "ingenic,a1-sfc";
+		reg = <0x13450000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <6>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cgu A1_CLK_SFC1>;
+
+		status = "disabled";
+	};
+
+	otg_phy0: usb-phy@10000050 {
+		compatible = "ingenic,a1-phy";
+		reg = <0x10000050 0x10>;
+
+		#phy-cells = <0>;
+
+		clocks = <&cgu A1_CLK_OTG0>;
+		ingenic,cgu = <&cgu 7 17>;
+
+		status = "disabled";
+	};
+
+	otg0: usb@13600000 {
+		compatible = "ingenic,a1-otg";
+		reg = <0x13600000 0x40000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <21>;
+
+		clocks = <&cgu A1_CLK_OTG0>;
+		clock-names = "otg";
+
+		phys = <&otg_phy0>;
+		phy-names = "usb2-phy";
+
+		status = "disabled";
+	};
+
+	otg_phy1: usb-phy@10000060 {
+		compatible = "ingenic,a1-phy";
+		reg = <0x10000060 0x10>;
+
+		#phy-cells = <0>;
+
+		clocks = <&cgu A1_CLK_OTG1>;
+		ingenic,cgu = <&cgu 6 12>;
+
+		status = "disabled";
+	};
+
+	otg1: usb@13640000 {
+		compatible = "ingenic,a1-otg";
+		reg = <0x13640000 0x40000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <28>;
+
+		clocks = <&cgu A1_CLK_OTG1>;
+		clock-names = "otg";
+
+		phys = <&otg_phy1>;
+		phy-names = "usb2-phy";
+
+		status = "disabled";
+	};
+
+	otg_phy2: usb-phy@10000070 {
+		compatible = "ingenic,a1-phy";
+		reg = <0x10000070 0x10>;
+
+		#phy-cells = <0>;
+
+		clocks = <&cgu A1_CLK_OTG2>;
+		ingenic,cgu = <&cgu 5 16>;
+
+		status = "disabled";
+	};
+
+	otg2: usb@13680000 {
+		compatible = "ingenic,a1-otg";
+		reg = <0x13680000 0x40000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <29>;
+
+		clocks = <&cgu A1_CLK_OTG2>;
+		clock-names = "otg";
+
+		phys = <&otg_phy2>;
+		phy-names = "usb2-phy";
+
+		status = "disabled";
+	};
+
+	mmc0: mmc@13060000 {
+		compatible = "ingenic,a1-sdhci";
+		reg = <0x13060000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <37>;
+
+		clocks = <&cgu A1_CLK_MSC0>, <&cgu A1_CLK_EXCLK>,
+			 <&cgu A1_CLK_MPLL>;
+		clock-names = "mmc", "ext", "pll";
+		ingenic,cgu = <&cgu 0x98>;
+
+		status = "disabled";
+	};
+
+	mmc1: mmc@13070000 {
+		compatible = "ingenic,a1-sdhci";
+		reg = <0x13070000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <36>;
+
+		clocks = <&cgu A1_CLK_MSC1>, <&cgu A1_CLK_EXCLK>,
+			 <&cgu A1_CLK_MPLL>;
+		clock-names = "mmc", "ext", "pll";
+		ingenic,cgu = <&cgu 0x9c>;
+
+		status = "disabled";
+	};
+
+	mac0_phy_ctrl: mac-phy-ctrl@100000c8 {
+		compatible = "syscon";
+		reg = <0x100000c8 0x4>;
+	};
+
+	mac0: ethernet@130b0000 {
+		compatible = "ingenic,a1-mac", "snps,dwxgmac";
+		reg = <0x130b0000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <56>;
+
+		interrupt-names = "macirq";
+
+		clocks = <&cgu A1_CLK_MAC0>, <&cgu A1_CLK_MACPTP>,
+			 <&cgu A1_CLK_MAC0TX>, <&cgu A1_CLK_MAC0PHY>;
+		clock-names = "stmmaceth", "ptp_ref", "tx", "phy";
+		assigned-clocks = <&cgu A1_CLK_MAC0PHY>;
+		assigned-clock-rates = <25000000>;
+
+		mode-reg = <&mac0_phy_ctrl>;
+
+		snps,txpbl = <32>;
+		snps,rxpbl = <32>;
+		snps,force_sf_dma_mode;
+		snps,axi-config = <&mac0_axi>;
+
+		status = "disabled";
+
+		mac0_axi: stmmac-axi-config {
+			snps,wr_osr_lmt = <1>;
+			snps,rd_osr_lmt = <1>;
+			snps,blen = <0 0 0 32 0 0 0>;
+		};
+	};
+
+	mac1_phy_ctrl: mac-phy-ctrl@100000d8 {
+		compatible = "syscon";
+		reg = <0x100000d8 0x4>;
+	};
+
+	mac1: ethernet@130c0000 {
+		compatible = "ingenic,a1-mac", "snps,dwxgmac";
+		reg = <0x130c0000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <55>;
+
+		interrupt-names = "macirq";
+
+		clocks = <&cgu A1_CLK_MAC1>, <&cgu A1_CLK_MACPTP>,
+			 <&cgu A1_CLK_MAC1TX>, <&cgu A1_CLK_MAC1PHY>;
+		clock-names = "stmmaceth", "ptp_ref", "tx", "phy";
+		assigned-clocks = <&cgu A1_CLK_MAC1PHY>;
+		assigned-clock-rates = <25000000>;
+
+		mode-reg = <&mac1_phy_ctrl>;
+
+		snps,txpbl = <32>;
+		snps,rxpbl = <32>;
+		snps,force_sf_dma_mode;
+		snps,axi-config = <&mac1_axi>;
+
+		status = "disabled";
+
+		mac1_axi: stmmac-axi-config {
+			snps,wr_osr_lmt = <1>;
+			snps,rd_osr_lmt = <1>;
+			snps,blen = <0 0 0 32 0 0 0>;
+		};
+	};
+
+	sata: sata@130d0000 {
+		compatible = "ingenic,a1-ahci";
+		reg = <0x130d0000 0x10000>,
+		      <0x10080000 0x10000>, <0x10090000 0x10000>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <43>;
+
+		clocks = <&cgu A1_CLK_SATA>;
+		ports-implemented = <0x3>;
+		ingenic,cgu = <&cgu>;
 
 		status = "disabled";
 	};
