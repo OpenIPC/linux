@@ -49,6 +49,18 @@
 			status = "disabled";
 		};
 
+		isp: isp@92300000 {
+			compatible = "grainmedia,gm8126-isp210";
+			reg = <0x92300000 0x8000>;
+			interrupts = <27 IRQ_TYPE_LEVEL_HIGH>,
+				     <28 IRQ_TYPE_LEVEL_HIGH>,
+				     <30 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "misc", "statistics", "frame";
+			clocks = <&pmu GM8126_CLK_ISP>;
+			grainmedia,pmu = <&pmu>;
+			status = "disabled";
+		};
+
 		ethernet: ethernet@92500000 {
 			compatible = "faraday,ftmac110";
 			reg = <0x92500000 0x1000>;
