@@ -75,6 +75,14 @@ config DWMAC_EIC7700
 	  high-speed networking with DMA acceleration and is optimized
 	  for embedded systems.
 
+config DWMAC_FULLHAN
+	tristate "Fullhan FH8626V100 dwmac support"
+	depends on OF && (ARCH_FULLHAN || COMPILE_TEST)
+	default ARCH_FULLHAN
+	select MFD_SYSCON
+	help
+	  Support for the Ethernet controller of the Fullhan FH8626V100.
+
 config DWMAC_INGENIC
 	tristate "Ingenic MAC support"
 	default MACH_INGENIC
