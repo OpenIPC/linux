@@ -244,7 +244,7 @@ static void __init apply_mma_want(void)
         if (mma_want_given[i])
             apply_one_want(i, mma_want[i], "the command line's");
 
-    if (!CONFIG_SS_MMA_HEAP_WANT_128M || lx_mem_size <= SZ_128M - SZ_2M || lx_mem_size > SZ_128M)
+    if (!CONFIG_SS_MMA_HEAP_WANT_128M || lx_mem_size < SZ_128M - SZ_2M || lx_mem_size > SZ_128M)
         return;
 
     for (i = 0; i < sgs_driver_boot_mma_buffer_num; i++)
