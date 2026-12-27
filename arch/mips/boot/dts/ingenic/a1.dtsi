@@ -181,6 +181,52 @@
 		};
 	};
 
+	aic0: audio-controller@10020000 {
+		compatible = "ingenic,a1-i2s";
+		reg = <0x10020000 0x40>;
+		#sound-dai-cells = <0>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <1>;
+
+		clocks = <&cgu A1_CLK_AIC0>, <&cgu A1_CLK_I2S0T>,
+			 <&cgu A1_CLK_I2S0R>;
+		clock-names = "aic", "i2s", "i2s-rx";
+
+		dmas = <&pdma 7 0xffffffff>, <&pdma 6 0xffffffff>;
+		dma-names = "rx", "tx";
+
+		status = "disabled";
+	};
+
+	aic1: audio-controller@10021000 {
+		compatible = "ingenic,a1-hdmi-i2s";
+		reg = <0x10021000 0x40>;
+		#sound-dai-cells = <0>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <0>;
+
+		clocks = <&cgu A1_CLK_AIC1>, <&cgu A1_CLK_I2S1T>;
+		clock-names = "aic", "i2s";
+
+		dmas = <&pdma 4 0xffffffff>;
+		dma-names = "tx";
+
+		status = "disabled";
+	};
+
+	codec: audio-codec@10022000 {
+		compatible = "ingenic,a1-codec";
+		reg = <0x10022000 0x134>;
+		#sound-dai-cells = <0>;
+
+		clocks = <&cgu A1_CLK_AIC0>;
+		clock-names = "aic";
+
+		status = "disabled";
+	};
+
 	uart0: serial@10030000 {
 		compatible = "ingenic,a1-uart", "ingenic,x1000-uart";
 		reg = <0x10030000 0x100>;

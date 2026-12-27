@@ -24,6 +24,22 @@
 		device_type = "memory";
 		reg = <0x0 0x08000000>;
 	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "A1 Line Out";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&codec_dai>;
+		simple-audio-card,frame-master = <&codec_dai>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&aic0>;
+		};
+
+		codec_dai: simple-audio-card,codec {
+			sound-dai = <&codec>;
+		};
+	};
 };
 
 &uart1 {
@@ -143,4 +159,12 @@
 		groups = "uart1-data";
 		bias-disable;
 	};
+};
+
+&aic0 {
+	status = "okay";
+};
+
+&codec {
+	status = "okay";
 };
