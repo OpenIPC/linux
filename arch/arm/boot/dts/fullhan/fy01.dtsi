@@ -136,6 +136,14 @@
 			status = "disabled";
 		};
 
+		bgm: bgm@11806000 {
+			compatible = "molchip,fy01-bgm";
+			reg = <0x11806000 0x200>;
+			interrupts = <GIC_SPI 83 IRQ_TYPE_EDGE_RISING>;
+			clocks = <&ap_ahb FY01_AHB_BGM>;
+			clock-names = "clk_ahb_bgm_en";
+		};
+
 		ap_apb: syscon@18000000 {
 			compatible = "molchip,fy01-ap-apb", "syscon";
 			reg = <0x18000000 0x1000>;
