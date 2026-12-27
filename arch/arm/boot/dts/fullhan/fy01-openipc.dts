@@ -6,6 +6,7 @@
 	model = "Molchip FY01 (OpenIPC)";
 
 	aliases {
+		ethernet0 = &gmac;
 		gpio0 = &gpio0;
 		gpio1 = &gpio1;
 		gpio2 = &gpio2;
@@ -25,6 +26,14 @@
 		device_type = "memory";
 		reg = <0x80000000 0x10000000>;
 	};
+};
+
+&gmac {
+	phy-handle = <&ephy>;
+	phy-mode = "rmii";
+	pinctrl-0 = <&ephy_led_pins>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 /* The strap that selects the boot flash says which of the two is there */
