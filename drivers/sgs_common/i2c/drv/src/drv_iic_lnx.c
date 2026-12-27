@@ -2046,11 +2046,39 @@ s32 drv_i2c_set_clk(i2c_handle *para_handler, u32 para_clk)
 }
 EXPORT_SYMBOL(drv_i2c_set_clk);
 
+static int drv_i2c_check_len(i2c_handle *para_handler, struct iic_msg *para_msg, u32 msg_num)
+{
+    struct i2c_adapter *para_adapter = (struct i2c_adapter *)para_handler->para_adapter;
+    struct i2c_msg *    msgs         = (struct i2c_msg *)para_msg;
+    u32                 i;
+
+    if (!para_adapter->quirks)
+    {
+        return 0;
+    }
+
+    for (i = 0; i < msg_num; i++)
+    {
+        if (msgs[i].len > para_adapter->quirks->max_write_len)
+        {
+            err_msg("message of %u bytes is too long\n", msgs[i].len);
+            return -EINVAL;
+        }
+    }
+
+    return 0;
+}
+
 s32 drv_i2c_transfer(i2c_handle *para_handler, struct iic_msg *para_msg, u32 msg_num)
 {
     if (!para_handler->para_adapter || !para_msg)
     {
         err_msg("Invalid handle parameter\n");
+        return -EINVAL;
+    }
+
+    if (drv_i2c_check_len(para_handler, para_msg, msg_num))
+    {
         return -EINVAL;
     }
 
@@ -2063,6 +2091,11 @@ s32 drv_i2c_async_transfer(i2c_handle *para_handler, struct iic_msg *para_msg, u
     if (!para_handler->para_adapter || !para_msg)
     {
         err_msg("Invalid handle parameter\n");
+        return -EINVAL;
+    }
+
+    if (drv_i2c_check_len(para_handler, para_msg, msg_num))
+    {
         return -EINVAL;
     }
 
