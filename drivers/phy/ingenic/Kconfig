@@ -7,6 +7,7 @@ config PHY_INGENIC_USB
 	depends on MIPS || COMPILE_TEST
 	depends on USB_SUPPORT
 	depends on HAS_IOMEM
+	select MFD_SYSCON
 	select GENERIC_PHY
 	help
 	  This driver provides USB PHY support for the USB controller found

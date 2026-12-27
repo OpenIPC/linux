@@ -309,6 +309,7 @@ const struct of_device_id dwc2_of_match_table[] = {
 	{ .compatible = "ingenic,jz4775-otg", .data = dwc2_set_jz4775_params },
 	{ .compatible = "ingenic,jz4780-otg", .data = dwc2_set_jz4775_params },
 	{ .compatible = "ingenic,x1000-otg", .data = dwc2_set_jz4775_params },
+	{ .compatible = "ingenic,a1-otg", .data = dwc2_set_x2000_params },
 	{ .compatible = "ingenic,x1600-otg", .data = dwc2_set_x1600_params },
 	{ .compatible = "ingenic,x1700-otg", .data = dwc2_set_x1600_params },
 	{ .compatible = "ingenic,x1830-otg", .data = dwc2_set_x1600_params },

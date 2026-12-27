@@ -729,6 +729,11 @@ config INGENIC_SYSOST
 	help
 	  Support for the SYSOST of the Ingenic X Series SoCs.
 
+config INGENIC_XBURST2_OST
+	bool
+	default MACH_A1
+	select TIMER_OF
+
 config INGENIC_OST
 	bool "Clocksource using the OST in Ingenic JZ SoCs"
 	depends on MIPS || COMPILE_TEST

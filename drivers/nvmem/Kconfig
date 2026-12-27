@@ -233,7 +233,7 @@ config NVMEM_JZ4780_EFUSE
 	select REGMAP_MMIO
 	help
 	  Say Y here to include support for JZ4780 efuse memory found on
-	  all JZ4780 SoC based devices.
+	  all JZ4780 SoC based devices, and to read that of the A1.
 	  To compile this driver as a module, choose M here: the module
 	  will be called nvmem_jz4780_efuse.
 

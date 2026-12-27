@@ -10,10 +10,12 @@
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/io.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 
 /* OTGPHY register offsets */
@@ -83,8 +85,13 @@
 #define USBPCR1_PORT_RST			BIT(21)
 #define USBPCR1_WORD_IF_16BIT		BIT(19)
 
+/* bits shared by the ports, in the CGU of the A1 */
+#define A1_CGU_OPCR				0x34
+#define A1_CGU_SRBC0				0xf0
+
 struct ingenic_soc_info {
 	void (*usb_phy_init)(struct phy *phy);
+	bool has_cgu;
 };
 
 struct ingenic_usb_phy {
@@ -94,6 +101,9 @@ struct ingenic_usb_phy {
 	void __iomem *base;
 	struct clk *clk;
 	struct regulator *vcc_supply;
+
+	struct regmap *cgu;
+	u32 awake, reset;	/* the port's bits in OPCR and SRBC0 */
 };
 
 static int ingenic_usb_phy_init(struct phy *phy)
@@ -288,6 +298,35 @@ static void x2000_usb_phy_init(struct phy *phy)
 	writel(reg, priv->base + REG_USBPCR_OFFSET);
 }
 
+static void a1_usb_phy_init(struct phy *phy)
+{
+	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
+	void __iomem *pcr = priv->base + REG_USBPCR_OFFSET;
+	void __iomem *pcr1 = priv->base + REG_USBPCR1_OFFSET;
+	void __iomem *rdt = priv->base + REG_USBRDT_OFFSET;
+
+	writel(readl(pcr1) | USBPCR1_DPPD | USBPCR1_DMPD | USBPCR1_PORT_RST,
+	       pcr1);
+	writel(readl(pcr) & ~USBPCR_IDPULLUP_MASK, pcr);
+
+	writel(readl(rdt) & ~USBRDT_UTMI_RST, rdt);
+	writel(readl(pcr) | USBPCR_POR, pcr);
+	regmap_set_bits(priv->cgu, A1_CGU_SRBC0, priv->reset);
+	udelay(5);
+	writel(readl(pcr) & ~USBPCR_POR, pcr);
+	udelay(10);
+	regmap_set_bits(priv->cgu, A1_CGU_OPCR, priv->awake);
+	usleep_range(550, 1000);
+	writel(readl(rdt) | USBRDT_UTMI_RST, rdt);
+	udelay(10);
+	regmap_clear_bits(priv->cgu, A1_CGU_SRBC0, priv->reset);
+}
+
+static const struct ingenic_soc_info a1_soc_info = {
+	.usb_phy_init = a1_usb_phy_init,
+	.has_cgu = true,
+};
+
 static const struct ingenic_soc_info jz4770_soc_info = {
 	.usb_phy_init = jz4770_usb_phy_init,
 };
@@ -335,6 +374,19 @@ static int ingenic_usb_phy_probe(struct platform_device *pdev)
 		return PTR_ERR(priv->base);
 	}
 
+	if (priv->soc_info->has_cgu) {
+		unsigned int bits[2];
+
+		priv->cgu = syscon_regmap_lookup_by_phandle_args(dev->of_node,
+								 "ingenic,cgu",
+								 2, bits);
+		if (IS_ERR(priv->cgu))
+			return dev_err_probe(dev, PTR_ERR(priv->cgu),
+					     "Failed to get CGU\n");
+		priv->awake = BIT(bits[0]);
+		priv->reset = BIT(bits[1]);
+	}
+
 	priv->clk = devm_clk_get(dev, NULL);
 	if (IS_ERR(priv->clk)) {
 		err = PTR_ERR(priv->clk);
@@ -359,6 +411,7 @@ static int ingenic_usb_phy_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id ingenic_usb_phy_of_matches[] = {
+	{ .compatible = "ingenic,a1-phy", .data = &a1_soc_info },
 	{ .compatible = "ingenic,jz4770-phy", .data = &jz4770_soc_info },
 	{ .compatible = "ingenic,jz4775-phy", .data = &jz4775_soc_info },
 	{ .compatible = "ingenic,jz4780-phy", .data = &jz4780_soc_info },

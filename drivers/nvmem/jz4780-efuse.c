@@ -115,6 +115,18 @@ static int jz4780_efuse_read(void *context, unsigned int offset,
 	return 0;
 }
 
+static int a1_efuse_read(void *context, unsigned int offset,
+			 void *val, size_t bytes)
+{
+	void __iomem *fuses = context;
+	u8 *buf = val;
+
+	for (; bytes; bytes--, offset++)
+		*buf++ = readl(fuses + ALIGN_DOWN(offset, 4)) >> (offset % 4 * 8);
+
+	return 0;
+}
+
 static struct nvmem_config jz4780_efuse_nvmem_config = {
 	.name = "jz4780-efuse",
 	.size = 1024,
@@ -215,14 +227,52 @@ static int jz4780_efuse_probe(struct platform_device *pdev)
 	return PTR_ERR_OR_ZERO(nvmem);
 }
 
+static int a1_efuse_probe(struct platform_device *pdev)
+{
+	struct nvmem_config cfg = {
+		.dev = &pdev->dev,
+		.name = "a1-efuse",
+		.id = NVMEM_DEVID_NONE,
+		.owner = THIS_MODULE,
+		.read_only = true,
+		.root_only = true,
+		.word_size = 1,
+		.stride = 1,
+		.reg_read = a1_efuse_read,
+	};
+	struct resource *res;
+	struct clk *clk;
+
+	cfg.priv = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
+	if (IS_ERR(cfg.priv))
+		return PTR_ERR(cfg.priv);
+	cfg.size = resource_size(res);
+
+	clk = devm_clk_get_enabled(&pdev->dev, NULL);
+	if (IS_ERR(clk))
+		return PTR_ERR(clk);
+
+	return PTR_ERR_OR_ZERO(devm_nvmem_register(&pdev->dev, &cfg));
+}
+
+static int ingenic_efuse_probe(struct platform_device *pdev)
+{
+	int (*probe)(struct platform_device *pdev);
+
+	probe = of_device_get_match_data(&pdev->dev);
+
+	return probe(pdev);
+}
+
 static const struct of_device_id jz4780_efuse_match[] = {
-	{ .compatible = "ingenic,jz4780-efuse" },
+	{ .compatible = "ingenic,jz4780-efuse", .data = jz4780_efuse_probe },
+	{ .compatible = "ingenic,a1-efuse", .data = a1_efuse_probe },
 	{ /* sentinel */ },
 };
 MODULE_DEVICE_TABLE(of, jz4780_efuse_match);
 
 static struct platform_driver jz4780_efuse_driver = {
-	.probe  = jz4780_efuse_probe,
+	.probe  = ingenic_efuse_probe,
 	.driver = {
 		.name = "jz4780-efuse",
 		.of_match_table = jz4780_efuse_match,

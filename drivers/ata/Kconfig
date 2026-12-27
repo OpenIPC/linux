@@ -209,6 +209,17 @@ config AHCI_ST
 
 	  If unsure, say N.
 
+config AHCI_INGENIC
+	tristate "Ingenic A1 AHCI SATA support"
+	depends on MACH_INGENIC || COMPILE_TEST
+	select SATA_HOST
+	select MFD_SYSCON
+	help
+	  This option enables support for the two SATA ports of the Ingenic
+	  A1 network video recorder SoC.
+
+	  If unsure, say N.
+
 config AHCI_IMX
 	tristate "Freescale i.MX AHCI SATA support"
 	depends on MFD_SYSCON && (ARCH_MXC || COMPILE_TEST)

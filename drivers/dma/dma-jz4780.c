@@ -9,6 +9,7 @@
 #include <linux/clk.h>
 #include <linux/dmapool.h>
 #include <linux/dma-mapping.h>
+#include <linux/hrtimer.h>
 #include <linux/init.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
@@ -93,6 +94,9 @@
 #define JZ_SOC_DATA_PER_CHAN_PM		BIT(2)
 #define JZ_SOC_DATA_NO_DCKES_DCKEC	BIT(3)
 #define JZ_SOC_DATA_BREAK_LINKS		BIT(4)
+#define JZ_SOC_DATA_POLL_CYCLIC		BIT(5)
+
+#define JZ_DMA_POLL_INTERVAL		(2 * NSEC_PER_MSEC)
 
 /**
  * struct jz4780_dma_hwdesc - descriptor structure read by the DMA controller.
@@ -137,6 +141,7 @@ struct jz4780_dma_chan {
 
 	struct jz4780_dma_desc *desc;
 	unsigned int curr_hwdesc;
+	struct hrtimer poll_timer;
 };
 
 struct jz4780_dma_soc_data {
@@ -483,6 +488,72 @@ static struct dma_async_tx_descriptor *jz4780_dma_prep_dma_memcpy(
 	return vchan_tx_prep(&jzchan->vchan, &desc->vdesc, flags);
 }
 
+/*
+ * Where the ring is left linked nothing interrupts per period: a timer looks
+ * at the address the channel has reached.
+ */
+static bool jz4780_dma_polled(struct jz4780_dma_chan *jzchan,
+			      struct jz4780_dma_desc *desc)
+{
+	struct jz4780_dma_dev *jzdma = jz4780_dma_chan_parent(jzchan);
+
+	return desc->type == DMA_CYCLIC &&
+	       (jzdma->soc_data->flags & JZ_SOC_DATA_POLL_CYCLIC);
+}
+
+static size_t jz4780_dma_cyclic_period(struct jz4780_dma_chan *jzchan)
+{
+	return (jzchan->desc->desc[0].dtc & GENMASK(23, 0)) <<
+	       jzchan->transfer_shift;
+}
+
+static size_t jz4780_dma_cyclic_pos(struct jz4780_dma_chan *jzchan)
+{
+	struct jz4780_dma_dev *jzdma = jz4780_dma_chan_parent(jzchan);
+	struct jz4780_dma_hwdesc *hw = jzchan->desc->desc;
+	size_t len = jz4780_dma_cyclic_period(jzchan) * jzchan->desc->count;
+	size_t pos;
+
+	if (hw->dcm & JZ_DMA_DCM_SAI)
+		pos = jz4780_dma_chn_readl(jzdma, jzchan->id,
+					   JZ_DMA_REG_DSA) - hw->dsa;
+	else
+		pos = jz4780_dma_chn_readl(jzdma, jzchan->id,
+					   JZ_DMA_REG_DTA) - hw->dta;
+
+	/* At the end of the ring, or before the first descriptor is fetched */
+	return pos < len ? pos : 0;
+}
+
+static enum hrtimer_restart jz4780_dma_poll(struct hrtimer *timer)
+{
+	struct jz4780_dma_chan *jzchan = container_of(timer,
+						      struct jz4780_dma_chan,
+						      poll_timer);
+	unsigned int period;
+	unsigned long flags;
+
+	spin_lock_irqsave(&jzchan->vchan.lock, flags);
+
+	if (!jzchan->desc || !jz4780_dma_polled(jzchan, jzchan->desc)) {
+		spin_unlock_irqrestore(&jzchan->vchan.lock, flags);
+		return HRTIMER_NORESTART;
+	}
+
+	period = jz4780_dma_cyclic_pos(jzchan) /
+		 jz4780_dma_cyclic_period(jzchan);
+	if (period != jzchan->curr_hwdesc) {
+		jzchan->curr_hwdesc = period;
+		vchan_cyclic_callback(&jzchan->desc->vdesc);
+	}
+
+	spin_unlock_irqrestore(&jzchan->vchan.lock, flags);
+
+	hrtimer_forward_now(timer, JZ_DMA_POLL_INTERVAL);
+
+	return HRTIMER_RESTART;
+}
+
 static void jz4780_dma_begin(struct jz4780_dma_chan *jzchan)
 {
 	struct jz4780_dma_dev *jzdma = jz4780_dma_chan_parent(jzchan);
@@ -500,7 +571,11 @@ static void jz4780_dma_begin(struct jz4780_dma_chan *jzchan)
 		jzchan->desc = to_jz4780_dma_desc(vdesc);
 		jzchan->curr_hwdesc = 0;
 
-		if (jzchan->desc->type == DMA_CYCLIC && vdesc->tx.callback) {
+		if (jz4780_dma_polled(jzchan, jzchan->desc)) {
+			hrtimer_start(&jzchan->poll_timer, JZ_DMA_POLL_INTERVAL,
+				      HRTIMER_MODE_REL);
+		} else if (jzchan->desc->type == DMA_CYCLIC &&
+			   vdesc->tx.callback) {
 			/*
 			 * The DMA controller doesn't support triggering an
 			 * interrupt after processing each descriptor, only
@@ -602,6 +677,7 @@ static void jz4780_dma_synchronize(struct dma_chan *chan)
 	struct jz4780_dma_chan *jzchan = to_jz4780_dma_chan(chan);
 	struct jz4780_dma_dev *jzdma = jz4780_dma_chan_parent(jzchan);
 
+	hrtimer_cancel(&jzchan->poll_timer);
 	vchan_synchronize(&jzchan->vchan);
 	jz4780_dma_chan_disable(jzdma, jzchan->id);
 }
@@ -658,9 +734,15 @@ static enum dma_status jz4780_dma_tx_status(struct dma_chan *chan,
 		/* On the issued list, so hasn't been processed yet */
 		residue = jz4780_dma_desc_residue(jzchan,
 					to_jz4780_dma_desc(vdesc), 0);
-	} else if (cookie == jzchan->desc->vdesc.tx.cookie) {
-		residue = jz4780_dma_desc_residue(jzchan, jzchan->desc,
-					jzchan->curr_hwdesc + 1);
+	} else if (jzchan->desc &&
+		   cookie == jzchan->desc->vdesc.tx.cookie) {
+		if (jz4780_dma_polled(jzchan, jzchan->desc))
+			residue = jz4780_dma_cyclic_period(jzchan) *
+				  jzchan->desc->count -
+				  jz4780_dma_cyclic_pos(jzchan);
+		else
+			residue = jz4780_dma_desc_residue(jzchan, jzchan->desc,
+						jzchan->curr_hwdesc + 1);
 	}
 	dma_set_residue(txstate, residue);
 
@@ -673,15 +755,15 @@ out_unlock_irqrestore:
 	return status;
 }
 
-static bool jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
+static void jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
 				struct jz4780_dma_chan *jzchan)
 {
 	const unsigned int soc_flags = jzdma->soc_data->flags;
-	struct jz4780_dma_desc *desc = jzchan->desc;
+	struct jz4780_dma_desc *desc;
 	u32 dcs;
-	bool ack = true;
 
 	spin_lock(&jzchan->vchan.lock);
+	desc = jzchan->desc;
 
 	dcs = jz4780_dma_chn_readl(jzdma, jzchan->id, JZ_DMA_REG_DCS);
 	jz4780_dma_chn_writel(jzdma, jzchan->id, JZ_DMA_REG_DCS, 0);
@@ -714,7 +796,6 @@ static bool jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
 				jz4780_dma_begin(jzchan);
 			} else {
 				/* False positive - continue the transfer */
-				ack = false;
 				jz4780_dma_chn_writel(jzdma, jzchan->id,
 						      JZ_DMA_REG_DCS,
 						      JZ_DMA_DCS_CTE);
@@ -726,8 +807,6 @@ static bool jz4780_dma_chan_irq(struct jz4780_dma_dev *jzdma,
 	}
 
 	spin_unlock(&jzchan->vchan.lock);
-
-	return ack;
 }
 
 static irqreturn_t jz4780_dma_irq_handler(int irq, void *data)
@@ -738,20 +817,17 @@ static irqreturn_t jz4780_dma_irq_handler(int irq, void *data)
 	u32 dmac;
 	int i;
 
+	/* Ack first: a channel may complete again while this runs. */
 	pending = jz4780_dma_ctrl_readl(jzdma, JZ_DMA_REG_DIRQP);
+	jz4780_dma_ctrl_writel(jzdma, JZ_DMA_REG_DIRQP, ~pending);
 
-	for_each_set_bit(i, &pending, nb_channels) {
-		if (jz4780_dma_chan_irq(jzdma, &jzdma->chan[i]))
-			pending &= ~BIT(i);
-	}
+	for_each_set_bit(i, &pending, nb_channels)
+		jz4780_dma_chan_irq(jzdma, &jzdma->chan[i]);
 
 	/* Clear halt and address error status of all channels. */
 	dmac = jz4780_dma_ctrl_readl(jzdma, JZ_DMA_REG_DMAC);
 	dmac &= ~(JZ_DMA_DMAC_HLT | JZ_DMA_DMAC_AR);
 	jz4780_dma_ctrl_writel(jzdma, JZ_DMA_REG_DMAC, dmac);
-
-	/* Clear interrupt pending status. */
-	jz4780_dma_ctrl_writel(jzdma, JZ_DMA_REG_DIRQP, pending);
 
 	return IRQ_HANDLED;
 }
@@ -960,6 +1036,8 @@ static int jz4780_dma_probe(struct platform_device *pdev)
 
 		vchan_init(&jzchan->vchan, dd);
 		jzchan->vchan.desc_free = jz4780_dma_desc_free;
+		hrtimer_setup(&jzchan->poll_timer, jz4780_dma_poll,
+			      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	}
 
 	/*
@@ -1018,8 +1096,10 @@ static void jz4780_dma_remove(struct platform_device *pdev)
 	clk_disable_unprepare(jzdma->clk);
 	free_irq(jzdma->irq, jzdma);
 
-	for (i = 0; i < jzdma->soc_data->nb_channels; i++)
+	for (i = 0; i < jzdma->soc_data->nb_channels; i++) {
+		hrtimer_cancel(&jzdma->chan[i].poll_timer);
 		tasklet_kill(&jzdma->chan[i].vchan.task);
+	}
 }
 
 static const struct jz4780_dma_soc_data jz4740_dma_soc_data = {
@@ -1102,6 +1182,12 @@ static const struct jz4780_dma_soc_data x1830_dma_soc_data = {
 	.flags = JZ_SOC_DATA_PROGRAMMABLE_DMA,
 };
 
+static const struct jz4780_dma_soc_data a1_dma_soc_data = {
+	.nb_channels = 32,
+	.transfer_ord_max = 7,
+	.flags = JZ_SOC_DATA_PROGRAMMABLE_DMA | JZ_SOC_DATA_POLL_CYCLIC,
+};
+
 static const struct of_device_id jz4780_dma_dt_match[] = {
 	{ .compatible = "ingenic,jz4740-dma", .data = &jz4740_dma_soc_data },
 	{ .compatible = "ingenic,jz4725b-dma", .data = &jz4725b_dma_soc_data },
@@ -1116,6 +1202,7 @@ static const struct of_device_id jz4780_dma_dt_match[] = {
 	{ .compatible = "ingenic,jz4780-dma", .data = &jz4780_dma_soc_data },
 	{ .compatible = "ingenic,x1000-dma", .data = &x1000_dma_soc_data },
 	{ .compatible = "ingenic,x1830-dma", .data = &x1830_dma_soc_data },
+	{ .compatible = "ingenic,a1-dma", .data = &a1_dma_soc_data },
 	{},
 };
 MODULE_DEVICE_TABLE(of, jz4780_dma_dt_match);

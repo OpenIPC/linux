@@ -13,6 +13,7 @@
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/slab.h>
 
 /* DTRNG register offsets */
@@ -21,6 +22,7 @@
 #define TRNG_REG_STATUS_OFFSET		0x08
 
 /* bits within the CFG register */
+#define CFG_RDY_CLR					BIT(12)
 #define CFG_GEN_EN					BIT(0)
 
 /* bits within the STATUS register */
@@ -28,6 +30,7 @@
 
 struct ingenic_trng {
 	void __iomem *base;
+	bool clear_ready;
 	struct hwrng rng;
 };
 
@@ -57,7 +60,7 @@ static int ingenic_trng_read(struct hwrng *rng, void *buf, size_t max, bool wait
 {
 	struct ingenic_trng *trng = container_of(rng, struct ingenic_trng, rng);
 	u32 *data = buf;
-	u32 status;
+	u32 status, cfg;
 	int ret;
 
 	ret = readl_poll_timeout(trng->base + TRNG_REG_STATUS_OFFSET, status,
@@ -68,6 +71,12 @@ static int ingenic_trng_read(struct hwrng *rng, void *buf, size_t max, bool wait
 	}
 
 	*data = readl(trng->base + TRNG_REG_RANDOMNUM_OFFSET);
+
+	if (trng->clear_ready) {
+		cfg = readl(trng->base + TRNG_REG_CFG_OFFSET);
+		writel(cfg | CFG_RDY_CLR, trng->base + TRNG_REG_CFG_OFFSET);
+		writel(cfg & ~CFG_RDY_CLR, trng->base + TRNG_REG_CFG_OFFSET);
+	}
 
 	return 4;
 }
@@ -92,6 +101,8 @@ static int ingenic_trng_probe(struct platform_device *pdev)
 		return dev_err_probe(&pdev->dev, PTR_ERR(clk),
 				     "%s: Cannot get and enable DTRNG clock\n", __func__);
 
+	trng->clear_ready = device_is_compatible(&pdev->dev, "ingenic,a1-dtrng");
+
 	trng->rng.name = pdev->name;
 	trng->rng.init = ingenic_trng_init;
 	trng->rng.cleanup = ingenic_trng_cleanup;
@@ -109,6 +120,7 @@ static int ingenic_trng_probe(struct platform_device *pdev)
 
 static const struct of_device_id ingenic_trng_of_match[] = {
 	{ .compatible = "ingenic,x1830-dtrng" },
+	{ .compatible = "ingenic,a1-dtrng" },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, ingenic_trng_of_match);

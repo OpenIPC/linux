@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+
+#include "a1.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	compatible = "openipc,a1-nvr", "ingenic,a1";
+	model = "OpenIPC Ingenic A1 NVR";
+
+	aliases {
+		ethernet0 = &mac0;
+		nand = &nand;
+		nor = &nor;
+		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
+	};
+
+	chosen {
+		bootargs = "ieee754=relaxed";
+		stdout-path = "serial1:115200n8";
+	};
+
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x08000000>;
+	};
+
+	hdmi-connector {
+		compatible = "hdmi-connector";
+		type = "a";
+		hpd-gpios = <&gpb 31 GPIO_ACTIVE_HIGH>;
+
+		port {
+			hdmi_connector: endpoint {
+				remote-endpoint = <&hdmi_out_connector>;
+			};
+		};
+	};
+
+	vga-connector {
+		compatible = "vga-connector";
+
+		port {
+			vga_connector: endpoint {
+				remote-endpoint = <&vde_out_vga>;
+			};
+		};
+	};
+
+	hdmi-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "A1 HDMI";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&aic1>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&hdmi>;
+		};
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "A1 Line Out";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&codec_dai>;
+		simple-audio-card,frame-master = <&codec_dai>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&aic0>;
+		};
+
+		codec_dai: simple-audio-card,codec {
+			sound-dai = <&codec>;
+		};
+	};
+};
+
+&vde {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_vga>;
+};
+
+&vde_vga {
+	vde_out_vga: endpoint {
+		remote-endpoint = <&vga_connector>;
+	};
+};
+
+&hdmi_phy {
+	status = "okay";
+};
+
+&hdmi {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_hdmi_ddc>;
+};
+
+&hdmi_out {
+	hdmi_out_connector: endpoint {
+		remote-endpoint = <&hdmi_connector>;
+	};
+};
+
+&uart1 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_uart1>;
+};
+
+&sfc0 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_sfc0>;
+
+	/* one of the two: board-ingenic.c drops the other */
+	nor: nor@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "jz_sfc";
+
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0x40000>;
+			};
+
+			partition@40000 {
+				label = "env";
+				reg = <0x40000 0x10000>;
+			};
+
+			partition@50000 {
+				compatible = "openipc,uimage-firmware";
+				label = "firmware";
+				reg = <0x50000 0x0>;
+			};
+		};
+	};
+
+	nand: nand@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		label = "sfc_nand";
+
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0xc0000>;
+			};
+
+			partition@c0000 {
+				label = "env";
+				reg = <0xc0000 0x40000>;
+			};
+
+			partition@100000 {
+				label = "ubi";
+				reg = <0x100000 0x0>;
+			};
+		};
+	};
+};
+
+&mac0 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_mac0>;
+
+	phy-mode = "rmii";
+	phy-handle = <&ethphy0>;
+	max-speed = <100>;
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		reset-gpios = <&gpc 18 GPIO_ACTIVE_LOW>;
+		reset-delay-us = <10000>;
+		reset-post-delay-us = <80000>;
+
+		ethphy0: ethernet-phy@0 {
+			reg = <0>;
+		};
+	};
+};
+
+&sata {
+	status = "okay";
+};
+
+&mmc0 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_mmc0>;
+
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	cap-sd-highspeed;
+	disable-wp;
+	cd-gpios = <&gpc 11 GPIO_ACTIVE_LOW>;
+};
+
+&otg_phy0 {
+	status = "okay";
+};
+
+&otg_phy1 {
+	status = "okay";
+};
+
+&otg_phy2 {
+	status = "okay";
+};
+
+&otg0 {
+	status = "okay";
+	dr_mode = "host";
+};
+
+&otg1 {
+	status = "okay";
+	dr_mode = "host";
+};
+
+&otg2 {
+	status = "okay";
+	dr_mode = "host";
+};
+
+&pinctrl {
+	pins_vga: vga {
+		function = "vga";
+		groups = "vga";
+		bias-disable;
+	};
+
+	pins_hdmi_ddc: hdmi-ddc {
+		function = "hdmi-ddc";
+		groups = "hdmi-ddc-b";
+		bias-disable;
+	};
+
+	pins_sfc0: sfc0 {
+		function = "sfc0";
+		groups = "sfc0";
+		bias-disable;
+	};
+
+	pins_mac0: mac0 {
+		function = "mac0";
+		groups = "mac0-rmii-p0", "mac0-rmii-p1";
+		bias-disable;
+	};
+
+	pins_mmc0: mmc0 {
+		function = "mmc0";
+		groups = "mmc0-4bit-b";
+		bias-disable;
+	};
+
+	pins_uart1: uart1 {
+		function = "uart1";
+		groups = "uart1-data";
+		bias-disable;
+	};
+};
+
+&aic1 {
+	status = "okay";
+};
+
+&aic0 {
+	status = "okay";
+};
+
+&codec {
+	status = "okay";
+};

@@ -135,6 +135,7 @@ config SND_SOC_ALL_CODECS
 	imply SND_SOC_IDT821034
 	imply SND_SOC_INNO_RK3036
 	imply SND_SOC_ISABELLE
+	imply SND_SOC_INGENIC_A1_CODEC
 	imply SND_SOC_JZ4740_CODEC
 	imply SND_SOC_JZ4725B_CODEC
 	imply SND_SOC_JZ4760_CODEC
@@ -1207,6 +1208,18 @@ config SND_SOC_JZ4725B_CODEC
 
 	  This driver can also be built as a module. If so, the module
 	  will be called snd-soc-jz4725b-codec.
+
+config SND_SOC_INGENIC_A1_CODEC
+	depends on MACH_INGENIC || COMPILE_TEST
+	depends on OF
+	select REGMAP_MMIO
+	tristate "Ingenic A1 internal CODEC"
+	help
+	  Enable support for the internal CODEC found in the A1 SoC
+	  from Ingenic.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called snd-soc-ingenic-a1-codec.
 
 config SND_SOC_JZ4760_CODEC
 	depends on MACH_INGENIC || COMPILE_TEST

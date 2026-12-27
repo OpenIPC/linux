@@ -417,6 +417,11 @@ config INGENIC_IRQ
 	depends on MACH_INGENIC
 	default y
 
+config INGENIC_XBURST2_IRQ
+	bool
+	default MACH_A1
+	select IRQ_DOMAIN
+
 config INGENIC_TCU_IRQ
 	bool "Ingenic JZ47xx TCU interrupt controller"
 	default MACH_INGENIC
