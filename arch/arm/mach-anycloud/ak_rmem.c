@@ -24,6 +24,7 @@
 #include <linux/memblock.h>
 #include <linux/mutex.h>
 #include <linux/of_fdt.h>
+#include <linux/sizes.h>
 #include <mach-anyka/ak_rmem.h>
 
 static phys_addr_t rmem_base;
@@ -87,6 +88,17 @@ void __init ak_rmem_reserve(void)
 			return;
 		}
 		rmem_size = dram_end - rmem_base;
+		/*
+		 * U-Boot also ends mem= just short of the DRAM, to keep its boot
+		 * counter and the ramoops log. That tail holds no picture: leave
+		 * the drivers their device tree pool.
+		 */
+		if (rmem_size < SZ_1M) {
+			pr_info("%lu KiB above mem=, no video memory\n",
+				(unsigned long)(rmem_size >> 10));
+			rmem_size = 0;
+			return;
+		}
 	}
 
 	if (dram_end && (rmem_base < dram_start ||
