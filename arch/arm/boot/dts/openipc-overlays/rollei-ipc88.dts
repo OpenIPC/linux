@@ -1,0 +1,8 @@
+/*
+ * Rollei IPC-88 for the generic EV330 kernel, which boots this tree in place
+ * of its own with fw_setenv dtoverlay rollei-ipc88. A whole tree rather than
+ * an overlay, so that OpenIPC/builder's profile for the camera and the
+ * generic image use the same one.
+ */
+
+#include "ak3918ev330-rollei-ipc88.dts"
