@@ -6,6 +6,7 @@
 #include <linux/bitfield.h>
 #include <linux/clk-provider.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/math64.h>
 #include <linux/of.h>
 #include <linux/rational.h>
@@ -49,6 +50,8 @@
 #define PLL_N			GENMASK(19, 14)
 #define PLL_OD0			GENMASK(13, 11)
 #define PLL_OD1			GENMASK(10, 8)
+#define PLL_STABLE		BIT(3)
+#define PLL_ENABLE		BIT(0)
 
 static struct ingenic_cgu *cgu;
 
@@ -73,6 +76,37 @@ static unsigned long a1_pll_recalc_rate(struct clk_hw *hw,
 
 static const struct clk_ops a1_pll_ops = {
 	.recalc_rate = a1_pll_recalc_rate,
+};
+
+static int a1_vpll_determine_rate(struct clk_hw *hw,
+				  struct clk_rate_request *req)
+{
+	unsigned long step = req->best_parent_rate / 2;
+
+	req->rate = clamp(req->rate, 600000000UL, 1500000000UL);
+	req->rate = DIV_ROUND_CLOSEST(req->rate, step) * step;
+
+	return 0;
+}
+
+static int a1_vpll_set_rate(struct clk_hw *hw, unsigned long rate,
+			    unsigned long parent_rate)
+{
+	void __iomem *reg = cgu->base + CGU_REG_VPLL;
+	u32 ctl = FIELD_PREP(PLL_M, rate / (parent_rate / 2)) |
+		  FIELD_PREP(PLL_N, 1) | FIELD_PREP(PLL_OD0, 2) |
+		  FIELD_PREP(PLL_OD1, 1);
+
+	writel(ctl, reg);
+	writel(ctl | PLL_ENABLE, reg);
+
+	return readl_poll_timeout(reg, ctl, ctl & PLL_STABLE, 10, 10000);
+}
+
+static const struct clk_ops a1_vpll_ops = {
+	.recalc_rate = a1_pll_recalc_rate,
+	.determine_rate = a1_vpll_determine_rate,
+	.set_rate = a1_vpll_set_rate,
 };
 
 static void a1_i2s_calc_m_n_od(const struct ingenic_cgu_pll_info *pll_info,
@@ -121,7 +155,7 @@ static const struct ingenic_cgu_clk_info a1_cgu_clocks[] = {
 	[A1_CLK_VPLL] = {
 		"vpll", CGU_CLK_CUSTOM,
 		.parents = { A1_CLK_EXCLK, -1, -1, -1 },
-		.custom = { &a1_pll_ops },
+		.custom = { &a1_vpll_ops },
 	},
 
 	[A1_CLK_EPLL] = {
@@ -328,6 +362,12 @@ static const struct ingenic_cgu_clk_info a1_cgu_clocks[] = {
 		"hdmi", CGU_CLK_GATE,
 		.parents = { A1_CLK_AHB0, -1, -1, -1 },
 		.gate = { CGU_REG_CLKGR0, 27 },
+	},
+
+	[A1_CLK_HDMILINK] = {
+		"hdmi_link", CGU_CLK_GATE,
+		.parents = { A1_CLK_VDEV, -1, -1, -1 },
+		.gate = { CGU_REG_VDEVCDR, 11 },
 	},
 
 	[A1_CLK_VGA] = {

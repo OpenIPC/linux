@@ -75,5 +75,6 @@
 #define A1_CLK_I2S1R		66
 #define A1_CLK_AIC0		67
 #define A1_CLK_AIC1		68
+#define A1_CLK_HDMILINK		69
 
 #endif /* __DT_BINDINGS_CLOCK_INGENIC_A1_CGU_H__ */
