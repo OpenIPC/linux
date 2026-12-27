@@ -14,11 +14,18 @@
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
+		enable-method = "molchip,fy01-smp";
 
 		cpu@f00 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a7";
 			reg = <0xf00>;
+		};
+
+		cpu@f01 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0xf01>;
 		};
 	};
 
@@ -28,7 +35,11 @@
 			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
 			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
 			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>;
-		/* The CPU's clock: U-Boot leaves its rate in CNTFRQ */
+		/*
+		 * The CPU's clock: U-Boot leaves its rate in CNTFRQ, and
+		 * nothing sets CNTVOFF.
+		 */
+		arm,cpu-registers-not-fw-configured;
 	};
 
 	clk24m: clock-24m {
