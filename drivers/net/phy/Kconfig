@@ -359,6 +359,13 @@ config MICROSEMI_PHY
 	help
 	  Currently supports VSC8514, VSC8530, VSC8531, VSC8540 and VSC8541 PHYs
 
+config MOLCHIP_PHY
+	tristate "Molchip PHYs"
+	default ARCH_MOLCHIP
+	help
+	  Enables support for the 10/100 Ethernet PHY inside Molchip's FY01
+	  (MC6630, MC6830).
+
 config MOTORCOMM_PHY
 	tristate "Motorcomm PHYs"
 	help
