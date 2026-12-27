@@ -642,6 +642,9 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 		}
 		else
 		{
+			if (alt > ARRAY_SIZE(uvc_streaming_comp_descs))
+				return -EINVAL;
+
 			stream->video.altsetting = alt;
 
 			switch (alt) {
@@ -804,6 +807,9 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 	}
 	else
 	{
+		if (alt > ARRAY_SIZE(uvc_streaming_comp_descs))
+			return -EINVAL;
+
 		uvc->video.altsetting = alt;
 
 		switch (alt) {
