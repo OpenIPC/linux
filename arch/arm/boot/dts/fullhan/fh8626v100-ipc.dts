@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * IP cameras with a Fullhan FH8626V100: 64 MiB of DDR2, a SPI NOR flash,
+ * an RMII Ethernet PHY and a 1-bit SD slot
+ *
+ * Copyright (C) 2026 OpenIPC
+ */
+
+/dts-v1/;
+
+#include "fh8626v100.dtsi"
+
+/ {
+	model = "Fullhan FH8626V100 IP camera";
+	compatible = "openipc,fh8626v100-ipc", "fullhan,fh8626v100";
+
+	aliases {
+		ethernet0 = &gmac;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@a0000000 {
+		device_type = "memory";
+		reg = <0xa0000000 0x4000000>;
+	};
+};
+
+&gmac {
+	phy-handle = <&phy>;
+	status = "okay";
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		reset-gpios = <&gpio0 11 GPIO_ACTIVE_LOW>;
+		reset-delay-us = <10000>;
+		reset-post-delay-us = <20000>;
+
+		phy: ethernet-phy@0 {
+			reg = <0>;
+		};
+	};
+};
+
+&i2c0 {
+	pinctrl-0 = <&i2c0_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&pwm {
+	status = "okay";
+};
+
+&sdc0 {
+	pinctrl-0 = <&sdc0_1bit_pins>;
+	pinctrl-names = "default";
+	bus-width = <1>;
+	max-frequency = <50000000>;
+	cap-sd-highspeed;
+	disable-wp;
+	no-1-8-v;
+	status = "okay";
+};
+
+&spi0 {
+	pinctrl-0 = <&spi0_pins>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio1 22 GPIO_ACTIVE_LOW>;
+	num-cs = <1>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		rx-sample-delay-ns = <10>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0x40000>;
+			};
+
+			partition@40000 {
+				label = "env";
+				reg = <0x40000 0x10000>;
+			};
+
+			partition@50000 {
+				compatible = "openipc,uimage-firmware";
+				label = "firmware";
+				reg = <0x50000 0x0>;
+			};
+		};
+	};
+};
+
+&uart0 {
+	pinctrl-0 = <&uart0_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+};
+
+&usb_phy {
+	status = "okay";
+};

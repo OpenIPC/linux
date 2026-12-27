@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Fullhan FH8626V100
+ *
+ * Copyright (C) 2026 OpenIPC
+ */
+
+#include <dt-bindings/clock/fullhan,fh8626v100-pmu.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/reset/fullhan,fh8626v100-pmu.h>
+
+/ {
+	compatible = "fullhan,fh8626v100";
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&intc>;
+
+	aliases {
+		gpio0 = &gpio0;
+		gpio1 = &gpio1;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		mmc0 = &sdc0;
+		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
+		spi0 = &spi0;
+		spi1 = &spi1;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,arm1176jzf-s";
+			reg = <0>;
+		};
+	};
+
+	osc: oscillator {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+		clock-output-names = "osc";
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		intc: interrupt-controller@e0200000 {
+			compatible = "snps,dw-apb-ictl";
+			reg = <0xe0200000 0x1000>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+		};
+
+		gmac: ethernet@e0600000 {
+			compatible = "fullhan,fh8626v100-gmac";
+			reg = <0xe0600000 0x2000>;
+			interrupts = <13>;
+			interrupt-names = "macirq";
+			clocks = <&clk FH8626_CLK_ETH>,
+				 <&clk FH8626_CLK_ETH_RMII>;
+			clock-names = "stmmaceth", "rmii";
+			assigned-clocks = <&clk FH8626_CLK_ETH>;
+			assigned-clock-rates = <50000000>;
+			resets = <&clk FH8626_RST_GMAC>;
+			reset-names = "stmmaceth";
+			fullhan,pmu = <&pmu>;
+			snps,clk-csr = <1>;
+			snps,pbl = <32>;
+			snps,no-pbl-x8;
+			snps,fixed-burst;
+			phy-mode = "rmii";
+			pinctrl-0 = <&rmii_pins>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
+		usb: usb@e0700000 {
+			compatible = "fullhan,fh8626v100-usb";
+			reg = <0xe0700000 0x40000>;
+			interrupts = <27>;
+			clocks = <&clk FH8626_CLK_USB>;
+			clock-names = "otg";
+			phys = <&usb_phy>;
+			phy-names = "usb2-phy";
+			dr_mode = "host";
+			status = "disabled";
+		};
+
+		sdc0: mmc@e2000000 {
+			compatible = "fullhan,fh8626v100-dw-mshc";
+			reg = <0xe2000000 0x1000>;
+			interrupts = <14>;
+			clocks = <&clk FH8626_CLK_AHB>, <&clk FH8626_CLK_SDC0>;
+			clock-names = "biu", "ciu";
+			assigned-clocks = <&clk FH8626_CLK_SDC0>;
+			assigned-clock-rates = <50000000>;
+			resets = <&clk FH8626_RST_SDC0>;
+			reset-names = "reset";
+			fullhan,pmu = <&pmu>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		pmu: system-controller@f0000000 {
+			compatible = "fullhan,fh8626v100-pmu", "syscon",
+				     "simple-mfd";
+			reg = <0xf0000000 0x1000>;
+
+			clk: clock-controller {
+				compatible = "fullhan,fh8626v100-clk";
+				clocks = <&osc>;
+				clock-names = "osc";
+				#clock-cells = <1>;
+				#reset-cells = <1>;
+				/* The timers count before any device probes */
+				assigned-clocks = <&clk FH8626_CLK_TMR0>;
+				assigned-clock-rates = <50000000>;
+			};
+
+			pinctrl: pinctrl {
+				compatible = "fullhan,fh8626v100-pinctrl";
+
+				i2c0_pins: i2c0-pins {
+					pins = "pad52", "pad53";
+					function = "i2c0";
+					bias-disable;
+				};
+
+				rmii_pins: rmii-pins {
+					clk-pins {
+						pins = "pad15";
+						function = "rmii";
+						bias-pull-up;
+						fullhan,drive = <4>;
+					};
+
+					ref-clk-pins {
+						pins = "pad16";
+						function = "rmii";
+						bias-disable;
+						output-enable;
+						fullhan,drive = <4>;
+					};
+
+					mdc-pins {
+						pins = "pad17";
+						function = "rmii";
+						bias-pull-up;
+						fullhan,drive = <4>;
+					};
+
+					rx-pins {
+						pins = "pad22", "pad23", "pad26";
+						function = "rmii";
+						bias-pull-up;
+						fullhan,drive = <0>;
+					};
+
+					tx-pins {
+						pins = "pad18", "pad28", "pad29",
+						       "pad32";
+						function = "rmii";
+						bias-disable;
+						fullhan,drive = <0>;
+					};
+				};
+
+				sdc0_1bit_pins: sdc0-1bit-pins {
+					clk-pins {
+						pins = "pad63";
+						function = "sdc0";
+						bias-disable;
+						fullhan,drive = <4>;
+					};
+
+					data-pins {
+						pins = "pad61", "pad64", "pad65";
+						function = "sdc0";
+						bias-pull-up;
+						fullhan,drive = <0>;
+					};
+				};
+
+				spi0_pins: spi0-pins {
+					clk-pins {
+						pins = "pad56";
+						function = "spi0";
+						bias-disable;
+						fullhan,drive = <4>;
+					};
+
+					tx-pins {
+						pins = "pad57";
+						function = "spi0";
+						bias-disable;
+						fullhan,drive = <0>;
+					};
+
+					rx-pins {
+						pins = "pad60";
+						function = "spi0";
+						bias-pull-up;
+						fullhan,drive = <0>;
+					};
+				};
+
+				uart0_pins: uart0-pins {
+					pins = "pad50", "pad51";
+					function = "uart0";
+					bias-pull-up;
+					fullhan,drive = <0>;
+				};
+			};
+
+			usb_phy: usb-phy {
+				compatible = "fullhan,fh8626v100-usb-phy";
+				clocks = <&clk FH8626_CLK_USB_HCLK>;
+				resets = <&clk FH8626_RST_USB_UTMI>;
+				#phy-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		i2c2: i2c@f0100000 {
+			compatible = "snps,designware-i2c";
+			reg = <0xf0100000 0x100>;
+			interrupts = <11>;
+			clocks = <&clk FH8626_CLK_I2C2>;
+			assigned-clocks = <&clk FH8626_CLK_I2C2>;
+			assigned-clock-rates = <50000000>;
+			clock-frequency = <400000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c0: i2c@f0200000 {
+			compatible = "snps,designware-i2c";
+			reg = <0xf0200000 0x100>;
+			interrupts = <9>;
+			clocks = <&clk FH8626_CLK_I2C0>;
+			assigned-clocks = <&clk FH8626_CLK_I2C0>;
+			assigned-clock-rates = <50000000>;
+			clock-frequency = <400000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		gpio@f0300000 {
+			compatible = "snps,dw-apb-gpio";
+			reg = <0xf0300000 0x100>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			gpio0: gpio-port@0 {
+				compatible = "snps,dw-apb-gpio-port";
+				reg = <0>;
+				ngpios = <32>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				gpio-ranges = <&pinctrl 0 35 4>,
+					      <&pinctrl 4 7 2>,
+					      <&pinctrl 6 41 2>,
+					      <&pinctrl 11 46 4>,
+					      <&pinctrl 15 15 1>,
+					      <&pinctrl 16 22 1>,
+					      <&pinctrl 17 18 1>,
+					      <&pinctrl 18 68 1>,
+					      <&pinctrl 19 0 3>,
+					      <&pinctrl 22 69 3>,
+					      <&pinctrl 25 3 4>,
+					      <&pinctrl 29 64 1>;
+				interrupts = <26>;
+				interrupt-controller;
+				#interrupt-cells = <2>;
+			};
+		};
+
+		pwm: pwm@f0400000 {
+			compatible = "fullhan,fh8626v100-pwm";
+			reg = <0xf0400000 0x1000>;
+			interrupts = <36>;
+			clocks = <&clk FH8626_CLK_PWM>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		spi1: spi@f0500000 {
+			compatible = "snps,dw-apb-ssi";
+			reg = <0xf0500000 0x100>;
+			interrupts = <16>;
+			clocks = <&clk FH8626_CLK_SPI1>;
+			assigned-clocks = <&clk FH8626_CLK_SPI1>;
+			assigned-clock-rates = <100000000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		uart0: serial@f0700000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0xf0700000 0x100>;
+			interrupts = <18>;
+			clocks = <&clk FH8626_CLK_UART0>;
+			clock-names = "baudclk";
+			assigned-clocks = <&clk FH8626_CLK_UART0>;
+			assigned-clock-rates = <16666666>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			status = "disabled";
+		};
+
+		uart1: serial@f0800000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0xf0800000 0x100>;
+			interrupts = <19>;
+			clocks = <&clk FH8626_CLK_UART1>;
+			clock-names = "baudclk";
+			assigned-clocks = <&clk FH8626_CLK_UART1>;
+			assigned-clock-rates = <16666666>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@f0b00000 {
+			compatible = "snps,designware-i2c";
+			reg = <0xf0b00000 0x100>;
+			interrupts = <10>;
+			clocks = <&clk FH8626_CLK_I2C1>;
+			assigned-clocks = <&clk FH8626_CLK_I2C1>;
+			assigned-clock-rates = <50000000>;
+			clock-frequency = <400000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		timer@f0c00000 {
+			compatible = "snps,dw-apb-timer";
+			reg = <0xf0c00000 0x14>;
+			interrupts = <3>;
+			clocks = <&clk FH8626_CLK_TMR0>;
+			clock-names = "timer";
+		};
+
+		timer@f0c00014 {
+			compatible = "snps,dw-apb-timer";
+			reg = <0xf0c00014 0x14>;
+			interrupts = <3>;
+			clocks = <&clk FH8626_CLK_TMR0>;
+			clock-names = "timer";
+		};
+
+		watchdog@f0d00000 {
+			compatible = "snps,dw-wdt";
+			reg = <0xf0d00000 0x100>;
+			interrupts = <2>;
+			clocks = <&clk FH8626_CLK_WDT>;
+			assigned-clocks = <&clk FH8626_CLK_WDT>;
+			assigned-clock-rates = <1000000>;
+		};
+
+		spi0: spi@f0e00000 {
+			compatible = "snps,dw-apb-ssi";
+			reg = <0xf0e00000 0x100>;
+			interrupts = <17>;
+			clocks = <&clk FH8626_CLK_SPI0>;
+			assigned-clocks = <&clk FH8626_CLK_SPI0>;
+			assigned-clock-rates = <100000000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		uart2: serial@f1300000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0xf1300000 0x100>;
+			interrupts = <20>;
+			clocks = <&clk FH8626_CLK_UART2>;
+			clock-names = "baudclk";
+			assigned-clocks = <&clk FH8626_CLK_UART2>;
+			assigned-clock-rates = <16666666>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			status = "disabled";
+		};
+
+		gpio@f4000000 {
+			compatible = "snps,dw-apb-gpio";
+			reg = <0xf4000000 0x100>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			gpio1: gpio-port@0 {
+				compatible = "snps,dw-apb-gpio-port";
+				reg = <0>;
+				ngpios = <32>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				gpio-ranges = <&pinctrl 2 17 1>,
+					      <&pinctrl 6 23 1>,
+					      <&pinctrl 9 26 1>,
+					      <&pinctrl 10 28 2>,
+					      <&pinctrl 14 32 1>,
+					      <&pinctrl 16 50 2>,
+					      <&pinctrl 18 39 2>,
+					      <&pinctrl 20 61 1>,
+					      <&pinctrl 21 56 1>,
+					      <&pinctrl 22 58 1>,
+					      <&pinctrl 24 53 1>,
+					      <&pinctrl 25 52 1>,
+					      <&pinctrl 28 67 1>,
+					      <&pinctrl 29 66 1>,
+					      <&pinctrl 30 65 1>,
+					      <&pinctrl 31 63 1>;
+				interrupts = <40>;
+				interrupt-controller;
+				#interrupt-cells = <2>;
+			};
+		};
+	};
+};
