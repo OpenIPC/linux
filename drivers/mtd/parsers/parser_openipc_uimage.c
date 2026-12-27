@@ -100,13 +100,14 @@ static int parser_openipc_uimage_parse(struct mtd_info *mtd,
 	if (!parts)
 		return -ENOMEM;
 
-	parts[nr_parts].name = "kernel";
-	parts[nr_parts].offset = 0;
-	parts[nr_parts++].size = rootfs_off;
-
+	/* boot, env, firmware, rootfs: root=/dev/mtdblock3 on every U-Boot */
 	parts[nr_parts].name = "rootfs";
 	parts[nr_parts].offset = rootfs_off;
 	parts[nr_parts++].size = data_off - rootfs_off;
+
+	parts[nr_parts].name = "kernel";
+	parts[nr_parts].offset = 0;
+	parts[nr_parts++].size = rootfs_off;
 
 	if (data_off < mtd->size) {
 		parts[nr_parts].name = "rootfs_data";
