@@ -1405,14 +1405,13 @@ struct parts_info *sgs_cis_get_wp_table(void)
 
     tbl = sgs_cis_get_pni();
 
-    part_info = (struct parts_info *)(((u8 *)tbl) + sizeof(struct parts_tbl));
-    count     = tbl->size / sizeof(struct parts_info);
-
     if (!tbl)
     {
-        part_info = NULL;
-        return part_info;
+        return NULL;
     }
+
+    part_info = (struct parts_info *)(((u8 *)tbl) + sizeof(struct parts_tbl));
+    count     = tbl->size / sizeof(struct parts_info);
 
     for (i = 0; i < count; i++)
     {
