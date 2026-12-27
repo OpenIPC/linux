@@ -498,6 +498,12 @@ static const struct phy_config rk3228_phy_cfg[] = {
 	}, { /* sentinel */ },
 };
 
+static const struct phy_config a1_phy_cfg[] = {
+	{ 340000000 },
+	{ 594000000 },
+	{ /* sentinel */ }
+};
+
 /* phy tuning values for an undocumented set of registers */
 static const struct phy_config rk3328_phy_cfg[] = {
 	{	165000000, {
@@ -1315,10 +1321,101 @@ static void inno_hdmi_phy_rk3328_power_off(struct inno_hdmi_phy *inno)
 	inno_write(inno, 0x07, 0);
 }
 
+static int inno_hdmi_phy_a1_init(struct inno_hdmi_phy *inno)
+{
+	inno->chip_version = 1;
+
+	inno_update_bits(inno, 0xb0, RK3328_BANDGAP_ENABLE,
+			 RK3328_BANDGAP_ENABLE);
+	inno_write(inno, 0xcc, 0x0f);
+
+	return 0;
+}
+
+static void inno_hdmi_phy_a1_high_rate(struct inno_hdmi_phy *inno)
+{
+	static const u8 regs[][2] = {
+		{ 0xb3, 0x00 }, { 0xbb, 0xc0 }, { 0xbc, 0xc0 }, { 0xbd, 0xc0 },
+		{ 0xb5, 0x1c }, { 0xb6, 0x1c }, { 0xb7, 0x1c }, { 0xb8, 0x1c },
+		{ 0xbf, 0x2a }, { 0xc0, 0xaa },
+	};
+	unsigned int i;
+
+	inno_write(inno, 0xc5, 0x05);
+	inno_write(inno, 0xc6, 0xdc);
+	inno_write(inno, 0xc7, 0x70);
+	usleep_range(1000, 2000);
+	inno_write(inno, 0xc5, 0x84);
+	usleep_range(1000, 2000);
+	inno_write(inno, 0xc5, 0x04);
+
+	for (i = 0; i < ARRAY_SIZE(regs); i++)
+		inno_write(inno, regs[i][0], regs[i][1]);
+}
+
+static int
+inno_hdmi_phy_a1_power_on(struct inno_hdmi_phy *inno,
+			  const struct post_pll_config *cfg,
+			  const struct phy_config *phy_cfg)
+{
+	u32 v = RK3328_POST_PLL_REFCLK_SEL_TMDS | RK3328_POST_PLL_POWER_DOWN;
+	int ret;
+
+	inno_update_bits(inno, 0xaa, RK3328_POST_PLL_POWER_DOWN,
+			 RK3328_POST_PLL_POWER_DOWN);
+
+	inno_write(inno, 0xac, RK3328_POST_PLL_FB_DIV_7_0(cfg->fbdiv));
+	inno_write(inno, 0xab, RK3328_POST_PLL_FB_DIV_8(cfg->fbdiv) |
+		   RK3328_POST_PLL_PRE_DIV(cfg->prediv));
+	if (cfg->postdiv != 1) {
+		inno_update_bits(inno, 0xad, RK3328_POST_PLL_POST_DIV_MASK,
+				 cfg->postdiv / 2 - 1);
+		v |= RK3328_POST_PLL_POST_DIV_ENABLE;
+	}
+	inno_write(inno, 0xaa, v);
+
+	if (phy_cfg->tmdsclock > 340000000)
+		inno_hdmi_phy_a1_high_rate(inno);
+
+	inno_update_bits(inno, 0xaa, RK3328_POST_PLL_POWER_DOWN, 0);
+	ret = inno_poll(inno, 0xaf, v, v & RK3328_POST_PLL_LOCK_STATUS,
+			1000, 30000);
+	if (ret) {
+		dev_err(inno->dev, "Post-PLL locking failed\n");
+		return ret;
+	}
+
+	inno_write(inno, 0xb4, 0x07);
+	inno_write(inno, 0xbe, 0x70);
+	inno_update_bits(inno, 0xb2, RK3328_TMDS_DRIVER_ENABLE,
+			 RK3328_TMDS_DRIVER_ENABLE);
+
+	inno_update_bits(inno, 0x02, RK3328_PDATA_EN, 0);
+	usleep_range(1000, 2000);
+	inno_update_bits(inno, 0x02, RK3328_PDATA_EN, RK3328_PDATA_EN);
+
+	return 0;
+}
+
+static void inno_hdmi_phy_a1_power_off(struct inno_hdmi_phy *inno)
+{
+	inno_update_bits(inno, 0xb2, RK3328_TMDS_DRIVER_ENABLE, 0);
+	inno_write(inno, 0xbe, 0);
+	inno_update_bits(inno, 0xaa, RK3328_POST_PLL_POWER_DOWN,
+			 RK3328_POST_PLL_POWER_DOWN);
+	inno_write(inno, 0xb4, 0);
+}
+
 static const struct inno_hdmi_phy_ops rk3328_hdmi_phy_ops = {
 	.init = inno_hdmi_phy_rk3328_init,
 	.power_on = inno_hdmi_phy_rk3328_power_on,
 	.power_off = inno_hdmi_phy_rk3328_power_off,
+};
+
+static const struct inno_hdmi_phy_ops a1_hdmi_phy_ops = {
+	.init = inno_hdmi_phy_a1_init,
+	.power_on = inno_hdmi_phy_a1_power_on,
+	.power_off = inno_hdmi_phy_a1_power_off,
 };
 
 static const struct inno_hdmi_phy_drv_data rk3228_hdmi_phy_drv_data = {
@@ -1331,6 +1428,12 @@ static const struct inno_hdmi_phy_drv_data rk3328_hdmi_phy_drv_data = {
 	.ops = &rk3328_hdmi_phy_ops,
 	.clk_ops = &inno_hdmi_phy_rk3328_clk_ops,
 	.phy_cfg_table = rk3328_phy_cfg,
+};
+
+static const struct inno_hdmi_phy_drv_data a1_hdmi_phy_drv_data = {
+	.ops = &a1_hdmi_phy_ops,
+	.clk_ops = &inno_hdmi_phy_rk3328_clk_ops,
+	.phy_cfg_table = a1_phy_cfg,
 };
 
 static const struct regmap_config inno_hdmi_phy_regmap_config = {
@@ -1419,7 +1522,7 @@ static int inno_hdmi_phy_probe(struct platform_device *pdev)
 		return PTR_ERR(inno->regmap);
 
 	/* only the newer rk3328 hdmiphy has an interrupt */
-	inno->irq = platform_get_irq(pdev, 0);
+	inno->irq = platform_get_irq_optional(pdev, 0);
 	if (inno->irq > 0) {
 		ret = devm_request_threaded_irq(inno->dev, inno->irq,
 						inno_hdmi_phy_rk3328_hardirq,
@@ -1461,6 +1564,9 @@ static const struct of_device_id inno_hdmi_phy_of_match[] = {
 	}, {
 		.compatible = "rockchip,rk3328-hdmi-phy",
 		.data = &rk3328_hdmi_phy_drv_data
+	}, {
+		.compatible = "ingenic,a1-hdmi-phy",
+		.data = &a1_hdmi_phy_drv_data
 	}, { /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, inno_hdmi_phy_of_match);
