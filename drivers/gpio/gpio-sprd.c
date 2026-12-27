@@ -5,10 +5,12 @@
  */
 
 #include <linux/bitops.h>
+#include <linux/clk.h>
 #include <linux/gpio/driver.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/spinlock.h>
 
 /* GPIO registers definition */
@@ -24,7 +26,10 @@
 #define SPRD_GPIO_IC		0x24
 #define SPRD_GPIO_INEN		0x28
 
-/* We have 16 banks GPIOs and each bank contain 16 GPIOs */
+/*
+ * We have 16 banks GPIOs and each bank contain 16 GPIOs. On Molchip's SoCs
+ * every bank is a device of its own.
+ */
 #define SPRD_GPIO_BANK_NR	16
 #define SPRD_GPIO_NR		256
 #define SPRD_GPIO_BANK_SIZE	0x80
@@ -76,6 +81,12 @@ static int sprd_gpio_read(struct gpio_chip *chip, unsigned int offset, u16 reg)
 
 static int sprd_gpio_request(struct gpio_chip *chip, unsigned int offset)
 {
+	int ret;
+
+	ret = gpiochip_generic_request(chip, offset);
+	if (ret)
+		return ret;
+
 	sprd_gpio_update(chip, offset, SPRD_GPIO_DMSK, 1);
 	return 0;
 }
@@ -83,6 +94,15 @@ static int sprd_gpio_request(struct gpio_chip *chip, unsigned int offset)
 static void sprd_gpio_free(struct gpio_chip *chip, unsigned int offset)
 {
 	sprd_gpio_update(chip, offset, SPRD_GPIO_DMSK, 0);
+	gpiochip_generic_free(chip, offset);
+}
+
+static int sprd_gpio_get_direction(struct gpio_chip *chip, unsigned int offset)
+{
+	if (sprd_gpio_read(chip, offset, SPRD_GPIO_DIR))
+		return GPIO_LINE_DIRECTION_OUT;
+
+	return GPIO_LINE_DIRECTION_IN;
 }
 
 static int sprd_gpio_direction_input(struct gpio_chip *chip,
@@ -222,6 +242,7 @@ static int sprd_gpio_probe(struct platform_device *pdev)
 {
 	struct gpio_irq_chip *irq;
 	struct sprd_gpio *sprd_gpio;
+	struct clk *clk;
 
 	sprd_gpio = devm_kzalloc(&pdev->dev, sizeof(*sprd_gpio), GFP_KERNEL);
 	if (!sprd_gpio)
@@ -235,16 +256,22 @@ static int sprd_gpio_probe(struct platform_device *pdev)
 	if (IS_ERR(sprd_gpio->base))
 		return PTR_ERR(sprd_gpio->base);
 
+	clk = devm_clk_get_optional_enabled(&pdev->dev, NULL);
+	if (IS_ERR(clk))
+		return dev_err_probe(&pdev->dev, PTR_ERR(clk),
+				     "failed to enable the clock\n");
+
 	raw_spin_lock_init(&sprd_gpio->lock);
 
 	sprd_gpio->chip.label = dev_name(&pdev->dev);
-	sprd_gpio->chip.ngpio = SPRD_GPIO_NR;
+	sprd_gpio->chip.ngpio = (uintptr_t)device_get_match_data(&pdev->dev);
 	sprd_gpio->chip.base = -1;
 	sprd_gpio->chip.parent = &pdev->dev;
 	sprd_gpio->chip.request = sprd_gpio_request;
 	sprd_gpio->chip.free = sprd_gpio_free;
 	sprd_gpio->chip.get = sprd_gpio_get;
 	sprd_gpio->chip.set = sprd_gpio_set;
+	sprd_gpio->chip.get_direction = sprd_gpio_get_direction;
 	sprd_gpio->chip.direction_input = sprd_gpio_direction_input;
 	sprd_gpio->chip.direction_output = sprd_gpio_direction_output;
 
@@ -261,7 +288,8 @@ static int sprd_gpio_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id sprd_gpio_of_match[] = {
-	{ .compatible = "sprd,sc9860-gpio", },
+	{ .compatible = "sprd,sc9860-gpio", .data = (void *)SPRD_GPIO_NR },
+	{ .compatible = "molchip,fy01-gpio", .data = (void *)SPRD_GPIO_BANK_NR },
 	{ /* end of list */ }
 };
 MODULE_DEVICE_TABLE(of, sprd_gpio_of_match);
