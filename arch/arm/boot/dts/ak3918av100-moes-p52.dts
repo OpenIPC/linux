@@ -6,8 +6,8 @@
  * SDK's SQ38_MBM_AK3918AV100N design: the stock firmware's own device tree
  * is "SQ38_MBM_AK3918AV100N(SC3336)_V1.0.03 board", so the in-tree
  * SQ38_MBM_AK3918AV100N_SC3336_V1.0.0.dts is the same family's V1.0.0
- * reference -- with different SD, LED and speaker pads; nothing is taken
- * from it here.
+ * reference -- with different SD, LED and speaker pads; it served as a
+ * cross-check only, no values are taken from it here.
  *
  * This tree builds on the EVB_CBDM_AK3918AV100N description (as
  * ak3918av100-oqo-icf001 does) and overrides only what differs.  Every
@@ -33,7 +33,7 @@
  *   49 / 50       microSD card detect / card power, both active low
  *   55            white LED, active high (majestic whiteLightPin)
  *   65 66         IR-cut coil (stock userspace, majestic nightMode.irCutPin1/2)
- *   69            speaker amplifier enable, active low
+ *   69            speaker amplifier enable, active high
  *   70            photoresistor (SARADC AIN1, the stock day/night sensor)
  *   4 6 7 8       stock motor0 coils (HZF-24BYJ48), stock pwm-pins order
  *   5 9 10 11     stock motor1 coils (HZF-24BYJ48), stock pwm-pins order
@@ -156,9 +156,13 @@
 	};
 };
 
-/* stock: speaker amplifier enable on GPIO 69, active low, output low until
- * the codec powers it (the EVB uses GPIO 37; GPIO69's GPIO function index
- * in the binding header is 2) */
+/* stock: speaker amplifier enable on GPIO 69, active high -- the codec
+ * powers it with the speak-gpios-en = <1> level (inherited from the EVB
+ * dtsi, equal to the stock DTB) and this pull holds the pad low
+ * (amplifier off) until then (the EVB uses GPIO 37; GPIO69's GPIO function
+ * index in the binding header is 2; the vendor ak_pcm driver ignores the
+ * speak-gpios flags cell, so the stock trailing 1 is not a polarity
+ * statement) */
 &speaker_en_pins {
 	anyka,pins = <XGPIO_069>;
 	anyka,function = <XGPIO_069_FUNC_GPIO69>;
