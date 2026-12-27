@@ -304,7 +304,7 @@
 	};
 
 	pdma: dma-controller@13420000 {
-		compatible = "ingenic,a1-dma", "ingenic,x1830-dma";
+		compatible = "ingenic,a1-dma";
 		reg = <0x13420000 0x400>, <0x13421000 0x40>;
 		#dma-cells = <2>;
 		ingenic,reserved-channels = <0x3>;
