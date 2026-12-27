@@ -129,6 +129,73 @@
 			#clock-cells = <1>;
 		};
 
+		gpio0: gpio@1b000000 {
+			compatible = "molchip,fy01-gpio";
+			reg = <0x1b000000 0x1000>;
+			interrupts = <GIC_SPI 20 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_APB_GPIO>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-ranges = <&pinctrl 0 12 16>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		gpio1: gpio@1b100000 {
+			compatible = "molchip,fy01-gpio";
+			reg = <0x1b100000 0x1000>;
+			interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_APB_GPIO>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-ranges = <&pinctrl 0 28 2>,
+				      <&pinctrl 2 31 4>,
+				      <&pinctrl 6 37 1>,
+				      <&pinctrl 7 51 8>,
+				      <&pinctrl 15 61 1>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		gpio2: gpio@1b200000 {
+			compatible = "molchip,fy01-gpio";
+			reg = <0x1b200000 0x1000>;
+			interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_APB_GPIO>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-ranges = <&pinctrl 0 62 16>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		gpio3: gpio@1b300000 {
+			compatible = "molchip,fy01-gpio";
+			reg = <0x1b300000 0x1000>;
+			interrupts = <GIC_SPI 23 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_APB_GPIO>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-ranges = <&pinctrl 0 78 6>,
+				      <&pinctrl 6 5 2>,
+				      <&pinctrl 8 0 5>,
+				      <&pinctrl 13 7 3>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		gpio4: gpio@1b400000 {
+			compatible = "molchip,fy01-gpio";
+			reg = <0x1b400000 0x1000>;
+			interrupts = <GIC_SPI 58 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ap_apb FY01_PERI_APB_GPIO>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-ranges = <&pinctrl 0 10 2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
 		vdu_ahb: syscon@24000000 {
 			compatible = "molchip,fy01-vdu-ahb", "syscon";
 			reg = <0x24000000 0x1000>;

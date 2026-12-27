@@ -735,10 +735,11 @@ config GPIO_SPEAR_SPICS
 
 config GPIO_SPRD
 	tristate "Spreadtrum GPIO support"
-	depends on ARCH_SPRD || COMPILE_TEST
+	depends on ARCH_SPRD || ARCH_MOLCHIP || COMPILE_TEST
 	select GPIOLIB_IRQCHIP
 	help
-	  Say yes here to support Spreadtrum GPIO device.
+	  Say yes here to support Spreadtrum GPIO device. Molchip's FY01 has
+	  the same one.
 
 config GPIO_STP_XWAY
 	bool "XWAY STP GPIOs"
