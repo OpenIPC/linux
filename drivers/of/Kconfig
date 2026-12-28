@@ -24,6 +24,18 @@ config OF_FLATTREE
 	select DTC
 	select LIBFDT
 
+config OF_DTOVERLAY
+	bool "Apply built-in device tree overlays named by dtoverlay="
+	depends on OF_EARLY_FLATTREE
+	help
+	  Builds every overlay (.dtso) and board tree (.dts) in
+	  arch/$(SRCARCH)/boot/dts/openipc-overlays into the kernel.
+	  dtoverlay=name[,name...] on the command line applies them to the
+	  boot device tree before it is unflattened; a board tree, which may
+	  only be the first name, replaces it.
+	  Base device trees are built with symbols (-@). A kernel whose own
+	  dtc predates -@ needs DTOVERLAY_DTC=<a newer dtc> on the make line.
+
 config OF_EARLY_FLATTREE
 	bool
 	select OF_FLATTREE
