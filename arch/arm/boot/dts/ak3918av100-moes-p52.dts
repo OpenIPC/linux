@@ -6,52 +6,20 @@
  * SDK's SQ38_MBM_AK3918AV100N design: the stock firmware's own device tree
  * is "SQ38_MBM_AK3918AV100N(SC3336)_V1.0.03 board", so the in-tree
  * SQ38_MBM_AK3918AV100N_SC3336_V1.0.0.dts is the same family's V1.0.0
- * reference -- with different SD and LED pads (the speaker amplifier pad,
- * GPIO 69 with the same pull and function, is the same); it served as a
+ * reference -- the two differ in the SD and LED pads; it served as a
  * cross-check only, no values are taken from it here.
  *
  * This tree builds on the EVB_CBDM_AK3918AV100N description (as
  * ak3918av100-oqo-icf001 does) and overrides only what differs.  Every
  * value comes from the stock flash DTB (Linux 4.4.282), cross-checked
- * against the stock userspace configs; the per-pin provenance is in the
- * project's docs/moes-p52/PINS.md.
+ * against the stock userspace configs.  Left equal to the EVB: the sensor
+ * reset/pwdn GPIO 19/18 (active low), the MIPI lane order 0 4 1 2 3 5 (the
+ * order oQo's board had to change), microSD data pads, USB, UART0, watchdog.
  *
- * Already equal to the EVB description, left unoverridden:
- *  - the sensor on I2C0 (GPIO 20/21, 312 kHz) at 0x30, reset GPIO 19 and
- *    power-down GPIO 18, both active low;
- *  - the MIPI lane order 0 4 1 2 3 5 (SENSOR_D0 SENSOR_C0 SENSOR_D1
- *    SENSOR_D2 SENSOR_D3 SENSOR_C1 -- the order oQo's board had to
- *    change), no D/N-P swap;
- *  - the microSD data pads (GPIO 31-36), the card power GPIO 50 inverted;
- *  - the USB host, the UART0 console (GPIO 51/52), the watchdog.
- *
- * GPIO map (the Linux number is the pad number):
- *   18 / 19       sensor power-down / reset, both active low
- *   20 21         I2C0 SDA/SCL (sensor)
- *   22            sensor clock (CSI0_SCLK, fast slew per stock)
- *   2             IR LED, active high (majestic nightMode.backlightPin)
- *   26 / 58       green / red status LED, both active low
- *   49 / 50       microSD card detect / card power, both active low
- *   55            white LED, active high (majestic whiteLightPin)
- *   65 66         IR-cut coil (stock userspace, majestic nightMode.irCutPin1/2)
- *   69            speaker amplifier enable, active high
- *   70            photoresistor (SARADC AIN1, the stock day/night sensor)
- *   4 6 7 8       stock motor0 coils (HZF-24BYJ48), stock pwm-pins order
- *   5 9 10 11     stock motor1 coils (HZF-24BYJ48), stock pwm-pins order
- *   51 52         UART0 TXD/RXD (console, 115200)
- *
- * Left unclaimed for userspace, as the stock firmware does: the motors
- * (OpenIPC drives them with gpiostep from /etc/modules, so motor0/motor1
- * stay disabled as in the EVB description; which axis is pan and which is
- * tilt, and the coil order on the pads, do not follow from the dump), the
- * IR-cut coils, the IR and white LEDs, and GPIO 56/98 -- the stock
- * userspace polls both through sysfs (edge both, a key98en flag for 98)
- * but their roles (reset button, PIR, wakeup) do not follow from the dump.
- * The pads the EVB description gives to the features this board does not
- * have (mmc2: 26/58/65-69/98; uart2: 55/56; pwm0: 48; the Ethernet
- * RMII/reset: 0-8/11/24/49) are the motor coils, the LEDs, the IR-cut and
- * the card detect here -- every one of those devices is switched off
- * below.
+ * The userspace-driven pads stay unclaimed, as the stock firmware leaves
+ * them: the motors (OpenIPC drives them with gpiostep from /etc/modules),
+ * the IR and white LEDs, the IR-cut coils and the sysfs-polled inputs
+ * (GPIO 56/98).
  */
 
 /dts-v1/;
@@ -61,11 +29,6 @@
 	model = "Moes P52";
 
 	chosen {
-		/*
-		 * OpenIPC NOR layout; U-Boot's own bootargs replace this, and
-		 * the split layout parser sizes kernel and rootfs from the
-		 * image, not from these numbers.
-		 */
 		bootargs = "console=ttySAK0,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init mem=64M memsize=64M mtdparts=spi0.0:256k(boot),64k(env),2048k(kernel),5120k(rootfs),-(rootfs_data)";
 	};
 };
@@ -89,22 +52,13 @@
 	max-frequency = <50000000>;
 };
 
-/*
- * The EVB's SDIO Wi-Fi host: its pads are the status LEDs (26/58), the
- * white LED (55), the IR-cut coils (65/66) and the card detect (49) here,
- * and its power/reset pins are 98/26.  The radio on this board is an USB
- * ATBM6012B, and the stock DTB leaves mmc2 off.
- */
+/* the EVB's SDIO Wi-Fi host; this board has no SDIO device (the radio is
+ * the USB ATBM6012B) */
 &mmc2 {
 	status = "disabled";
 };
 
-/*
- * The stock DTB leaves the MAC on with the PHY reset on GPIO 9, but GPIO 9
- * is a motor1 coil pad, the RMII pads are the motor0/motor1 coils, the
- * family's default PHY-reset pad (49) is the card detect, and the stock
- * userspace prints "not support eth0 exit": no PHY is wired.
- */
+/* this board has no Ethernet PHY */
 &ethernet {
 	status = "disabled";
 };
@@ -125,15 +79,11 @@
 };
 
 /*
- * The EVB describes its irled/state_led pair through the vendor's
- * "anyka,ak3918av100-leds" binding, for which the OpenIPC kernel has no
- * driver: keep it off and describe the board's two visible LEDs as
- * standard gpio-leds (stock: green GPIO 26 and red GPIO 58, both active
- * low; the stock red LED comes up on).  The IR LED (GPIO 2, active high)
- * and the white LED (GPIO 55, active high) stay unclaimed -- majestic
- * drives them as nightMode.backlightPin and whiteLightPin, like the IR-cut
- * coils (65/66).  Needs CONFIG_LEDS_GPIO=y in the kernel fragment, as
- * ak3918av100-oqo-icf001 does (OpenIPC/builder, the oQo profile).
+ * The EVB's irled/state_led pair uses the vendor's "anyka,ak3918av100-leds"
+ * binding, for which the OpenIPC kernel has no driver: keep it off and
+ * describe the two visible LEDs as standard gpio-leds (stock: green GPIO 26
+ * and red GPIO 58, both active low, red comes up on; the IR/white LEDs and
+ * IR-cut coils stay unclaimed -- majestic drives them).
  */
 &leds {
 	status = "disabled";
@@ -158,12 +108,8 @@
 };
 
 /* stock: speaker amplifier enable on GPIO 69, active high -- the codec
- * powers it with the speak-gpios-en = <1> level (inherited from the EVB
- * dtsi, equal to the stock DTB) and this pull holds the pad low
- * (amplifier off) until then (the EVB uses GPIO 37; GPIO69's GPIO function
- * index in the binding header is 2; the vendor ak_pcm driver ignores the
- * speak-gpios flags cell, so the stock trailing 1 is not a polarity
- * statement) */
+ * drives it with the speak-gpios-en = <1> level (ak_pcm ignores the flags
+ * cell) and this pull holds the pad low (amp off) until then */
 &speaker_en_pins {
 	anyka,pins = <XGPIO_069>;
 	anyka,function = <XGPIO_069_FUNC_GPIO69>;
@@ -188,12 +134,9 @@
 };
 
 /*
- * 27 MiB at 0x81400000: the stock firmware's reserve for this board -- 3 MP
- * SC3336 main + sub stream, JPEG snapshots and audio ran on it.  The EVB
- * dtsi keeps 25.5 MB; oQo measured 35 MiB: enough for 2560x1440 main + sub
- * and for 1920x1080 main + sub with JPEG snapshots, while 2560x1440
- * main + sub + JPEG still fails a VENC pool allocation at 35 MiB.
- * TODO(hardware): this 27 MiB is unverified on a P52 -- if 2304x1296
+ * 27 MiB at 0x81400000: the stock firmware's reserve for this board (3 MP
+ * main + sub, JPEG snapshots and audio ran on it; the EVB dtsi keeps 25.5
+ * MB).  TODO(hardware): this 27 MiB is unverified on a P52 -- if 2304x1296
  * + sub + JPEG fails a VENC/ION pool allocation, raise it to the measured
  * value, the way ak3918av100-oqo-icf001.dts did.
  */
