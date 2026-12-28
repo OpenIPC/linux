@@ -2054,6 +2054,42 @@ static const struct flash_info *spi_nor_match_id(struct spi_nor *nor,
 	return NULL;
 }
 
+/*
+ * A flash that is in no table and has no SFDP: its size from the third byte
+ * of the ID, by the same rule as OpenIPC's U-Boot (openipc_spinor_size()).
+ */
+static const struct flash_info *spi_nor_capacity_info(struct spi_nor *nor,
+						      const u8 *id)
+{
+	struct flash_info *info;
+	u8 cap = id[2];
+
+	if (!memchr_inv(id, 0x00, 3) || !memchr_inv(id, 0xff, 3))
+		return NULL;
+
+	if (cap >= 0x20 && cap <= 0x22)
+		cap -= 6;
+	else if (cap < 0x10 || cap > 0x1c)
+		return NULL;
+
+	info = devm_kzalloc(nor->dev, sizeof(*info), GFP_KERNEL);
+	if (!info)
+		return ERR_PTR(-ENOMEM);
+
+	info->name = devm_kasprintf(nor->dev, GFP_KERNEL, "jedec-%3phN", id);
+	if (!info->name)
+		return ERR_PTR(-ENOMEM);
+
+	info->size = BIT(cap);
+	if (info->size > SZ_16M)
+		info->fixup_flags = SPI_NOR_4B_OPCODES;
+
+	dev_info(nor->dev, "JEDEC ID %3ph is not in the table and has no SFDP: %zu KiB by its ID\n",
+		 id, info->size / SZ_1K);
+
+	return info;
+}
+
 static const struct flash_info *spi_nor_detect(struct spi_nor *nor)
 {
 	const struct flash_info *info;
@@ -2078,7 +2114,12 @@ static const struct flash_info *spi_nor_detect(struct spi_nor *nor)
 		ret = spi_nor_check_sfdp_signature(nor);
 		if (!ret)
 			info = &spi_nor_generic_flash;
+		else
+			info = spi_nor_capacity_info(nor, nor->id);
 	}
+
+	if (IS_ERR(info))
+		return info;
 
 	if (!info) {
 		dev_err(nor->dev, "unrecognized JEDEC id bytes: %*ph\n",
