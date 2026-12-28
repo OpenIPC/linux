@@ -225,7 +225,7 @@ static int fy01_pinconf_set(struct pinctrl_dev *pctldev, unsigned int pin,
 			val = (val & ~FY01_PAD_PULL) | FY01_PAD_PULL_DOWN;
 			break;
 		case PIN_CONFIG_DRIVE_STRENGTH:
-			if (arg < 2 || arg > 16)
+			if (arg < 2 || arg > 16 || arg % 2)
 				return -EINVAL;
 			mask |= FY01_PAD_DRIVE;
 			val &= ~FY01_PAD_DRIVE;
