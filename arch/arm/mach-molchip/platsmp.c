@@ -47,9 +47,13 @@ static int fy01_boot_secondary(unsigned int cpu, struct task_struct *idle)
 	if (ret)
 		return ret;
 
-	regmap_write(fy01_ap_ahb, FY01_CPU1_ADDR,
-		     __pa_symbol(secondary_startup_arm));
-	regmap_set_bits(fy01_ap_ahb, FY01_CPU_CTRL, FY01_CPU_CTRL_ADDR);
+	ret = regmap_write(fy01_ap_ahb, FY01_CPU1_ADDR,
+			   __pa_symbol(secondary_startup_arm));
+	if (ret)
+		return ret;
+	ret = regmap_set_bits(fy01_ap_ahb, FY01_CPU_CTRL, FY01_CPU_CTRL_ADDR);
+	if (ret)
+		return ret;
 	udelay(1);
 
 	return regmap_clear_bits(fy01_ap_ahb, FY01_CPU_RESET,
