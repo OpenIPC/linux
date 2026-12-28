@@ -391,7 +391,7 @@ static int bsp_i2c_wait_idle(const struct bsp_i2c_dev *i2c)
 	dev_err(i2c->dev, "wait idle timeout, RIS: 0x%x, SR: 0x%x\n",
 		val, readl(i2c->base + BSP_I2C_STAT));
 
-	return -EIO;
+	return -ETIMEDOUT;
 }
 
 static void bsp_i2c_set_freq(struct bsp_i2c_dev *i2c)
