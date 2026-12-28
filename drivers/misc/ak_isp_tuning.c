@@ -340,6 +340,19 @@ fail:
 	return ret;
 }
 
+/* @regs is the style's sensor module: a header, then the register list. */
+static int tuning_init_sensor(const u8 *regs, void *scratch,
+			      AK_ISP_SENSOR_CB *sensor)
+{
+	AK_ISP_SENSOR_INIT_PARA init;
+
+	init.num = get_unaligned_le16(regs + 2) /
+		   sizeof(AK_ISP_SENSOR_REG_INFO);
+	init.reg_info = scratch;
+	memcpy(scratch, regs + 4, init.num * sizeof(AK_ISP_SENSOR_REG_INFO));
+	return sensor->sensor_init_func(&init);
+}
+
 int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 		       AK_ISP_SENSOR_CB *sensor, bool initialize_sensor)
 {
@@ -347,7 +360,6 @@ int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 	const struct tuning_module *modules = tuning->modules;
 	unsigned int i, w, offset = STYLE_HEADER_SIZE;
 	unsigned int scratch_size = MAX_SENSOR_REGISTERS * sizeof(AK_ISP_SENSOR_REG_INFO);
-	AK_ISP_SENSOR_INIT_PARA init;
 	void *scratch;
 	int ret = 0, fps = 0;
 
@@ -379,10 +391,7 @@ int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 		offset += modules[i].size;
 	}
 	if (initialize_sensor) {
-		init.num = get_unaligned_le16(data + offset + 2) / sizeof(AK_ISP_SENSOR_REG_INFO);
-		init.reg_info = scratch;
-		memcpy(scratch, data + offset + 4, init.num * sizeof(AK_ISP_SENSOR_REG_INFO));
-		ret = sensor->sensor_init_func(&init);
+		ret = tuning_init_sensor(data + offset, scratch, sensor);
 		if (ret)
 			goto out;
 	}
@@ -391,6 +400,36 @@ int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 		ret = sensor->sensor_timer_func();
 out:
 	kfree(scratch);
+	return ret > 0 || ret == -1 ? -EIO : ret;
+}
+
+/* Load the register list again, and keep the frame rate the sensor had. */
+int ak_isp_tuning_restart_sensor(const struct ak_isp_tuning *tuning,
+				 unsigned int style, AK_ISP_SENSOR_CB *sensor)
+{
+	unsigned int i, offset = STYLE_HEADER_SIZE;
+	void *scratch;
+	int ret, fps = 0;
+
+	if (!tuning->data || style >= tuning->style_count)
+		return -EINVAL;
+	if (!sensor || !sensor->sensor_init_func)
+		return -ENODEV;
+	scratch = kmalloc_array(MAX_SENSOR_REGISTERS,
+				sizeof(AK_ISP_SENSOR_REG_INFO), GFP_KERNEL);
+	if (!scratch)
+		return -ENOMEM;
+	if (sensor->sensor_get_fps_func)
+		fps = sensor->sensor_get_fps_func();
+	for (i = 0; i < MODULE_COUNT; i++)
+		offset += tuning->modules[i].size;
+	ret = tuning_init_sensor(tuning->data + tuning->style_offset[style] +
+				 offset, scratch, sensor);
+	kfree(scratch);
+	if (!ret && fps > 0 && sensor->sensor_set_fps_func)
+		ret = sensor->sensor_set_fps_func(fps);
+	if (!ret && sensor->sensor_timer_func)
+		ret = sensor->sensor_timer_func();
 	return ret > 0 || ret == -1 ? -EIO : ret;
 }
 

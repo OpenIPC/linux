@@ -79,6 +79,7 @@ enum ak_cam_irq_event {
 	AK_CAM_IRQ_LIST_ZERO,
 	AK_CAM_IRQ_ACTIVE_BUSY,
 	AK_CAM_IRQ_STOP_TIMEOUT,
+	AK_CAM_IRQ_SENSOR_RESTART,
 	AK_CAM_IRQ_EVENTS,
 };
 
@@ -133,6 +134,9 @@ struct ak_camera_dev {
 	struct delayed_work awb_work;
 	struct delayed_work ae_work;
 	struct work_struct resume_work;
+	struct delayed_work stall_work;
+	unsigned long last_frame_jf;
+	unsigned int stall_ms;
 	struct mutex stream_lock;
 
 	int stream_ctrl_off;
@@ -173,6 +177,10 @@ struct ak_camera_cam {
 
 #define	ISP_TIMEOUT				(1)	//unit: s
 #define EMPTY_FRAME_NUM			(2)
+
+/* No frame for this long is a stalled sensor; the slowest runs at 2 fps. */
+#define AK_CAM_STALL_MS			2000
+#define AK_CAM_STALL_MAX_MS		60000
 
 
 static const char *ak_cam_driver_description = "AK_Camera";
@@ -225,6 +233,7 @@ static const char * const ak_cam_irq_event_name[AK_CAM_IRQ_EVENTS] = {
 	[AK_CAM_IRQ_LIST_ZERO]	= "list_zero",
 	[AK_CAM_IRQ_ACTIVE_BUSY] = "active_busy",
 	[AK_CAM_IRQ_STOP_TIMEOUT] = "stop_timeout",
+	[AK_CAM_IRQ_SENSOR_RESTART] = "sensor_restart",
 };
 
 /* Caller must not hold pcdev->lock; the videobuf queue path does not. */
@@ -293,6 +302,66 @@ static ssize_t irq_stats_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(irq_stats);
 
+/* Called with the capture just started; may be in atomic context. */
+static void ak_camera_watch_stream(struct ak_camera_dev *pcdev)
+{
+	pcdev->last_frame_jf = jiffies;
+	pcdev->stall_ms = AK_CAM_STALL_MS;
+	schedule_delayed_work(&pcdev->stall_work,
+			      msecs_to_jiffies(AK_CAM_STALL_MS));
+}
+
+/*
+ * A sensor that falls back to its reset state mid-stream is in standby with
+ * its register list gone. The ISP then waits for the rest of a frame that
+ * never comes, and neither a pause and resume of the ISP nor anything short
+ * of closing the device brings the picture back. Reset the sensor and load
+ * its registers again; the ISP picks up at the next frame start.
+ */
+static void ak_camera_stall_work(struct work_struct *work)
+{
+	struct ak_camera_dev *pcdev = container_of(work, struct ak_camera_dev,
+						   stall_work.work);
+	unsigned long flags, last;
+	int ret;
+
+	mutex_lock(&pcdev->stream_lock);
+	if (!pcdev->stream_active || !pcdev->icd || !ispdrv_is_continuous())
+		goto unlock;
+
+	spin_lock_irqsave(&pcdev->lock, flags);
+	last = pcdev->last_frame_jf;
+	spin_unlock_irqrestore(&pcdev->lock, flags);
+	if (time_before(jiffies, last + msecs_to_jiffies(AK_CAM_STALL_MS))) {
+		pcdev->stall_ms = AK_CAM_STALL_MS;
+		goto rearm;
+	}
+
+	/* No frames means no new 3A work; let the last one leave the bus. */
+	cancel_delayed_work_sync(&pcdev->awb_work);
+	cancel_delayed_work_sync(&pcdev->ae_work);
+
+	ret = v4l2_subdev_call(soc_camera_to_subdev(pcdev->icd), core, init, 0);
+	if (!ret || ret == -ENOIOCTLCMD)
+		ret = ak_isp_restart_sensor();
+
+	spin_lock_irqsave(&pcdev->lock, flags);
+	ak_cam_irq_note(pcdev, AK_CAM_IRQ_SENSOR_RESTART);
+	spin_unlock_irqrestore(&pcdev->lock, flags);
+	dev_warn(pcdev->icd->parent,
+		 "no frame for %u ms, sensor restarted (%d); counted as sensor_restart in irq_stats\n",
+		 jiffies_to_msecs(jiffies - last), ret);
+
+	/* Do not hammer a sensor that is gone for good. */
+	pcdev->stall_ms = min_t(unsigned int, pcdev->stall_ms * 2,
+				AK_CAM_STALL_MAX_MS);
+rearm:
+	schedule_delayed_work(&pcdev->stall_work,
+			      msecs_to_jiffies(pcdev->stall_ms));
+unlock:
+	mutex_unlock(&pcdev->stream_lock);
+}
+
 static void ak_camera_resume_work(struct work_struct *work)
 {
 	struct ak_camera_dev *pcdev = container_of(work,
@@ -307,6 +376,7 @@ static void ak_camera_resume_work(struct work_struct *work)
 		spin_lock_irqsave(&pcdev->lock, flags);
 		pcdev->stream_active = 1;
 		spin_unlock_irqrestore(&pcdev->lock, flags);
+		ak_camera_watch_stream(pcdev);
 	}
 	mutex_unlock(&pcdev->stream_lock);
 }
@@ -318,6 +388,7 @@ static void ak_camera_stop_streaming(struct ak_camera_dev *pcdev)
 
 	/* A queued restart must not race this teardown and re-enable the ISP. */
 	cancel_work_sync(&pcdev->resume_work);
+	cancel_delayed_work_sync(&pcdev->stall_work);
 
 	mutex_lock(&pcdev->stream_lock);
 	spin_lock_irqsave(&pcdev->lock, flags);
@@ -690,6 +761,7 @@ static int queue_continous_mode(struct videobuf_buffer *vb, struct ak_camera_dev
 			//printk(KERN_ERR "%s start capture\n", __func__);
 			ispdrv_vi_start_capturing();
 			pcdev->stream_active = 1;
+			ak_camera_watch_stream(pcdev);
 		} else {
 			/* ispdrv_set_isp_resume() sleeps; buf_queue holds irqlock. */
 			schedule_work(&pcdev->resume_work);
@@ -1000,6 +1072,7 @@ static irqreturn_t ak_camera_dma_irq(int channel, void *data)
 //		goto out;
 	}
 
+	pcdev->last_frame_jf = jiffies;
 	ispdrv_irq_work();
 	if (pcdev->list_state == LIST_ZERO)
 	{
@@ -2376,6 +2449,7 @@ static int ak_camera_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&pcdev->awb_work, isp_awb_work);
 	INIT_DELAYED_WORK(&pcdev->ae_work, isp_ae_work);
 	INIT_WORK(&pcdev->resume_work, ak_camera_resume_work);
+	INIT_DELAYED_WORK(&pcdev->stall_work, ak_camera_stall_work);
 //	pcdev->res = res;
 	pcdev->clk = clk;
 	pcdev->pool_bytes = pool_bytes;
@@ -2512,6 +2586,7 @@ static int ak_camera_remove(struct platform_device *pdev)
 	soc_camera_host_unregister(soc_host);
 
 	cancel_work_sync(&pcdev->resume_work);
+	cancel_delayed_work_sync(&pcdev->stall_work);
 	cancel_delayed_work_sync(&pcdev->awb_work);
 	cancel_delayed_work_sync(&pcdev->ae_work);
 	free_irq(pcdev->irq, pcdev);

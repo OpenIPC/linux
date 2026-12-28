@@ -22,6 +22,8 @@ int ak_isp_tuning_load(struct device *dev, const char *dir,
 		      unsigned int sensor_id, struct ak_isp_tuning *tuning);
 int ak_isp_tuning_apply(const struct ak_isp_tuning *tuning, unsigned int style,
 		       AK_ISP_SENSOR_CB *sensor, bool initialize_sensor);
+int ak_isp_tuning_restart_sensor(const struct ak_isp_tuning *tuning,
+				 unsigned int style, AK_ISP_SENSOR_CB *sensor);
 void ak_isp_tuning_free(struct ak_isp_tuning *tuning);
 
 #endif
