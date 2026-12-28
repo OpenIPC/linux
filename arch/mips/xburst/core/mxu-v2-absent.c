@@ -1,11 +1,15 @@
 /*
  * mxu-v2-ex.obj turns on MXU2 (COP2) for a task when the fuses allow it, and
- * never checks that the core has the unit. The T23N does not: Config1.C2 is
- * clear and Status.CU2 does not hold a 1. The object then runs a COP2
- * instruction in kernel mode to load the registers, so one MXU2 instruction
- * in any program, root or not, takes the camera down.
+ * never checks that the core has the unit. On the T23N cameras measured it is
+ * absent: Config1.C2 is clear on both, and on the one where it was tried,
+ * Status.CU2 does not hold a 1. The object then runs a COP2 instruction in
+ * kernel mode to load the registers, so one MXU2 instruction in any program,
+ * root or not, takes the camera down.
  *
- * When CU2 does not stick, take the trap first and send SIGILL.
+ * When CU2 does not stick, take the trap first and send SIGILL. Try it only
+ * after the object's own device_initcall: on the T23 that writes a key to
+ * 0x12221010, and it is not known whether the key enables the unit on some
+ * other grade.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published
@@ -51,4 +55,4 @@ static int __init mxu2_absent_init(void)
 	/* Above the object's 0, so that it never sees the trap. */
 	return cu2_notifier(mxu2_absent_call, 1);
 }
-early_initcall(mxu2_absent_init);
+late_initcall(mxu2_absent_init);
