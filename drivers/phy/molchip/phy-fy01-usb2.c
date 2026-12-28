@@ -71,30 +71,38 @@ static int fy01_usb2_power_on(struct phy *phy)
 	u32 val;
 	int ret;
 
-	regmap_clear_bits(usb2->ahb, AHB_USB_BIST(n), AHB_USB_BIST_EN);
+	ret = regmap_clear_bits(usb2->ahb, AHB_USB_BIST(n), AHB_USB_BIST_EN);
+	if (ret)
+		return ret;
 
-	regmap_update_bits(usb2->ana, ANA_USB_PARA(n),
-			   ANA_USB_PARA_2_0 | ANA_USB_PARA_6_4 |
-			   ANA_USB_PARA_LS_SLOW_EN | ANA_USB_PARA_LS_SLOW,
-			   FIELD_PREP(ANA_USB_PARA_2_0, 1) |
-			   FIELD_PREP(ANA_USB_PARA_6_4, 2) |
-			   ANA_USB_PARA_LS_SLOW);
+	ret = regmap_update_bits(usb2->ana, ANA_USB_PARA(n),
+				 ANA_USB_PARA_2_0 | ANA_USB_PARA_6_4 |
+				 ANA_USB_PARA_LS_SLOW_EN | ANA_USB_PARA_LS_SLOW,
+				 FIELD_PREP(ANA_USB_PARA_2_0, 1) |
+				 FIELD_PREP(ANA_USB_PARA_6_4, 2) |
+				 ANA_USB_PARA_LS_SLOW);
+	if (ret)
+		return ret;
 
-	regmap_update_bits(usb2->ana, ANA_USB_DIG(n),
-			   ANA_USB_DIG_SQU_DELAY | ANA_USB_DIG_DIS_INV |
-			   ANA_USB_DIG_CLK_INV | ANA_USB_DIG_HOST |
-			   ANA_USB_DIG_DIS_UPDATE | ANA_USB_DIG_21_19,
-			   FIELD_PREP(ANA_USB_DIG_SQU_DELAY, 7) |
-			   ANA_USB_DIG_HOST |
-			   FIELD_PREP(ANA_USB_DIG_21_19, 2));
+	ret = regmap_update_bits(usb2->ana, ANA_USB_DIG(n),
+				 ANA_USB_DIG_SQU_DELAY | ANA_USB_DIG_DIS_INV |
+				 ANA_USB_DIG_CLK_INV | ANA_USB_DIG_HOST |
+				 ANA_USB_DIG_DIS_UPDATE | ANA_USB_DIG_21_19,
+				 FIELD_PREP(ANA_USB_DIG_SQU_DELAY, 7) |
+				 ANA_USB_DIG_HOST |
+				 FIELD_PREP(ANA_USB_DIG_21_19, 2));
+	if (ret)
+		return ret;
 
 	val = FIELD_PREP(ANA_USB_PHY_10_8, 7);
 	if (usb2->eco)
 		val |= ANA_USB_PHY_POWER | FIELD_PREP(ANA_USB_PHY_ENHANCE, 3);
-	regmap_update_bits(usb2->ana, ANA_USB_PHY(n),
-			   ANA_USB_PHY_ENHANCE | ANA_USB_PHY_6_4 |
-			   ANA_USB_PHY_10_8 | ANA_USB_PHY_14 |
-			   (usb2->eco ? ANA_USB_PHY_POWER : 0), val);
+	ret = regmap_update_bits(usb2->ana, ANA_USB_PHY(n),
+				 ANA_USB_PHY_ENHANCE | ANA_USB_PHY_6_4 |
+				 ANA_USB_PHY_10_8 | ANA_USB_PHY_14 |
+				 (usb2->eco ? ANA_USB_PHY_POWER : 0), val);
+	if (ret)
+		return ret;
 
 	ret = reset_control_assert(port->utmi_rst);
 	if (ret)
@@ -104,8 +112,16 @@ static int fy01_usb2_power_on(struct phy *phy)
 	return reset_control_deassert(port->utmi_rst);
 }
 
+static int fy01_usb2_power_off(struct phy *phy)
+{
+	struct fy01_usb2_port *port = phy_get_drvdata(phy);
+
+	return reset_control_assert(port->utmi_rst);
+}
+
 static const struct phy_ops fy01_usb2_ops = {
 	.power_on = fy01_usb2_power_on,
+	.power_off = fy01_usb2_power_off,
 	.owner = THIS_MODULE,
 };
 
@@ -160,11 +176,17 @@ static int fy01_usb2_probe(struct platform_device *pdev)
 	usb2->eco = id == APB_CHIP_ID_ECO;
 
 	/* For both ports */
-	regmap_update_bits(usb2->ana, ANA_USB_CFG, ANA_USB_CFG_14_12,
-			   FIELD_PREP(ANA_USB_CFG_14_12, 6));
-	regmap_clear_bits(usb2->ana, ANA_USB_R45, ANA_USB_R45_TUNE);
+	ret = regmap_update_bits(usb2->ana, ANA_USB_CFG, ANA_USB_CFG_14_12,
+				 FIELD_PREP(ANA_USB_CFG_14_12, 6));
+	if (ret)
+		return ret;
+	ret = regmap_clear_bits(usb2->ana, ANA_USB_R45, ANA_USB_R45_TUNE);
+	if (ret)
+		return ret;
 	usleep_range(1000, 1100);
-	regmap_set_bits(usb2->ana, ANA_USB_R45, ANA_USB_R45_TUNE);
+	ret = regmap_set_bits(usb2->ana, ANA_USB_R45, ANA_USB_R45_TUNE);
+	if (ret)
+		return ret;
 
 	for (i = 0; i < FY01_USB2_PORTS; i++) {
 		struct fy01_usb2_port *port = &usb2->ports[i];
