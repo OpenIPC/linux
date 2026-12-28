@@ -6,7 +6,8 @@
  * SDK's SQ38_MBM_AK3918AV100N design: the stock firmware's own device tree
  * is "SQ38_MBM_AK3918AV100N(SC3336)_V1.0.03 board", so the in-tree
  * SQ38_MBM_AK3918AV100N_SC3336_V1.0.0.dts is the same family's V1.0.0
- * reference -- with different SD, LED and speaker pads; it served as a
+ * reference -- with different SD and LED pads (the speaker amplifier pad,
+ * GPIO 69 with the same pull and function, is the same); it served as a
  * cross-check only, no values are taken from it here.
  *
  * This tree builds on the EVB_CBDM_AK3918AV100N description (as
@@ -189,10 +190,12 @@
 /*
  * 27 MiB at 0x81400000: the stock firmware's reserve for this board -- 3 MP
  * SC3336 main + sub stream, JPEG snapshots and audio ran on it.  The EVB
- * dtsi keeps 25.5 MB; oQo measured 35 MiB for its 5 MP-class 1440p
- * main + sub + JPEG case.  If 2304x1296 + sub + JPEG fails a VENC/ION pool
- * allocation here, raise this to the measured value on hardware, the way
- * ak3918av100-oqo-icf001.dts did.
+ * dtsi keeps 25.5 MB; oQo measured 35 MiB: enough for 2560x1440 main + sub
+ * and for 1920x1080 main + sub with JPEG snapshots, while 2560x1440
+ * main + sub + JPEG still fails a VENC pool allocation at 35 MiB.
+ * TODO(hardware): this 27 MiB is unverified on a P52 -- if 2304x1296
+ * + sub + JPEG fails a VENC/ION pool allocation, raise it to the measured
+ * value, the way ak3918av100-oqo-icf001.dts did.
  */
 &dma_reserved {
 	size = <0x1b00000>;
