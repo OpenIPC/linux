@@ -531,9 +531,6 @@ static int spinand_read_from_cache_op(struct spinand_device *spinand,
 	else
 		rdesc->info.op_tmpl->data.ecc = false;
 
-	if (spinand->flags & SPINAND_HAS_READ_PLANE_SELECT_BIT)
-		column |= req->pos.plane << fls(nanddev_page_size(nand));
-
 	while (nbytes) {
 		ret = spi_mem_dirmap_read(rdesc, column, nbytes, buf);
 		if (ret < 0)
@@ -624,9 +621,6 @@ static int spinand_write_to_cache_op(struct spinand_device *spinand,
 		wdesc->info.op_tmpl->data.ecc = true;
 	else
 		wdesc->info.op_tmpl->data.ecc = false;
-
-	if (spinand->flags & SPINAND_HAS_PROG_PLANE_SELECT_BIT)
-		column |= req->pos.plane << fls(nanddev_page_size(nand));
 
 	while (nbytes) {
 		ret = spi_mem_dirmap_write(wdesc, column, nbytes, buf);
@@ -1302,7 +1296,11 @@ static int spinand_create_dirmap(struct spinand_device *spinand,
 		spinand->cont_read_possible = false;
 	}
 
-	/* The plane number is passed in MSB just above the column address */
+	/*
+	 * The plane number is passed in MSB just above the column address.
+	 * Every access goes through the dirmap, so this is the only place for
+	 * it, whether or not the chip has a SPINAND_HAS_*_PLANE_SELECT_BIT.
+	 */
 	info.offset = plane << fls(nand->memorg.pagesize);
 
 	/* Write descriptor */
