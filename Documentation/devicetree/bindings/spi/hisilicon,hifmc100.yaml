@@ -81,6 +81,7 @@ properties:
           - hisilicon,hi3516ev200-fmc
           - hisilicon,hi3516ev300-fmc
           - hisilicon,hi3518ev200-fmc
+          - hisilicon,hi3519v101-fmc
           - hisilicon,hi3536dv100-fmc
       - const: hisilicon,hifmc100
 
