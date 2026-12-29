@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/i2c/hisilicon,hi3516cv200-i2c.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: HiSilicon Hi3516CV200 and Hi3519V101 I2C Controller
+
+maintainers:
+  - Dmitry Ilyin <6576495+widgetii@users.noreply.github.com>
+
+description:
+  The I2C controller of the HiSilicon camera SoCs that came before the one in
+  hisilicon,hibvt-i2c.yaml. Its registers resemble those of a DesignWare
+  controller, at other offsets.
+
+allOf:
+  - $ref: /schemas/i2c/i2c-controller.yaml#
+
+properties:
+  compatible:
+    oneOf:
+      - enum:
+          - hisilicon,hi3516cv200-i2c
+          - hisilicon,hi3519v101-i2c
+      - items:
+          - const: hisilicon,hi3516av100-i2c
+          - const: hisilicon,hi3516cv200-i2c
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  clock-frequency:
+    default: 100000
+    maximum: 400000
+
+  interrupts:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - clocks
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/hi3519-clock.h>
+    i2c@12110000 {
+        compatible = "hisilicon,hi3519v101-i2c";
+        reg = <0x12110000 0x100>;
+        clocks = <&crg HI3519_I2C_CLK>;
+        clock-frequency = <100000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+    };
