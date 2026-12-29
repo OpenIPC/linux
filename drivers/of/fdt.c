@@ -25,6 +25,8 @@
 
 #include <asm/page.h>
 
+#include "dtoverlay.h"
+
 char *of_fdt_get_string(struct boot_param_header *blob, u32 offset)
 {
 	return ((char *)blob) +
@@ -698,6 +700,15 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 	return 1;
 }
 
+static void __init of_dtoverlay(void)
+{
+	void *dt = of_dtoverlay_apply(initial_boot_params,
+				      early_init_dt_alloc_memory_arch);
+
+	if (dt)
+		initial_boot_params = dt;
+}
+
 /**
  * unflatten_device_tree - create tree of device_nodes from flat blob
  *
@@ -708,6 +719,7 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
  */
 void __init unflatten_device_tree(void)
 {
+	of_dtoverlay();
 	__unflatten_device_tree(initial_boot_params, &of_allnodes,
 				early_init_dt_alloc_memory_arch);
 
