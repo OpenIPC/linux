@@ -131,6 +131,106 @@ ATTRIBUTE_GROUPS(i2c);
  * needed by those system calls and by this SMBus interface.
  */
 
+/*
+ * The I2C device interface of the HiSilicon Hi3516CV200 and Hi3516AV100 SDK
+ * kernels. Their sensor libraries set the widths with two extra ioctls; from
+ * then on the file descriptor follows the SDK's rules instead of the usual
+ * ones: the slave address has 8 bits, registers and data are little endian in
+ * the buffer although they go out high byte first, and read() finds the
+ * register to read where it puts the data.
+ */
+#define HISI_16BIT_REG		0x0709
+#define HISI_16BIT_DATA		0x070a
+
+/* client->flags, unused by the I2C core */
+#define HISI_CLIENT_SDK		0x0100
+#define HISI_CLIENT_REG16	0x0200
+#define HISI_CLIENT_DATA16	0x0400
+
+static bool i2cdev_hisi_sdk(const struct i2c_client *client)
+{
+	return IS_ENABLED(CONFIG_I2C_CHARDEV_HISI) &&
+	       (client->flags & HISI_CLIENT_SDK);
+}
+
+static int i2cdev_hisi_set_width(struct i2c_client *client, unsigned int cmd,
+				 bool wide)
+{
+	unsigned short flag = cmd == HISI_16BIT_REG ? HISI_CLIENT_REG16 :
+						      HISI_CLIENT_DATA16;
+
+	client->flags |= HISI_CLIENT_SDK;
+	if (wide)
+		client->flags |= flag;
+	else
+		client->flags &= ~flag;
+	return 0;
+}
+
+static ssize_t i2cdev_hisi_read(struct i2c_client *client, char __user *ubuf,
+				size_t count)
+{
+	unsigned int reg_len = client->flags & HISI_CLIENT_REG16 ? 2 : 1;
+	unsigned int len = client->flags & HISI_CLIENT_DATA16 ? 2 : 1;
+	u8 reg[2], data[2];
+	struct i2c_msg msgs[2] = {
+		{ .addr = client->addr >> 1, .len = reg_len, .buf = reg },
+		{ .addr = client->addr >> 1, .len = len, .buf = data,
+		  .flags = I2C_M_RD },
+	};
+	int ret;
+
+	if (copy_from_user(reg, ubuf, reg_len))
+		return -EFAULT;
+	if (reg_len == 2)
+		swap(reg[0], reg[1]);
+
+	ret = i2c_transfer(client->adapter, msgs, 2);
+	if (ret < 0)
+		return ret;
+	if (ret != 2)
+		return -EIO;
+
+	if (len == 2)
+		swap(data[0], data[1]);
+	/* like the SDK: the widths count, not the length the caller gave */
+	if (copy_to_user(ubuf, data, len))
+		return -EFAULT;
+	return count;
+}
+
+static ssize_t i2cdev_hisi_write(struct i2c_client *client,
+				 const char __user *ubuf, size_t count)
+{
+	unsigned int reg_len = client->flags & HISI_CLIENT_REG16 ? 2 : 1;
+	unsigned int len = client->flags & HISI_CLIENT_DATA16 ? 2 : 1;
+	u8 buf[4];
+	struct i2c_msg msg = {
+		.addr = client->addr >> 1, .len = reg_len + len, .buf = buf,
+	};
+	int ret;
+
+	if (count < msg.len)
+		return -EINVAL;
+	if (copy_from_user(buf, ubuf, msg.len))
+		return -EFAULT;
+	if (reg_len == 2)
+		swap(buf[0], buf[1]);
+	if (len == 2)
+		swap(buf[reg_len], buf[reg_len + 1]);
+
+	ret = i2c_transfer(client->adapter, &msg, 1);
+	if (ret < 0)
+		return ret;
+	return ret == 1 ? count : -EIO;
+}
+
+/* An 8-bit address is only good for the SDK's rules. */
+static bool i2cdev_addr_ok(const struct i2c_client *client)
+{
+	return (client->flags & I2C_M_TEN) || client->addr <= 0x7f;
+}
+
 static ssize_t i2cdev_read(struct file *file, char __user *buf, size_t count,
 		loff_t *offset)
 {
@@ -142,6 +242,11 @@ static ssize_t i2cdev_read(struct file *file, char __user *buf, size_t count,
 	/* Adapter must support I2C transfers */
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
 		return -EOPNOTSUPP;
+
+	if (i2cdev_hisi_sdk(client))
+		return i2cdev_hisi_read(client, buf, count);
+	if (!i2cdev_addr_ok(client))
+		return -EINVAL;
 
 	if (count > 8192)
 		count = 8192;
@@ -170,6 +275,11 @@ static ssize_t i2cdev_write(struct file *file, const char __user *buf,
 	/* Adapter must support I2C transfers */
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
 		return -EOPNOTSUPP;
+
+	if (i2cdev_hisi_sdk(client))
+		return i2cdev_hisi_write(client, buf, count);
+	if (!i2cdev_addr_ok(client))
+		return -EINVAL;
 
 	if (count > 8192)
 		count = 8192;
@@ -323,6 +433,9 @@ static noinline int i2cdev_ioctl_smbus(struct i2c_client *client,
 	union i2c_smbus_data temp = {};
 	int datasize, res;
 
+	if (!i2cdev_addr_ok(client))
+		return -EINVAL;
+
 	if ((size != I2C_SMBUS_BYTE) &&
 	    (size != I2C_SMBUS_QUICK) &&
 	    (size != I2C_SMBUS_BYTE_DATA) &&
@@ -409,7 +522,8 @@ static long i2cdev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case I2C_SLAVE:
 	case I2C_SLAVE_FORCE:
 		if ((arg > 0x3ff) ||
-		    (((client->flags & I2C_M_TEN) == 0) && arg > 0x7f))
+		    (((client->flags & I2C_M_TEN) == 0) &&
+		     arg > (IS_ENABLED(CONFIG_I2C_CHARDEV_HISI) ? 0xfe : 0x7f)))
 			return -EINVAL;
 		if (cmd == I2C_SLAVE && i2cdev_check_addr(client->adapter, arg))
 			return -EBUSY;
@@ -435,6 +549,11 @@ static long i2cdev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		else
 			client->flags &= ~I2C_CLIENT_PEC;
 		return 0;
+	case HISI_16BIT_REG:
+	case HISI_16BIT_DATA:
+		if (!IS_ENABLED(CONFIG_I2C_CHARDEV_HISI))
+			return -ENOTTY;
+		return i2cdev_hisi_set_width(client, cmd, arg);
 	case I2C_FUNCS:
 		funcs = i2c_get_functionality(client->adapter);
 		return put_user(funcs, (unsigned long __user *)arg);
@@ -532,6 +651,11 @@ static long compat_i2cdev_ioctl(struct file *file, unsigned int cmd, unsigned lo
 	struct i2c_client *client = file->private_data;
 	unsigned long funcs;
 	switch (cmd) {
+	case HISI_16BIT_REG:
+	case HISI_16BIT_DATA:
+		if (!IS_ENABLED(CONFIG_I2C_CHARDEV_HISI))
+			return -ENOTTY;
+		return i2cdev_hisi_set_width(client, cmd, arg);
 	case I2C_FUNCS:
 		funcs = i2c_get_functionality(client->adapter);
 		return put_user(funcs, (compat_ulong_t __user *)arg);
