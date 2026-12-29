@@ -20,6 +20,129 @@
 	compatible = "hisilicon,hi3519v101";
 
 	soc {
+		fmc: spi@10000000 {
+			compatible = "hisilicon,hi3519v101-fmc",
+				     "hisilicon,hifmc100";
+			reg = <0x10000000 0x1000>, <0x14000000 0x10000>;
+			reg-names = "control", "memory";
+			clocks = <&crg HI3519_FMC_CLK>;
+			assigned-clocks = <&crg HI3519_FMC_CLK>;
+			assigned-clock-rates = <24000000>;
+			resets = <&crg 0xc0 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
+		 * Media blocks. No driver in this tree uses these nodes: they
+		 * are for the vendor SDK modules (openhisilicon, hi3519v101),
+		 * which look up their registers and interrupts here. Values
+		 * are those of the vendor's 3.18.20 device tree. The osal node
+		 * is what starts the SDK's memory allocator and device bus;
+		 * every other SDK module depends on it.
+		 */
+		osal: osal {
+			compatible = "hisilicon,osal";
+		};
+
+		media_sys: sys@12020000 {
+			compatible = "hisilicon,hi35xx_sys";
+			reg = <0x12020000 0x10000>, <0x12060000 0x10000>,
+			      <0x12030000 0x10000>;
+			reg-names = "sys", "ddr", "misc";
+		};
+
+		mipi: mipi@11300000 {
+			compatible = "hisilicon,hi35xx_mipi";
+			reg = <0x11300000 0x10000>;
+			interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 29 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "mipi0", "mipi1";
+		};
+
+		isp: isp {
+			compatible = "hisilicon,hi35xx_isp";
+			interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 31 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "isp0", "isp1";
+		};
+
+		viu: viu@11380000 {
+			compatible = "hisilicon,hi35xx_viu";
+			reg = <0x11380000 0x70000>, <0x11480000 0x70000>;
+			reg-names = "viu0", "viu1";
+			interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 31 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "viu0", "viu1";
+		};
+
+		vou: vou@11000000 {
+			compatible = "hisilicon,hi35xx_vou";
+			reg = <0x11000000 0x20000>;
+			interrupts = <GIC_SPI 27 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		tde: tde@11100000 {
+			compatible = "hisilicon,hi35xx_tde";
+			reg = <0x11100000 0x10000>;
+			interrupts = <GIC_SPI 34 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		fisheye: fisheye@11110000 {
+			compatible = "hisilicon,hi35xx_fisheye";
+			reg = <0x11110000 0x10000>;
+			interrupts = <GIC_SPI 48 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		vgs: vgs@11120000 {
+			compatible = "hisilicon,hi35xx_vgs";
+			reg = <0x11120000 0x10000>;
+			interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		vpss: vpss@11180000 {
+			compatible = "hisilicon,hi35xx_vpss";
+			reg = <0x11180000 0x10000>;
+			interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 32 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "viu0", "vpss";
+		};
+
+		vedu: vedu@11280000 {
+			compatible = "hisilicon,hi35xx_vedu";
+			reg = <0x11280000 0x10000>;
+			interrupts = <GIC_SPI 37 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		jpege: jpege@11200000 {
+			compatible = "hisilicon,hi35xx_jpege";
+			reg = <0x11200000 0x10000>;
+			interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		aiao: aiao@11080000 {
+			compatible = "hisilicon,hi35xx_aiao";
+			reg = <0x11080000 0x3000>;
+			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		ive: ive@11040000 {
+			compatible = "hisilicon,hi35xx_ive";
+			reg = <0x11040000 0x10000>;
+			interrupts = <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		pwm: pwm@12130000 {
+			compatible = "hisilicon,pwm";
+			reg = <0x12130000 0x10000>;
+		};
+
+		piris: piris@12145000 {
+			compatible = "hisilicon,piris";
+			reg = <0x12145000 0x1000>;
+		};
+
 		/* HiGMAC at 0x10050000 — the mainline driver
 		 * (drivers/net/ethernet/hisilicon/hisi_higmac.c) matches
 		 * "hisilicon,hi3519v101-gmac". MDIO bus is a child node;
