@@ -24,5 +24,6 @@
 #define HI3519_USB2_BUS_CLK		16
 #define HI3519_USB2_PORT_CLK		17
 #define HI3519_USB3_CLK			18
+#define HI3519_I2C_CLK			19
 
 #endif	/* __DTS_HI3519_CLOCK_H */

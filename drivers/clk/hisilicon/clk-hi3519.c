@@ -23,6 +23,8 @@
 #define HI3519_FIXED_300M	72
 #define HI3519_FIXED_400M	73
 #define HI3519_FMC_MUX		74
+#define HI3519_SYSAXI_MUX	75
+#define HI3519_SYSAPB_CLK	76
 
 #define HI3519_NR_CLKS		128
 
@@ -47,9 +49,25 @@ static const char *const fmc_mux_p[] = {
 		"24m", "75m", "125m", "150m", "200m", "250m", "300m", "400m", };
 static u32 fmc_mux_table[] = {0, 1, 2, 3, 4, 5, 6, 7};
 
+static const char *const sysaxi_mux_p[] = { "24m", "200m", };
+static u32 sysaxi_mux_table[] = {0, 1};
+
+static const char *const i2c_mux_p[] = { "clk_sysapb", "50m", };
+static u32 i2c_mux_table[] = {0, 1};
+
 static const struct hisi_mux_clock hi3519_mux_clks[] = {
 	{ HI3519_FMC_MUX, "fmc_mux", fmc_mux_p, ARRAY_SIZE(fmc_mux_p),
 		CLK_SET_RATE_PARENT, 0xc0, 2, 3, 0, fmc_mux_table, },
+	{ HI3519_SYSAXI_MUX, "sysaxi_mux", sysaxi_mux_p,
+		ARRAY_SIZE(sysaxi_mux_p),
+		0, 0x34, 12, 2, CLK_MUX_READ_ONLY, sysaxi_mux_table, },
+	{ HI3519_I2C_CLK, "i2c_mux", i2c_mux_p, ARRAY_SIZE(i2c_mux_p),
+		0, 0xe4, 26, 1, CLK_MUX_READ_ONLY, i2c_mux_table, },
+};
+
+/* the bus clocks belong to the boot loader: only their rates are needed */
+static const struct hisi_fixed_factor_clock hi3519_fixed_factor_clks[] = {
+	{ HI3519_SYSAPB_CLK, "clk_sysapb", "sysaxi_mux", 1, 4, 0, },
 };
 
 static const struct hisi_gate_clock hi3519_gate_clks[] = {
@@ -94,11 +112,17 @@ static struct hisi_clock_data *hi3519_clk_register(struct platform_device *pdev)
 	if (ret)
 		goto unregister_fixed_rate;
 
+	ret = hisi_clk_register_fixed_factor(hi3519_fixed_factor_clks,
+				ARRAY_SIZE(hi3519_fixed_factor_clks),
+				clk_data);
+	if (ret)
+		goto unregister_mux;
+
 	ret = hisi_clk_register_gate(hi3519_gate_clks,
 				ARRAY_SIZE(hi3519_gate_clks),
 				clk_data);
 	if (ret)
-		goto unregister_mux;
+		goto unregister_fixed_factor;
 
 	ret = of_clk_add_provider(pdev->dev.of_node,
 			of_clk_src_onecell_get, &clk_data->clk_data);
@@ -107,18 +131,21 @@ static struct hisi_clock_data *hi3519_clk_register(struct platform_device *pdev)
 
 	return clk_data;
 
-unregister_fixed_rate:
-	hisi_clk_unregister_fixed_rate(hi3519_fixed_rate_clks,
-				ARRAY_SIZE(hi3519_fixed_rate_clks),
+unregister_gate:
+	hisi_clk_unregister_gate(hi3519_gate_clks,
+				ARRAY_SIZE(hi3519_gate_clks),
 				clk_data);
-
+unregister_fixed_factor:
+	hisi_clk_unregister_fixed_factor(hi3519_fixed_factor_clks,
+				ARRAY_SIZE(hi3519_fixed_factor_clks),
+				clk_data);
 unregister_mux:
 	hisi_clk_unregister_mux(hi3519_mux_clks,
 				ARRAY_SIZE(hi3519_mux_clks),
 				clk_data);
-unregister_gate:
-	hisi_clk_unregister_gate(hi3519_gate_clks,
-				ARRAY_SIZE(hi3519_gate_clks),
+unregister_fixed_rate:
+	hisi_clk_unregister_fixed_rate(hi3519_fixed_rate_clks,
+				ARRAY_SIZE(hi3519_fixed_rate_clks),
 				clk_data);
 	return ERR_PTR(ret);
 }
@@ -131,6 +158,9 @@ static void hi3519_clk_unregister(struct platform_device *pdev)
 
 	hisi_clk_unregister_gate(hi3519_gate_clks,
 				ARRAY_SIZE(hi3519_gate_clks),
+				crg->clk_data);
+	hisi_clk_unregister_fixed_factor(hi3519_fixed_factor_clks,
+				ARRAY_SIZE(hi3519_fixed_factor_clks),
 				crg->clk_data);
 	hisi_clk_unregister_mux(hi3519_mux_clks,
 				ARRAY_SIZE(hi3519_mux_clks),
