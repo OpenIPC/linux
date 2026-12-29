@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Reolink IPC_566SD664M5MP (E340 5MP, E1 Zoom 5MP) on OpenIPC's NT98566 tree.
+ *
+ * The MS32006 pan/tilt driver is on I2C 3 at DSI_GPIO8/9, steps from the
+ * 15 MHz SP2_CLK on D_GPIO4, and the AN41908 lens is on SPI 2 at
+ * DSI_GPIO4-7. That tree leaves these pads as GPIOs. Each value
+ * replaces the whole group, and that tree has nothing else in these three.
+ *
+ * majestic-af drives the lens from userspace through spidev. SPI 2 is the
+ * controller at 0xF0320000, which Linux numbers spi1.
+ */
+
+/dts-v1/;
+/plugin/;
+
+/* PIN_I2C_CFG_CH3_3RD_PINMUX */
+&{/top@f0010000/i2c} {
+	pinmux = <0x100>;
+};
+
+/* PIN_SPI_CFG_CH2 */
+&{/top@f0010000/spi} {
+	pinmux = <0x10>;
+};
+
+/* PIN_MISC_CFG_SP2CLK_3RD */
+&{/top@f0010000/misc} {
+	pinmux = <0x100>;
+};
+
+&{/spi@f0320000} {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	lens@0 {
+		compatible = "panasonic,an41908";
+		reg = <0>;
+		spi-max-frequency = <4000000>;
+		spi-cpol;
+		spi-cpha;
+		spi-lsb-first;
+		spi-cs-high;
+	};
+};
