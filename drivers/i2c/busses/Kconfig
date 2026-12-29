@@ -99,6 +99,18 @@ config I2C_AMD_ASF
 	  To compile this driver as a module, choose M here: the module will
 	  be called i2c_amd_asf_plat.
 
+config I2C_HISI_V110
+	tristate "HiSilicon Hi3516CV200/Hi3519V101 I2C controller"
+	depends on ARCH_HISI_BVT || ARCH_HISI || COMPILE_TEST
+	depends on HAS_IOMEM && COMMON_CLK
+	help
+	  Say Y here to include support for the I2C controller of the
+	  HiSilicon Hi3516CV200, Hi3516AV100 and Hi3519V101 camera SoCs and
+	  their siblings. Later ones have another controller, see I2C_HIBVT.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called i2c-hisi-v110.
+
 config I2C_HIX5HD2
 	tristate "Hix5hd2 high-speed I2C driver"
 	depends on ARCH_HISI || ARCH_HIX5HD2 || COMPILE_TEST
