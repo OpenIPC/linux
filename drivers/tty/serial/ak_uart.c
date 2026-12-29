@@ -622,7 +622,19 @@ static void ak_serial_shutdown(struct uart_port *port)
 
 	/* mask all interrupt */
 	__raw_writel(0, ourport->port.membase + UART_CONF2);
-	
+
+	/*
+	 * printk() keeps writing to the console after its last user is gone,
+	 * and a disabled UART never reports the end of a transfer: the next
+	 * message would spin for good with interrupts off. Leave it running.
+	 */
+	if (uart_console(port)) {
+		free_irq(port->irq, ourport);
+		ak_uart_reset_break_state(ourport);
+		clk_disable_unprepare(ourport->clk);
+		return;
+	}
+
 	uart_reg = __raw_readl(ourport->port.membase + 0xc);
 	uart_reg  &= (~(1<<5));
 	__raw_writel(uart_reg, ourport->port.membase + 0xc);
@@ -1291,7 +1303,8 @@ ak_serial_console_setup(struct console *co, char *options)
 	if (co->index == -1 || co->index >= NR_PORTS)
 		co->index = 0;
     
-	ret = clk_prepare(uap->clk);
+	/* The console's own reference: it outlives startup and shutdown. */
+	ret = clk_prepare_enable(uap->clk);
 	if (ret)
 		return ret;
 
