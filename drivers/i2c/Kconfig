@@ -51,6 +51,19 @@ config I2C_CHARDEV
 	  This support is also available as a module.  If so, the module 
 	  will be called i2c-dev.
 
+config I2C_CHARDEV_HISI
+	bool "HiSilicon SDK extensions to the I2C device interface"
+	depends on I2C_CHARDEV
+	help
+	  The sensor libraries of the HiSilicon Hi3516CV200 and Hi3516AV100
+	  SDKs expect an I2C device interface with two more ioctls, which set
+	  the width of the sensor's registers and data. They then pass both
+	  in little endian, use 8-bit slave addresses, and hand read() the
+	  register to read in the buffer that receives the data.
+
+	  Say Y here to run those libraries. Programs that do not use the two
+	  ioctls are not affected. If unsure, say N.
+
 config I2C_MUX
 	tristate "I2C bus multiplexing support"
 	help
