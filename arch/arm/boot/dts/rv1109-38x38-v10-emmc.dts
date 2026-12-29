@@ -15,6 +15,24 @@
 		bootargs = "earlycon=uart8250,mmio32,0xff570000 console=ttyFIQ0 root=PARTUUID=614e0000-0000 rootfstype=ext4 rootwait snd_aloop.index=7";
 	};
 
+	/* The board DTS includes rv1126.dtsi; remove the two RV1126-only cores
+	 * and their PMU interrupts, as rv1109.dtsi does.
+	 */
+	cpus {
+		/delete-node/ cpu@f02;
+		/delete-node/ cpu@f03;
+	};
+
+	arm-pmu {
+		interrupts = <GIC_SPI 123 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 124 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-affinity = <&cpu0>, <&cpu1>;
+	};
+
+};
+
+&npu_opp_table {
+	/delete-node/ opp-700000000;
 };
 
 &csi_dphy0 {
