@@ -227,6 +227,9 @@ static void stmmac_adjust_link(struct net_device *dev)
                     break;
             }
 
+            if (IS_ENABLED(CONFIG_XM8520V200) && phydev->speed != 1000)
+                ctrl |= 1<<15;
+
             priv->speed = phydev->speed;
         }
 
