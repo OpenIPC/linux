@@ -1,0 +1,150 @@
+/*
+ * Moes P52 (Tuya/Moes PTZ Wi-Fi camera): AK3918AV100N (AnyCloud39AV100),
+ * 64 MB RAM, 8 MB SPI NOR, SmartSens SC3336 on 2-lane MIPI (I2C0 0x30),
+ * AltoBeam ATBM6012B on USB, microSD on mmc1, two HZF-24BYJ48 steppers on
+ * GPIO, microphone and speaker on the SoC codec.  The board follows the
+ * SDK's SQ38_MBM_AK3918AV100N design: the stock firmware's own device tree
+ * is "SQ38_MBM_AK3918AV100N(SC3336)_V1.0.03 board", so the in-tree
+ * SQ38_MBM_AK3918AV100N_SC3336_V1.0.0.dts is the same family's V1.0.0
+ * reference -- the two differ in the SD and LED pads; it served as a
+ * cross-check only, no values are taken from it here.
+ *
+ * This tree builds on the EVB_CBDM_AK3918AV100N description (as
+ * ak3918av100-oqo-icf001 does) and overrides only what differs.  Every
+ * value comes from the stock flash DTB (Linux 4.4.282), cross-checked
+ * against the stock userspace configs.  Left equal to the EVB: the sensor
+ * reset/pwdn GPIO 19/18 (active low), the MIPI lane order 0 4 1 2 3 5 (the
+ * order oQo's board had to change), microSD data pads, USB, UART0, watchdog.
+ *
+ * The userspace-driven pads stay unclaimed, as the stock firmware leaves
+ * them: the motors (OpenIPC drives them with gpiostep from /etc/modules),
+ * the IR and white LEDs, the IR-cut coils and the sysfs-polled inputs
+ * (GPIO 56/98).
+ */
+
+/dts-v1/;
+#include "EVB_CBDM_AK3918AV100N_V1.0.0.dtsi"
+
+/ {
+	model = "Moes P52";
+
+	chosen {
+		bootargs = "console=ttySAK0,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init mem=64M memsize=64M mtdparts=spi0.0:256k(boot),64k(env),2048k(kernel),5120k(rootfs),-(rootfs_data)";
+	};
+};
+
+/* stock: fast slew rate on the sensor clock pad (EVB: 0x00010010) */
+&csi0_sclk_pin {
+	anyka,pull = <0x1010010>;
+};
+
+/* stock: card detect on GPIO 49 (the EVB detects on GPIO 9, a motor1 coil
+ * pad here); 49 carries the stock pull with the input direction set */
+&tf_det_pins {
+	anyka,pins = <XGPIO_049>;
+	anyka,function = <XGPIO_049_FUNC_GPIO49>;
+	anyka,pull = <0x1019010>;
+};
+
+&mmc1 {
+	detect-gpio = <&gpio XGPIO_049 1>;
+	/* stock: 50 MHz (the EVB starts at 25 MHz) */
+	max-frequency = <50000000>;
+};
+
+/* the EVB's SDIO Wi-Fi host; this board has no SDIO device (the radio is
+ * the USB ATBM6012B) */
+&mmc2 {
+	status = "disabled";
+};
+
+/* this board has no Ethernet PHY */
+&ethernet {
+	status = "disabled";
+};
+
+/* stock: uart2 off -- the EVB takes GPIO 55/56, and 55 is the white LED */
+&uart2 {
+	status = "disabled";
+};
+
+/* stock: no PWM (the EVB's PWM0 is GPIO 48, next to the card detect) */
+&pwm0 {
+	status = "disabled";
+};
+
+/* stock: no ADC keypad; the stock userspace polls GPIO 56/98 by sysfs */
+&adkeys {
+	status = "disabled";
+};
+
+/*
+ * The EVB's irled/state_led pair uses the vendor's "anyka,ak3918av100-leds"
+ * binding, for which the OpenIPC kernel has no driver: keep it off and
+ * describe the two visible LEDs as standard gpio-leds (stock: green GPIO 26
+ * and red GPIO 58, both active low, red comes up on; the IR/white LEDs and
+ * IR-cut coils stay unclaimed -- majestic drives them).
+ */
+&leds {
+	status = "disabled";
+};
+
+/ {
+	status-leds {
+		compatible = "gpio-leds";
+
+		led-green {
+			gpios = <&gpio XGPIO_026 GPIO_ACTIVE_LOW>;
+			label = "green";
+			default-state = "off";
+		};
+
+		led-red {
+			gpios = <&gpio XGPIO_058 GPIO_ACTIVE_LOW>;
+			label = "red";
+			default-state = "on";
+		};
+	};
+};
+
+/* stock: speaker amplifier enable on GPIO 69, active high -- the codec
+ * drives it with the speak-gpios-en = <1> level (ak_pcm ignores the flags
+ * cell) and this pull holds the pad low (amp off) until then */
+&speaker_en_pins {
+	anyka,pins = <XGPIO_069>;
+	anyka,function = <XGPIO_069_FUNC_GPIO69>;
+	anyka,pull = <0x00808000>;
+};
+
+&adc_dac {
+	speak-gpios = <&gpio XGPIO_069 1>;
+};
+
+/* stock: the photoresistor on AIN1 only (pad 70); the EVB also takes
+ * channel 0 (pad 71) */
+&saradc_pins {
+	anyka,pins = <XGPIO_070>;
+	anyka,function = <XGPIO_070_FUNC_AIN1>;
+	anyka,pull = <0>;
+};
+
+/* stock: internal RC oscillator, no external 32 kHz crystal (EVB: XTAL) */
+&rtc {
+	osc-select = <1>;
+};
+
+/*
+ * 27 MiB at 0x81400000: the stock firmware's reserve for this board (3 MP
+ * main + sub, JPEG snapshots and audio ran on it; the EVB dtsi keeps 25.5
+ * MB).  TODO(hardware): this 27 MiB is unverified on a P52 -- if 2304x1296
+ * + sub + JPEG fails a VENC/ION pool allocation, raise it to the measured
+ * value, the way ak3918av100-oqo-icf001.dts did.
+ */
+&dma_reserved {
+	size = <0x1b00000>;
+	reg = <0x81400000 0x1b00000>;
+};
+
+&dma_reserved_heap {
+	size = <0x1b00000>;
+};
