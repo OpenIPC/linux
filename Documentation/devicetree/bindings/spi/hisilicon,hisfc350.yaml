@@ -11,8 +11,9 @@ maintainers:
 
 description: |
   SPI NOR flash controller (HISFC350 in the HiSilicon SDK) of the Hi3520D V100.
-  The data sheets of the Hi3516A/D, Hi3516C V100, Hi3518 and Hi3518E V100 show
-  the same controller; no compatible exists for them until someone has run one.
+  The Hi3516A/D V100 and the Hi3516C V100 have the same controller; so do the
+  Hi3518 and Hi3518E V100 according to their data sheets, and no compatible
+  exists for those until someone has run one.
   Flashes are attached to chip select 0 or 1, the chip select is the reg value
   of the flash node. The register layout is the one of the v3xx controller of
   the hi16xx server SoCs, which is handled by drivers/spi/spi-hisi-sfc-v3xx.c.
@@ -87,6 +88,8 @@ properties:
     oneOf:
       - items:
           - enum:
+              - hisilicon,hi3516av100-sfc
+              - hisilicon,hi3516cv100-sfc
               - hisilicon,hi3520dv100-sfc
           - const: hisilicon,hisfc350
       - description: Command registers only, the earlier description of the

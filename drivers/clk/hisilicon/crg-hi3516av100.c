@@ -254,6 +254,26 @@ static const struct hisi_fixed_rate_clock hi3516av100_crg_early_fixed[] = {
 	{ HI3516AV100_UART3_CLK,     "uart3_early",     NULL, 0, 24000000, },
 	{ HI3516AV100_ETH_CLK,       "eth_early",       NULL, 0, 50000000, },
 	{ HI3516AV100_ETH_MACIF_CLK, "eth_macif_early", NULL, 0, 50000000, },
+	/* parents of the flash clock below */
+	{ HI3516AV100_FIXED_24M,     "24m",             NULL, 0, 24000000, },
+	{ HI3516AV100_FIXED_75M,     "75m",             NULL, 0, 75000000, },
+	{ HI3516AV100_FIXED_125M,    "125m",            NULL, 0, 125000000, },
+};
+
+/*
+ * The boot flash controller's clock, the real select and gate. CLK_OF_DECLARE
+ * marks the node as populated, so the platform driver below never probes and
+ * only what is registered here exists; the SPI NOR driver refuses to run
+ * without a clock.
+ */
+static const struct hisi_mux_clock hi3516av100_crg_early_mux[] = {
+	{ HI3516AV100_SNOR_MUX, "snor_mux", snor_mux_p, ARRAY_SIZE(snor_mux_p),
+	  CLK_SET_RATE_PARENT, 0xc0, 2, 2, 0, snor_mux_table, },
+};
+
+static const struct hisi_gate_clock hi3516av100_crg_early_gate[] = {
+	{ HI3516AV100_SNOR_CLK, "clk_snor", "snor_mux", CLK_SET_RATE_PARENT,
+	  0xc0, 1, 0, },
 };
 
 /* Minimal no-op reset controller — femac and other drivers may request
@@ -298,6 +318,10 @@ static void __init hi3516av100_crg_early_init(struct device_node *np)
 	}
 	hisi_clk_register_fixed_rate(hi3516av100_crg_early_fixed,
 		ARRAY_SIZE(hi3516av100_crg_early_fixed), clk_data);
+	hisi_clk_register_mux(hi3516av100_crg_early_mux,
+		ARRAY_SIZE(hi3516av100_crg_early_mux), clk_data);
+	hisi_clk_register_gate(hi3516av100_crg_early_gate,
+		ARRAY_SIZE(hi3516av100_crg_early_gate), clk_data);
 
 	hi3516av100_crg_reset_rcdev.of_node = np;
 	hi3516av100_crg_reset_rcdev.owner = THIS_MODULE;

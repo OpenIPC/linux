@@ -99,3 +99,25 @@
 &gpio3 {
 	status = "okay";
 };
+
+/*
+ * The boot flash; U-Boot passes its partitions as mtdparts=hi_sfc:...
+ * Which chip select it is on is up to the board, so both are described.
+ */
+&sfc {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "hi_sfc";
+		spi-max-frequency = <50000000>;
+	};
+
+	flash@1 {
+		compatible = "jedec,spi-nor";
+		reg = <1>;
+		label = "hi_sfc";
+		spi-max-frequency = <50000000>;
+	};
+};

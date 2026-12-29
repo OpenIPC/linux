@@ -57,3 +57,15 @@
 	phy-mode = "mii";
 	status = "okay";
 };
+
+/* the boot flash; U-Boot passes its partitions as mtdparts=hi_sfc:... */
+&fmc {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "hi_sfc";
+		spi-max-frequency = <50000000>;
+	};
+};

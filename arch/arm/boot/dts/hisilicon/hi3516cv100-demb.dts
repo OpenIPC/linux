@@ -43,8 +43,24 @@
 	};
 };
 
-&fmc {
+/*
+ * The boot flash; U-Boot passes its partitions as mtdparts=hi_sfc:...
+ * Which chip select it is on is up to the board, so both are described.
+ */
+&sfc {
 	status = "okay";
-	/* The flash node is populated via U-Boot or the bootloader; this
-	 * placeholder keeps the controller probe path alive. */
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "hi_sfc";
+		spi-max-frequency = <50000000>;
+	};
+
+	flash@1 {
+		compatible = "jedec,spi-nor";
+		reg = <1>;
+		label = "hi_sfc";
+		spi-max-frequency = <50000000>;
+	};
 };

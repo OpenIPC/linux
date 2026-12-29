@@ -255,6 +255,24 @@
 			status = "disabled";
 		};
 
+		/*
+		 * HISFC350 SPI NOR controller; the second reg entry is the
+		 * flash bus window. Without an interrupt the driver polls.
+		 */
+		sfc: spi@10010000 {
+			compatible = "hisilicon,hi3516av100-sfc", "hisilicon,hisfc350";
+			reg = <0x10010000 0x1000>, <0x58000000 0x4000000>;
+			reg-names = "regs", "mem";
+			num-cs = <2>;
+			clocks = <&clock HI3516AV100_SNOR_CLK>;
+			assigned-clocks = <&clock HI3516AV100_SNOR_CLK>;
+			assigned-clock-rates = <24000000>;
+			resets = <&clock 0xc0 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		higmac: ethernet@10090000 {
 			compatible = "hisilicon,higmac";
 			reg = <0x10090000 0x1000>;
