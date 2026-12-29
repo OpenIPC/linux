@@ -671,7 +671,11 @@ static void __init arch_mem_init(char **cmdline_p)
 
 	plat_swiotlb_setup();
 
+	high_memory = phys_to_virt(PFN_PHYS(max_low_pfn) - 1) + 1;
 	dma_contiguous_reserve(PFN_PHYS(max_low_pfn));
+	/* what does not fit into low memory may still fit above it */
+	if (max_pfn > max_low_pfn && !dev_get_cma_area(NULL))
+		dma_contiguous_reserve(PFN_PHYS(max_pfn));
 
 	/* Reserve for hibernation. */
 	memblock_reserve(__pa_symbol(&__nosave_begin),
