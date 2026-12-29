@@ -38,6 +38,22 @@
 	status = "okay";
 };
 
+&i2c_bus0 {
+	status = "okay";
+};
+
+&i2c_bus1 {
+	status = "okay";
+};
+
+&i2c_bus2 {
+	status = "okay";
+};
+
+&i2c_bus3 {
+	status = "okay";
+};
+
 /* the boot flash; U-Boot passes its partitions as mtdparts=hi_sfc:... */
 &fmc {
 	status = "okay";

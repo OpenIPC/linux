@@ -147,7 +147,8 @@
 		};
 
 		i2c_bus0: i2c@200d0000 {
-			compatible = "hisilicon,hisi-i2c-hisilicon";
+			compatible = "hisilicon,hi3516av100-i2c",
+				     "hisilicon,hi3516cv200-i2c";
 			reg = <0x200d0000 0x100>;
 			interrupts = <0 14 4>;
 			clocks = <&clock HI3516AV100_SYSAXI_CLK>;
@@ -158,7 +159,8 @@
 		};
 
 		i2c_bus1: i2c@20240000 {
-			compatible = "hisilicon,hisi-i2c-hisilicon";
+			compatible = "hisilicon,hi3516av100-i2c",
+				     "hisilicon,hi3516cv200-i2c";
 			reg = <0x20240000 0x100>;
 			interrupts = <0 57 4>;
 			clocks = <&clock HI3516AV100_SYSAXI_CLK>;
@@ -169,7 +171,8 @@
 		};
 
 		i2c_bus2: i2c@20250000 {
-			compatible = "hisilicon,hisi-i2c-hisilicon";
+			compatible = "hisilicon,hi3516av100-i2c",
+				     "hisilicon,hi3516cv200-i2c";
 			reg = <0x20250000 0x100>;
 			interrupts = <0 58 4>;
 			clocks = <&clock HI3516AV100_SYSAXI_CLK>;
