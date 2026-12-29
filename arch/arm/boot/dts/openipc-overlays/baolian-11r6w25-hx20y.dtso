@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Baolian 11R6W25-HX20Y (Hi3518EV200): the RS-485 header of the pan/tilt mount
+ * is UART1, on GPIO6_0 and GPIO6_2.
+ */
+/dts-v1/;
+/plugin/;
+
+&pmux {
+	uart1_pins: uart1_pins {
+		pinctrl-single,pins = <
+			0xc0 3	/* UART1_RXD */
+			0xc8 3	/* UART1_TXD */
+		>;
+	};
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pins>;
+};
