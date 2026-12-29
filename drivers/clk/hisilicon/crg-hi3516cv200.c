@@ -210,15 +210,14 @@ static void __init hi3516cv200_check_plls(struct device_node *np,
 }
 
 /*
- * Selects that have reserved codes, or that the device tree assumes a value
- * for: the boot loader may leave one in a state the table cannot describe.
- * Say so instead of handing out a clock with no parent or a wrong rate.
+ * Selects that have reserved codes: the boot loader may leave one in a state
+ * the table cannot describe. Say so instead of handing out a clock with no
+ * parent.
  */
 static void __init hi3516cv200_check_selects(struct device_node *np,
 					     struct hisi_clock_data *clk_data)
 {
 	u32 mmc = readl(clk_data->base + 0xc4);
-	u32 i2c = readl(clk_data->base + 0xe4);
 
 	if (FIELD_GET(GENMASK(11, 10), mmc) > 2)
 		pr_warn("%pOF: MMC0 clock select holds the reserved code %lu\n",
@@ -226,9 +225,6 @@ static void __init hi3516cv200_check_selects(struct device_node *np,
 	if (FIELD_GET(GENMASK(3, 2), mmc))
 		pr_warn("%pOF: MMC1 clock select holds the reserved code %lu\n",
 			np, FIELD_GET(GENMASK(3, 2), mmc));
-	if (FIELD_GET(GENMASK(27, 26), i2c))
-		pr_warn("%pOF: I2C clock select is %lu, the device tree gives the I2C controllers the APB clock\n",
-			np, FIELD_GET(GENMASK(27, 26), i2c));
 }
 
 /*
