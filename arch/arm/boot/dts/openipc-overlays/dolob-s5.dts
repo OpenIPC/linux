@@ -1,0 +1,7 @@
+/*
+ * Dolob S5 for the generic AK3918EV300L kernel, which boots this tree in place
+ * of its own with fw_setenv dtoverlay dolob-s5. A whole tree rather than an
+ * overlay, so that it and CONFIG_AK_OPENIPC_DTB use the same one.
+ */
+
+#include "ak3918ev300l-dolob-s5.dts"

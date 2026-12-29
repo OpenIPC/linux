@@ -118,6 +118,18 @@ config AD799X
 	  To compile this driver as a module, choose M here: the module will be
 	  called ad799x.
 
+config AK39_SARADC
+	tristate "Anyka AK3918EV300L/AV100 SAR ADC"
+	depends on ARCH_AK && (MACH_AK3918EV300L || MACH_AK3918AV100)
+	depends on OF
+	help
+	  Say yes here to build support for the general-purpose inputs
+	  (AIN0, AIN1) of the SAR ADC in Anyka AK3918EV300L and AK3918AV100
+	  SoCs, read in millivolts through sysfs.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called ak39-saradc.
+
 config AT91_ADC
 	tristate "Atmel AT91 ADC"
 	depends on ARCH_AT91
