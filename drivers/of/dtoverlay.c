@@ -2,6 +2,7 @@
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/libfdt.h>
+#include <linux/of_fdt.h>
 #include <linux/string.h>
 
 #include "dtoverlay.h"
@@ -263,6 +264,10 @@ static int __init dtoverlay_take_reserved(void *buf, const void *fdt)
 	return 0;
 }
 
+void __init __weak of_dtoverlay_fixup_board(void *fdt)
+{
+}
+
 void * __init of_dtoverlay_apply(void *fdt, void *(*alloc)(u64 size, u64 align))
 {
 	const struct dtoverlay_blob *sel[DTOVERLAY_MAX];
@@ -340,6 +345,8 @@ void * __init of_dtoverlay_apply(void *fdt, void *(*alloc)(u64 size, u64 align))
 			err = dtoverlay_take_memory(buf, fdt);
 		if (!err)
 			err = dtoverlay_take_reserved(buf, fdt);
+		if (!err)
+			of_dtoverlay_fixup_board(buf);
 		i = 1;
 	}
 	for (; !err && i < n; i++) {
