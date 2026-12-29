@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Reolink E1 (SSC375): the MS32006 pan/tilt and IR-cut driver takes its
+ * reference clock, 14.4 MHz, from PWM6 on PAD_SPI0_DI.
+ *
+ * That needs the 86.4 MHz parent (clk-select 5). All the channels share one
+ * clock mux and each keeps the rate it saw when it probed, so every channel
+ * selects it: with one left at 12 MHz the mux and the rates disagree, and the
+ * IR LEDs on PWM7 run 7.2 times too fast.
+ */
+/dts-v1/;
+/plugin/;
+
+#include "../../../../../drivers/sstar/include/ifado/padmux.h"
+#include "../../../../../drivers/sstar/include/drv_puse.h"
+#include "../../../../../drivers/sstar/include/ifado/gpio.h"
+
+/* ifado-ssc032b-s01a-padmux.dtsi's list, which a property replaces whole,
+ * and PWM6 at its end. */
+&{/soc/padmux} {
+	schematic =
+		<PAD_I2C1_SCL   PINMUX_FOR_I2C1_MODE_1     MDRV_PUSE_I2C1_SCL>,
+		<PAD_I2C1_SDA   PINMUX_FOR_I2C1_MODE_1     MDRV_PUSE_I2C1_SDA>,
+		<PAD_PWM0       PINMUX_FOR_I2C2_MODE_2     MDRV_PUSE_I2C2_SCL>,
+		<PAD_PWM1       PINMUX_FOR_I2C2_MODE_2     MDRV_PUSE_I2C2_SDA>,
+		<GPIO_NR        PINMUX_FOR_UNKNOWN_MODE    MDRV_PUSE_NA>,
+		<PAD_FUART_RX   PINMUX_FOR_PWM0_MODE_3     MDRV_PUSE_PWM0>,
+		<PAD_FUART_TX   PINMUX_FOR_GPIO_MODE       MDRV_PUSE_AIO_AMP_PWR>,
+		<PAD_SD_D1      PINMUX_FOR_SD_MODE_1       MDRV_PUSE_SDIO0_D1>,
+		<PAD_SD_D0      PINMUX_FOR_SD_MODE_1       MDRV_PUSE_SDIO0_D0>,
+		<PAD_SD_CLK     PINMUX_FOR_SD_MODE_1       MDRV_PUSE_SDIO0_CLK>,
+		<PAD_SD_CMD     PINMUX_FOR_SD_MODE_1       MDRV_PUSE_SDIO0_CMD>,
+		<PAD_SD_D3      PINMUX_FOR_SD_MODE_1       MDRV_PUSE_SDIO0_D3>,
+		<PAD_SD_D2      PINMUX_FOR_SD_MODE_1       MDRV_PUSE_SDIO0_D2>,
+		<PAD_FUART_RTS  PINMUX_FOR_GPIO_MODE       MDRV_PUSE_SDIO0_PWR>,
+		<PAD_PM_SD_CDZ  PINMUX_FOR_SD0_CDZ_MODE_1  MDRV_PUSE_SDIO0_CDZ>,
+		<PAD_SPI0_DI    PINMUX_FOR_PWM6_MODE_2     MDRV_PUSE_PWM6>;
+};
+
+&pwm0 { clk-select = <5>; };
+&pwm1 { clk-select = <5>; };
+&pwm2 { clk-select = <5>; };
+&pwm3 { clk-select = <5>; };
+&pwm4 { clk-select = <5>; };
+&pwm5 { clk-select = <5>; };
+&pwm6 { clk-select = <5>; };
+&pwm7 { clk-select = <5>; };
+&pwm8 { clk-select = <5>; };
+&pwm9 { clk-select = <5>; };
+&pwm10 { clk-select = <5>; };
