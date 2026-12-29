@@ -62,7 +62,7 @@
 // Reg Static Init Setting
 //-----------------------------------------------------------------------------------------------------------
 #define V_MIE_PATH_INIT     0
-#define V_MMA_PRI_INIT      (R_MIU_R_PRIORITY|R_MIU_W_PRIORITY)
+#define V_MMA_PRI_INIT      (R_MIU_R_PRIORITY|R_MIU_W_PRIORITY|R_MIU_BUS_BURST8)
 #define V_MIE_INT_EN_INIT   (R_DATA_END_IEN|R_CMD_END_IEN|R_SDIO_INT_IEN|R_BUSY_END_IEN)
 #define V_RSP_SIZE_INIT     0
 #define V_CMD_SIZE_INIT     (5<<8)
