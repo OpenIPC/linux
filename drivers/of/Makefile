@@ -25,3 +25,13 @@ obj-$(CONFIG_OF_OVERLAY_KUNIT_TEST) += overlay-test.o
 overlay-test-y := overlay_test.o kunit_overlay_test.dtbo.o
 
 obj-$(CONFIG_OF_UNITTEST) += unittest-data/
+
+obj-$(CONFIG_OF_DTOVERLAY) += dtoverlay.o dtoverlay-blobs.o
+CFLAGS_dtoverlay-blobs.o := -I$(src)
+targets += dtoverlay-blobs.c
+dtoverlay-dts := $(sort $(wildcard $(addprefix $(srctree)/arch/$(SRCARCH)/boot/dts/openipc-overlays/*.,dtso dts)))
+quiet_cmd_dtoverlay_blobs = GEN     $@
+      cmd_dtoverlay_blobs = $(CONFIG_SHELL) $(srctree)/scripts/dtoverlay-blobs.sh "$(DTC) $(DTC_FLAGS)" "$(CPP) -nostdinc -I$(srctree)/include -I$(srctree)/arch/$(SRCARCH)/boot/dts -undef -D__DTS__ -x assembler-with-cpp" $@ $(dtoverlay-dts)
+$(obj)/dtoverlay-blobs.c: $(dtoverlay-dts) $(srctree)/scripts/dtoverlay-blobs.sh $(DTC) FORCE
+	$(call if_changed,dtoverlay_blobs)
+-include $(obj)/.dtoverlay-blobs.c.d

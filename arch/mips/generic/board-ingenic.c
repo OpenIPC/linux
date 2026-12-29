@@ -112,27 +112,41 @@ static __init void ingenic_force_12M_ext(const void *fdt, unsigned int mask)
  * The boards come with a SPI NOR or a SPI NAND on the same chip select. The
  * boot loader names the one it started from in its partition table.
  */
-static __init void ingenic_a1_pick_flash(void *fdt)
+static bool ingenic_a1_nand __initdata;
+
+static __init void ingenic_a1_drop_flash(void *fdt)
 {
 	int nor = fdt_path_offset(fdt, "nor");
 	int nand = fdt_path_offset(fdt, "nand");
-	const char **argv = (const char **)fw_arg1;
-	unsigned int i;
 
 	if (nor < 0 || nand < 0)
 		return;
 
+	fdt_nop_node(fdt, ingenic_a1_nand ? nor : nand);
+}
+
+static __init void ingenic_a1_pick_flash(void *fdt)
+{
+	const char **argv = (const char **)fw_arg1;
+	unsigned int i;
+
 	if (fw_arg0 < CKSEG0 && fw_arg1 >= CKSEG0) {
 		for (i = 1; i < (fw_arg0 & 0xffff); i++) {
-			if (strstr(argv[i], "mtdparts=sfc_nand:")) {
-				fdt_nop_node(fdt, nor);
-				return;
-			}
+			if (strstr(argv[i], "mtdparts=sfc_nand:"))
+				ingenic_a1_nand = true;
 		}
 	}
 
-	fdt_nop_node(fdt, nand);
+	ingenic_a1_drop_flash(fdt);
 }
+
+#ifdef CONFIG_OF_DTOVERLAY
+void __init of_dtoverlay_fixup_board(void *fdt)
+{
+	if (mips_machtype == MACH_INGENIC_A1)
+		ingenic_a1_drop_flash(fdt);
+}
+#endif
 
 static __init const void *ingenic_fixup_fdt(const void *fdt, const void *match_data)
 {
