@@ -5,8 +5,9 @@
  * Hi3516CV100 is the parent of Hi3516CV200 — same SoC architecture with
  * a near-identical MMIO map. The only relevant difference for boot is
  * the VIC base (0x10140000 vs cv200's 0x100d0000); CRG, sysctrl, UARTs,
- * SP804 timers, PL022 SPI, FEMAC, FMC, pinmux all sit at identical
- * addresses across the two families. Re-use cv200's full DT scaffold
+ * SP804 timers, PL022 SPI, FEMAC, pinmux all sit at identical
+ * addresses across the two families. The flash controller sits at the
+ * same address too, but it is the HISFC350 here, not the FMC. Re-use cv200's full DT scaffold
  * via #include and override the cv100-specific differences below.
  *
  * Sibling SoCs that re-use this dtsi (die-identical per qemu-hisilicon
@@ -62,9 +63,7 @@
  * no reset controller exist on this chip until it has a driver of its own,
  * and its consumers get the clocks that they had before that driver was
  * rebuilt from fixed clocks (the UART at 24 MHz and the Ethernet at 50 MHz)
- * or none (the SPI, FMC and I2C nodes; the FMC node loses its clock
- * property below, because a board file enables it and a clock from a
- * disabled provider would keep its probe deferred forever). The system
+ * or none (the SPI and I2C nodes). The system
  * controller stays: the
  * SP804 count clock selects in SC_CTRL have the same bits on V1, and the
  * driver reads them back.
@@ -102,13 +101,28 @@
 };
 
 /*
- * No clock until the V1 CRG has a driver: hi3516cv100-demb.dts enables this
- * node, and its clock from the disabled &crg_ctrl would defer the probe for
- * good (nothing binds hisilicon,hisi-fmc yet, so this only keeps the node
- * from a deferral that never ends).
+ * The V1 flash controller is the HISFC350, a different block from the FMC of
+ * the Hi3516C V200 at the same address. Its clock select and gate are in the
+ * V1 CRG, which has no driver: they stay as the boot loader, which has just
+ * read the kernel through them, left them. The 24 MHz (the reset value of the
+ * select) is a stand-in: the driver only reports the rate and limits
+ * spi-max-frequency with it. For the same reason there is no reset.
  */
-&fmc {
-	/delete-property/ clocks;
+/delete-node/ &fmc;
+
+/ {
+	soc {
+		sfc: spi@10010000 {
+			compatible = "hisilicon,hi3516cv100-sfc", "hisilicon,hisfc350";
+			reg = <0x10010000 0x1000>, <0x58000000 0x4000000>;
+			reg-names = "regs", "mem";
+			num-cs = <2>;
+			clocks = <&clk_24m>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+	};
 };
 
 /* there is no reset controller; the reset is optional for the driver */

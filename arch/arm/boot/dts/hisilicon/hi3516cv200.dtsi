@@ -206,11 +206,15 @@
 			hisilicon,phy-reset-delays-us = <10000 10000 30000>;
 		};
 
-		fmc: flash-memory-controller@10010000 {
-			compatible = "hisilicon,hisi-fmc";
+		fmc: spi@10010000 {
+			compatible = "hisilicon,hi3516cv200-fmc",
+				     "hisilicon,hifmc100";
 			reg = <0x10010000 0x1000>, <0x58000000 0x10000>;
 			reg-names = "control", "memory";
 			clocks = <&crg_ctrl HI3516CV200_FMC_CLK>;
+			assigned-clocks = <&crg_ctrl HI3516CV200_FMC_CLK>;
+			assigned-clock-rates = <24000000>;
+			resets = <&crg_ctrl 0xc0 0>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
