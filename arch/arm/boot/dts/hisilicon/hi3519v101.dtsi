@@ -19,6 +19,13 @@
 / {
 	compatible = "hisilicon,hi3519v101";
 
+	aliases {
+		i2c0 = &i2c_bus0;
+		i2c1 = &i2c_bus1;
+		i2c2 = &i2c_bus2;
+		i2c3 = &i2c_bus3;
+	};
+
 	soc {
 		fmc: spi@10000000 {
 			compatible = "hisilicon,hi3519v101-fmc",
@@ -29,6 +36,46 @@
 			assigned-clocks = <&crg HI3519_FMC_CLK>;
 			assigned-clock-rates = <24000000>;
 			resets = <&crg 0xc0 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c_bus0: i2c@12110000 {
+			compatible = "hisilicon,hi3519v101-i2c";
+			reg = <0x12110000 0x100>;
+			clocks = <&crg HI3519_I2C_CLK>;
+			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c_bus1: i2c@12111000 {
+			compatible = "hisilicon,hi3519v101-i2c";
+			reg = <0x12111000 0x100>;
+			clocks = <&crg HI3519_I2C_CLK>;
+			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c_bus2: i2c@12112000 {
+			compatible = "hisilicon,hi3519v101-i2c";
+			reg = <0x12112000 0x100>;
+			clocks = <&crg HI3519_I2C_CLK>;
+			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c_bus3: i2c@12113000 {
+			compatible = "hisilicon,hi3519v101-i2c";
+			reg = <0x12113000 0x100>;
+			clocks = <&crg HI3519_I2C_CLK>;
+			clock-frequency = <100000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

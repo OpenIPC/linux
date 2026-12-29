@@ -131,29 +131,35 @@
 		};
 
 		i2c_bus0: i2c@200d0000 {
-			compatible = "hisilicon,hisi-i2c-hisilicon";
+			compatible = "hisilicon,hi3516cv200-i2c";
 			reg = <0x200d0000 0x100>;
 			interrupts = <20>;
-			clocks = <&crg_ctrl HI3516CV200_SYSAPB_CLK>;
+			clocks = <&crg_ctrl HI3516CV200_I2C_MUX>;
 			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
 			status = "disabled";
 		};
 
 		i2c_bus1: i2c@20240000 {
-			compatible = "hisilicon,hisi-i2c-hisilicon";
+			compatible = "hisilicon,hi3516cv200-i2c";
 			reg = <0x20240000 0x100>;
 			interrupts = <20>;
-			clocks = <&crg_ctrl HI3516CV200_SYSAPB_CLK>;
+			clocks = <&crg_ctrl HI3516CV200_I2C_MUX>;
 			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
 			status = "disabled";
 		};
 
 		i2c_bus2: i2c@20250000 {
-			compatible = "hisilicon,hisi-i2c-hisilicon";
+			compatible = "hisilicon,hi3516cv200-i2c";
 			reg = <0x20250000 0x100>;
 			interrupts = <20>;
-			clocks = <&crg_ctrl HI3516CV200_SYSAPB_CLK>;
+			clocks = <&crg_ctrl HI3516CV200_I2C_MUX>;
 			clock-frequency = <100000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
 			status = "disabled";
 		};
 
