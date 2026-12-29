@@ -19,9 +19,10 @@
  *         deduced from a sibling data sheet or from vendor code. Not
  *         confirmed on hardware.
  * Test status: the clock model and the Ethernet MAC and FE PHY resets were
- * booted on a Hi3516E V200 camera. The other resets of the checked table,
- * the eMMC and USB paths, the FOUTVCOPD check firing, the CPU capacity node
- * on an SMP build and the Hi3516E V300 have not been tested on hardware.
+ * booted on a Hi3516E V200 camera, and the clock model on a Hi3516E V300
+ * camera (SPI NOR, IMX335). The other resets of the checked table, the eMMC
+ * and USB paths, the FOUTVCOPD check firing and the CPU capacity node on an
+ * SMP build have not been tested on hardware.
  *
  * Boot loader state is never assumed. The CPU, DDR and bus selects need a
  * clock switch that no data sheet register confirms, so they are read only:
@@ -408,7 +409,14 @@ static const struct hisi_gate_clock hi3516ev200_gate_clks[] = {
 	 */
 	{ HI3516EV200_PWM_CLK, "clk_pwm", "pwm_mux",
 		CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED, 0x1bc, 7, 0, },
-	{ HI3516EV200_OTP_CLK, "clk_otp", NULL, 0, 0x1bc, 1, 0, },
+	/*
+	 * The OTP gate must stay as the boot loader left it (on). The vendor
+	 * media modules read the OTP window at 0x100a0000 while they load and
+	 * do not use the clock framework. Measured on a Hi3516E V300: with this
+	 * gate off, a read there never completes and the CPU hangs for good;
+	 * this gate alone decides it.
+	 */
+	{ HI3516EV200_OTP_CLK, "clk_otp", NULL, CLK_IGNORE_UNUSED, 0x1bc, 1, 0, },
 	{ HI3516EV200_LSADC_CLK, "clk_lsadc", NULL, CLK_IGNORE_UNUSED, 0x1bc, 23, 0, },
 	/*
 	 * PERI_CRG81 fmc_cken [1], PERI_CRG125 emmc_cken [28], PERI_CRG139
@@ -445,11 +453,18 @@ static const struct hisi_gate_clock hi3516ev200_gate_clks[] = {
 	/* PERI_CRG101 (DS): DMAC APB gate [1], AXI gate [2] */
 	{ HI3516EV200_EDMAC_CLK, "clk_edmac_apb", "apb", 0, 0x194, 1, 0, },
 	{ HI3516EV200_EDMAC_AXICLK, "clk_edmac_axi", "sysaxi_mux", 0, 0x194, 2, 0, },
-	/* PERI_CRG104 (DS): KLAD gate [1], TRNG [3], RSA [5], SPAcc [9] */
-	{ HI3516EV200_KLAD_CLK, "clk_klad", NULL, 0, 0x1a0, 1, 0, },
-	{ HI3516EV200_TRNG_CLK, "clk_trng", NULL, 0, 0x1a0, 3, 0, },
-	{ HI3516EV200_RSA_CLK, "clk_rsa", NULL, 0, 0x1a0, 5, 0, },
-	{ HI3516EV200_SPACC_CLK, "clk_spacc", NULL, 0, 0x1a0, 9, 0, },
+	/*
+	 * PERI_CRG104 (DS): KLAD gate [1], TRNG [3], RSA [5], SPAcc [9]. Only
+	 * out-of-tree modules use these blocks and they do not name the clocks,
+	 * so the clock core must leave the gates as the boot loader had them
+	 * (KLAD, TRNG and RSA on). Measured on a Hi3516E V300: with its gate
+	 * off the TRNG does not fail, it repeats its last word (0 if it never
+	 * ran), which its driver then feeds to the entropy pool.
+	 */
+	{ HI3516EV200_KLAD_CLK, "clk_klad", NULL, CLK_IGNORE_UNUSED, 0x1a0, 1, 0, },
+	{ HI3516EV200_TRNG_CLK, "clk_trng", NULL, CLK_IGNORE_UNUSED, 0x1a0, 3, 0, },
+	{ HI3516EV200_RSA_CLK, "clk_rsa", NULL, CLK_IGNORE_UNUSED, 0x1a0, 5, 0, },
+	{ HI3516EV200_SPACC_CLK, "clk_spacc", NULL, CLK_IGNORE_UNUSED, 0x1a0, 9, 0, },
 };
 
 /*
