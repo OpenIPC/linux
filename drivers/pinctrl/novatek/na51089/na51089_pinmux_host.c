@@ -1576,6 +1576,14 @@ static int pinmux_config_sensor(uint32_t config)
 			mipi_lvds_sensor[0] = PIN_SENSOR_CFG_LVDS;
 			break;
 
+		/*
+		 * pinmux_parsing() reads the group back with no bus until a sensor
+		 * driver selects one, but with the SP clocks already routed. Every
+		 * nvt_pinmux_update() before that point passes it in here.
+		 */
+		case 0:
+			break;
+
 		default:
 			pr_err("%s no bus width assigned: 0x%x\r\n", __FUNCTION__, config);
 			return E_PAR;
