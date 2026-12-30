@@ -26,6 +26,11 @@
 	};
 };
 
+/* The reset button (GPIO3) and the amplifier (GPIO1) need their pull-ups */
+&idle_pins {
+	pins = "pad35";
+};
+
 &pinctrl {
 	sdc0_4bit_pins: sdc0-4bit-pins {
 		clk-pins {
