@@ -56,6 +56,21 @@
 	sensor-reset-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
 };
 
+&pinctrl {
+	pinctrl-0 = <&idle_pins>;
+	pinctrl-names = "default";
+
+	/*
+	 * GPIO0, 1, 3, 6 and 7: lamps, amplifier and IR-cut, off when low;
+	 * GPIO20 and 21: spare
+	 */
+	idle_pins: idle-pins {
+		pins = "pad35", "pad36", "pad38", "pad41", "pad42",
+		       "pad1", "pad2";
+		bias-pull-down;
+	};
+};
+
 &pwm {
 	status = "okay";
 };

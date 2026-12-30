@@ -9,3 +9,8 @@
 &gmac {
 	status = "disabled";
 };
+
+/* The motor coils: GPIO11, 1 and 3 pan, GPIO17, 38, 16 and 41 tilt */
+&idle_pins {
+	pins = "pad46", "pad36", "pad38", "pad18", "pad23", "pad22", "pad26";
+};
