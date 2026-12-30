@@ -835,8 +835,6 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
         flash->mtd.erasesize = info->sector_size;
     }
 
-    flash->mtd.flags |= MTD_NO_ERASE;
-
     flash->page_size = info->page_size;
     flash->mtd.writebufsize = flash->page_size;
 
