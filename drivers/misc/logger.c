@@ -325,7 +325,7 @@ static ssize_t do_write_log_from_user(struct logger_log *log,
  *
  * Both are copied first. printk() formats with its lock held and interrupts
  * off, where a user page that is not in memory cannot be read back in: the
- * fault is an oops, and the lock is never released.
+ * fault is an oops in the middle of printk().
  */
 static void logger_print_user(const struct iovec *tag, const struct iovec *msg)
 {
