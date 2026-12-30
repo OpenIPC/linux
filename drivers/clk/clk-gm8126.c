@@ -54,6 +54,7 @@ static const struct {
 	{ "sdc_ahb", "sdc_div",  GM8126_CLK_SDC_AHB, PMU_GATE_AHB, 12 },
 	{ "scaler",  "ahb",      GM8126_CLK_SCALER,  PMU_GATE_AHB, 14 },
 	{ "di3d",    "ahb",      GM8126_CLK_DI3D,    PMU_GATE_AHB, 20 },
+	{ "isp",     "ahb",      GM8126_CLK_ISP,     PMU_GATE_AHB, 21 },
 	{ "ssp0",    "ssp0_div", GM8126_CLK_SSP0,    PMU_GATE_APB, 5 },
 	{ "sdc",     "sdc_ahb",  GM8126_CLK_SDC,     PMU_GATE_APB, 8 },
 	{ "gpio0",   "apb",      GM8126_CLK_GPIO0,   PMU_GATE_APB, 9 },
