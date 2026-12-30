@@ -1,0 +1,31 @@
+# Qodo code review configuration.
+#
+# Qodo reads this file from the default branch (openipc), so it applies to pull requests for every
+# kernel branch. A copy on a kernel branch has no effect.
+# Reference: https://docs.qodo.ai/code-review/extra-instructions
+
+[review_agent]
+issues_user_guidelines = """
+This repository has one branch per camera SoC family. OpenIPC/firmware builds each branch only for that family, and the same change is often ported to many branches.
+
+Do not report:
+
+- A failure that no board built from this branch can reach. Name the SoC and the flash chip, device tree or config option that triggers it; if you can't, leave it out. Examples: another SoC family, an option no config enables, a second SPI NOR when the device trees have one.
+- A design choice that the description explains, or takes from a merged port it names. Report it if this branch's kernel version, registers or config make the result different, and say how.
+- Behaviour of the vendor driver or mainline code that this change leaves as it was.
+- A few tens of KB, or less, of boot-time memory that isn't freed.
+
+Device tree overlays (`dtoverlay=`, `CONFIG_OF_DTOVERLAY`):
+
+- The kernel's own dtc lacking `-@`: OpenIPC/firmware passes a newer one through `DTOVERLAY_DTC`.
+- An overlay not changing `/chosen` or the boot arguments. `dtoverlay=` is itself read from the command line, so this is by design.
+- Malformed overlays, or a board tree for another SoC, as long as this option only uses files built into the kernel from `openipc-overlays`. Report it if a change lets one come from anywhere else.
+
+SPI NOR:
+
+- Dedicated 4-byte opcodes above 16 MiB instead of 4-byte mode. 4-byte mode would survive a warm reset and break the boot ROM's 3-byte reads.
+- The choice of 64 KiB erase with 0xD8 for a part that isn't in the table. Report an erase whose address or size differs from what the driver tells MTD.
+- Writes running at the read clock, where the controller has only one clock. Report a clock that can end up above the read limit, or a rate calculation that can divide by zero.
+
+These exceptions do not cover a case where a board built from this branch loses data, can't boot, or can't write its flash. Report that, with the steps that lead to it. If one cause shows up in several files, report it once.
+"""
