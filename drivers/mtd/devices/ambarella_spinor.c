@@ -866,9 +866,6 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
         /* enable 4-byte addressing if the device exceeds 16MiB */
         if (flash->mtd.size > 0x1000000) {
             flash->addr_width = 4;
-			/* We have set 4-bytes mode in bootloader */
-            //set_4byte(flash, info->jedec_id, 1);
-			spi_addr_mode = 4;
         } else {
 			flash->addr_width = 3;
 			spi_addr_mode = 3;
@@ -876,6 +873,15 @@ static int    amb_spi_nor_probe(struct platform_device *pdev)
     }
 
 	flash->jedec_id	= info->jedec_id;
+
+	/*
+	 * The boot loader may leave the flash in either address mode: put it
+	 * in 3-byte mode, so that spi_addr_mode is true before the first read.
+	 */
+	if (flash->addr_width == 4) {
+		set_4byte(flash, flash->jedec_id, 0);
+		spi_addr_mode = 3;
+	}
     pr_debug("mtd .name = %s, .size = 0x%llx (%lldMiB) "
             ".erasesize = 0x%.8x (%uKiB) .numeraseregions = %d\n",
         flash->mtd.name,
