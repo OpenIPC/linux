@@ -30,6 +30,7 @@
 #include <asm/setup.h>  /* for COMMAND_LINE_SIZE */
 #include <asm/page.h>
 
+#include "dtoverlay.h"
 #include "of_private.h"
 
 /*
@@ -1261,6 +1262,17 @@ static void *__init copy_device_tree(void *fdt)
 	return dt;
 }
 
+static void __init of_dtoverlay(void)
+{
+	void *dt = of_dtoverlay_apply(initial_boot_params,
+				      early_init_dt_alloc_memory_arch);
+
+	if (dt == initial_boot_params)
+		return;
+	initial_boot_params = dt;
+	of_fdt_crc32 = crc32_be(~0, dt, fdt_totalsize(dt));
+}
+
 /**
  * unflatten_device_tree - create tree of device_nodes from flat blob
  *
@@ -1271,7 +1283,10 @@ static void *__init copy_device_tree(void *fdt)
  */
 void __init unflatten_device_tree(void)
 {
-	void *fdt = initial_boot_params;
+	void *fdt;
+
+	of_dtoverlay();
+	fdt = initial_boot_params;
 
 	/* Save the statically-placed regions in the reserved_mem array */
 	fdt_scan_reserved_mem_reg_nodes();
