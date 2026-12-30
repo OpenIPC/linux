@@ -53,6 +53,25 @@ struct mtd_part {
  */
 #define PART(x)  ((struct mtd_part *)(x))
 
+static ssize_t mtd_partition_offset_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct mtd_info *mtd = dev_get_drvdata(dev);
+
+	return snprintf(buf, PAGE_SIZE, "%llu\n",
+			(unsigned long long)PART(mtd)->offset);
+}
+static DEVICE_ATTR(offset, S_IRUGO, mtd_partition_offset_show, NULL);
+
+static void mtd_add_partition_device(struct mtd_part *part)
+{
+	if (add_mtd_device(&part->mtd))
+		return;
+	if (device_create_file(&part->mtd.dev, &dev_attr_offset))
+		printk(KERN_WARNING "mtd: %s: no offset attribute\n",
+		       part->mtd.name);
+}
+
 
 /*
  * MTD methods which simply translate the effective address and pass through
@@ -582,7 +601,7 @@ int mtd_add_partition(struct mtd_info *master, char *name,
 	list_add(&new->list, &mtd_partitions);
 	mutex_unlock(&mtd_partitions_mutex);
 
-	add_mtd_device(&new->mtd);
+	mtd_add_partition_device(new);
 
 	return ret;
 err_inv:
@@ -645,7 +664,7 @@ int add_mtd_partitions(struct mtd_info *master,
 		list_add(&slave->list, &mtd_partitions);
 		mutex_unlock(&mtd_partitions_mutex);
 
-		add_mtd_device(&slave->mtd);
+		mtd_add_partition_device(slave);
 
 		cur_offset = slave->offset + slave->mtd.size;
 	}
