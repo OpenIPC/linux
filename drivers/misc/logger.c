@@ -321,6 +321,27 @@ static ssize_t do_write_log_from_user(struct logger_log *log,
 }
 
 /*
+ * logger_print_user - repeat a tag and its message in the kernel log
+ *
+ * Both are copied first. printk() formats with its lock held and interrupts
+ * off, where a user page that is not in memory cannot be read back in: the
+ * fault is an oops in the middle of printk().
+ */
+static void logger_print_user(const struct iovec *tag, const struct iovec *msg)
+{
+	char t[32], m[256];
+	size_t tl = min_t(size_t, tag->iov_len, sizeof(t) - 1);
+	size_t ml = min_t(size_t, msg->iov_len, sizeof(m) - 1);
+
+	if (copy_from_user(t, tag->iov_base, tl) ||
+	    copy_from_user(m, msg->iov_base, ml))
+		return;
+	t[tl] = 0;
+	m[ml] = 0;
+	printk(KERN_INFO "%s: %s", t, m);
+}
+
+/*
  * logger_aio_write - our write method, implementing support for write(),
  * writev(), and aio_write(). Writes are our fast path, and we try to optimize
  * them above all else.
@@ -329,14 +350,13 @@ ssize_t logger_aio_write(struct kiocb *iocb, const struct iovec *iov,
 			 unsigned long nr_segs, loff_t ppos)
 {
 	struct logger_log *log = file_get_log(iocb->ki_filp);
-	size_t orig = log->w_off;
+	size_t orig;
 	struct logger_entry header;
 	struct timespec now;
 	ssize_t ret = 0;
 
-	if (nr_segs == 3) {
-		printk(KERN_INFO "%s: %s", iov[1].iov_base, iov[2].iov_base);
-	}
+	if (nr_segs == 3)
+		logger_print_user(&iov[1], &iov[2]);
 
 	now = current_kernel_time();
 
@@ -351,6 +371,7 @@ ssize_t logger_aio_write(struct kiocb *iocb, const struct iovec *iov,
 		return 0;
 
 	mutex_lock(&log->mutex);
+	orig = log->w_off;
 
 	/*
 	 * Fix up any readers, pulling them forward to the first readable
