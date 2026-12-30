@@ -12,6 +12,7 @@
 #include <drm/drm_blend.h>
 #include <drm/drm_fb_dma_helper.h>
 #include <drm/drm_fourcc.h>
+#include <drm/drm_gem_dma_helper.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_atomic_helper.h>
 #include <drm/drm_plane.h>
@@ -192,6 +193,26 @@ static int hi3536d_vou_gfx_atomic_check(struct drm_plane *plane,
 }
 
 /*
+ * The bus address of the first sample shown. The clipped source rectangle of
+ * the plane state is used: drm_fb_dma_get_gem_addr() takes src_x and src_y,
+ * which do not move when the plane is clipped at the left or the top edge.
+ */
+dma_addr_t hi3536d_vou_fb_addr(const struct drm_plane_state *state, unsigned int plane)
+{
+	struct drm_framebuffer *fb = state->fb;
+	u32 x = state->src.x1 >> 16;
+	u32 y = state->src.y1 >> 16;
+
+	if (plane) {
+		x /= fb->format->hsub;
+		y /= fb->format->vsub;
+	}
+
+	return drm_fb_dma_get_gem_obj(fb, plane)->dma_addr + fb->offsets[plane] +
+	       y * fb->pitches[plane] + x * fb->format->cpp[plane];
+}
+
+/*
  * Program a graphics layer from a plane state. The HD domain is only powered
  * while the CRTC is on; the driver commits with
  * drm_atomic_helper_commit_tail_rpm(), which updates the planes after the CRTC
@@ -220,7 +241,7 @@ static void hi3536d_vou_gfx_program(struct hi3536d_vou *vou, u32 base,
 
 	/* the layer reads 32 bit addresses (the DMA mask of the device) */
 	vou_write(vou, base + VOU_GFX_ADDR,
-		  lower_32_bits(drm_fb_dma_get_gem_addr(fb, new_state, 0)));
+		  lower_32_bits(hi3536d_vou_fb_addr(new_state, 0)));
 	/* the stride counts 16 byte units (vendor code: pitch >> 4) */
 	vou_write(vou, base + VOU_GFX_STRIDE, fb->pitches[0] >> 4);
 	vou_write(vou, base + VOU_GFX_IRESO, FIELD_PREP(VOU_GFX_RES_Y, h - 1) |
