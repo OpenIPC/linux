@@ -193,6 +193,27 @@ static u32 m2_level(struct m2_ctx *ctx)
 	return 51;
 }
 
+/* Without this, players guess the source's range and matrix. */
+static void m2_video_signal(struct m2_ctx *ctx)
+{
+	const struct v4l2_pix_format *p = &ctx->fmt[M2_SRC];
+	struct m2_dev *m2 = ctx->m2;
+	u32 enc = p->ycbcr_enc, quant = p->quantization;
+
+	if (enc == V4L2_YCBCR_ENC_DEFAULT)
+		enc = V4L2_MAP_YCBCR_ENC_DEFAULT(p->colorspace);
+	if (quant == V4L2_QUANTIZATION_DEFAULT)
+		quant = V4L2_MAP_QUANTIZATION_DEFAULT(false, p->colorspace, enc);
+
+	put_u(m2, 3, 5);		/* video_format: unspecified */
+	put_u(m2, 1, quant == V4L2_QUANTIZATION_FULL_RANGE);
+	put_u(m2, 1, 1);		/* colour_description */
+	put_u(m2, 8, 2);		/* primaries: unspecified */
+	put_u(m2, 8, 2);		/* transfer: unspecified */
+	put_u(m2, 8, enc == V4L2_YCBCR_ENC_601 ? 6 :
+		     enc == V4L2_YCBCR_ENC_709 ? 1 : 2);
+}
+
 static void m2_sps_pps(struct m2_ctx *ctx)
 {
 	struct m2_dev *m2 = ctx->m2;
@@ -217,7 +238,8 @@ static void m2_sps_pps(struct m2_ctx *ctx)
 	put_u(m2, 1, 1);		/* VUI: timing, no reordering */
 	put_u(m2, 1, 0);		/* aspect_ratio_info */
 	put_u(m2, 1, 0);		/* overscan_info */
-	put_u(m2, 1, 0);		/* video_signal_type */
+	put_u(m2, 1, 1);		/* video_signal_type */
+	m2_video_signal(ctx);
 	put_u(m2, 1, 0);		/* chroma_loc_info */
 	put_u(m2, 1, 1);		/* timing_info */
 	put_u(m2, 32, ctx->interval.numerator);
@@ -726,6 +748,15 @@ static void m2_fill_fmt(struct v4l2_pix_format *p, bool src)
 	}
 }
 
+static void m2_copy_colour(struct v4l2_pix_format *dst,
+			   const struct v4l2_pix_format *src)
+{
+	dst->colorspace = src->colorspace;
+	dst->ycbcr_enc = src->ycbcr_enc;
+	dst->quantization = src->quantization;
+	dst->xfer_func = src->xfer_func;
+}
+
 static int m2_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
 	f->fmt.pix = *ctx_fmt(file_to_ctx(file), f->type);
@@ -740,7 +771,7 @@ static int m2_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 	if (!src) {		/* the coded size is the source's */
 		f->fmt.pix.width = ctx->fmt[M2_SRC].width;
 		f->fmt.pix.height = ctx->fmt[M2_SRC].height;
-		f->fmt.pix.colorspace = ctx->fmt[M2_SRC].colorspace;
+		m2_copy_colour(&f->fmt.pix, &ctx->fmt[M2_SRC]);
 	}
 	m2_fill_fmt(&f->fmt.pix, src);
 	return 0;
@@ -762,7 +793,7 @@ static int m2_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 	if (V4L2_TYPE_IS_OUTPUT(f->type)) {
 		dst->width = f->fmt.pix.width;
 		dst->height = f->fmt.pix.height;
-		dst->colorspace = f->fmt.pix.colorspace;
+		m2_copy_colour(dst, &f->fmt.pix);
 		m2_fill_fmt(dst, false);
 	}
 	return 0;
