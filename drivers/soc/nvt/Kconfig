@@ -17,7 +17,7 @@ config NVT_OTP_SUPPORT
 
 config NVT_OTP_UID
 	bool "NVT die ID from the OTP, for NA51103 on arm64"
-	depends on NVT_IVOT_PLAT_NA51103 && ARM64
+	depends on NVT_IVOT_PLAT_NA51103 && ARM64 && PROC_FS
 	default y
 	help
 	  Prints the number each die is given at the factory in
