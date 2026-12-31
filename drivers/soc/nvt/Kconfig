@@ -15,6 +15,15 @@ config NVT_OTP_SUPPORT
 	help
 	  This option will configure the NVT OTP(one time programmable) function which can be used call OTP api.
 
+config NVT_OTP_UID
+	bool "NVT die ID from the OTP, for NA51103 on arm64"
+	depends on NVT_IVOT_PLAT_NA51103 && ARM64
+	default y
+	help
+	  Prints the number each die is given at the factory in
+	  /proc/nvt_otp_op/otp_trim, where NVT_OTP_SUPPORT has it on the
+	  other SoCs. It only reads the eFuse.
+
 config NVT_OTP_EP_SUPPORT
 	tristate "NVT OTP EP(one time programmable) support"
 	depends on (ARCH_NVT_IVOT_V7 || ARCH_NVT_IVOT_V8)

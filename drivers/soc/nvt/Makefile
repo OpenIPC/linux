@@ -1,6 +1,7 @@
 obj-y += basic/
 obj-y += plat-novatek/
 obj-$(CONFIG_NVT_OTP_SUPPORT) 	+= otp/
+obj-$(CONFIG_NVT_OTP_UID)	+= nvt-otp-uid.o
 obj-$(CONFIG_NVT_STBC_SUPPORT) 	+= stbc/
 obj-$(CONFIG_NVT_OTP_EP_SUPPORT) += otp_ep/
 obj-$(CONFIG_NVT_HDAL_BUILD_IN) += nvt_hdal/
