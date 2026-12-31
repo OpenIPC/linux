@@ -130,6 +130,7 @@ irqreturn_t hi3536d_vou_irq(int irq, void *data);
 int hi3536d_vou_planes_init(struct hi3536d_vou *vou);
 void hi3536d_vou_planes_hw_init(struct hi3536d_vou *vou);
 void hi3536d_vou_planes_hw_disable(struct hi3536d_vou *vou);
+dma_addr_t hi3536d_vou_fb_addr(const struct drm_plane_state *state, unsigned int plane);
 
 /* hi3536d_vou_vga.c */
 int hi3536d_vou_vga_init(struct hi3536d_vou *vou);
