@@ -1067,8 +1067,26 @@ static void __init fh8852v201_map_io(void)
 }
 
 
+/*
+ * The FH8626V200 comes up with a bit in the D-PHY that keeps the
+ * camera's receiver dead. The vendor's FH8626V200 kernel clears it here.
+ */
+static void __init fh8852v201_fix_dphy(void)
+{
+	void __iomem *dphy;
+
+	if (fh_pmu_get_reg(0x33c) != 0x00020003)
+		return;
+	dphy = ioremap(0xf1700000, SZ_4K);
+	if (!dphy)
+		return;
+	writel(0, dphy + 0xd4);
+	iounmap(dphy);
+}
+
 static __init void fh8852v201_board_init(void)
 {
+	fh8852v201_fix_dphy();
 	platform_add_devices(fh8852v201_devices,
 			ARRAY_SIZE(fh8852v201_devices));
 	spi_register_board_info(fh_spi_devices, ARRAY_SIZE(fh_spi_devices));
