@@ -149,6 +149,107 @@
 #define VOU_GFX_CSC_MODE_RGB_2_YUV_709_FULL	0xc
 
 /*
+ * Video layer V3 (data sheet 9.1.6, registers at 0x3800 and 0x4230): a reader
+ * of semi-planar YCbCr 4:2:0 and 4:2:2 pictures in memory. Its registers are
+ * double buffered like those of the graphics layers (a write of V3_UPD
+ * imports them), except the few the data sheet marks as instant (the color
+ * conversion). The register names are those of the data sheet; the fields of
+ * V3_CTRL and V3_HSP that it does not list come from the vendor code and are
+ * marked so.
+ */
+#define VOU_V3_CTRL			0x3800
+#define VOU_V3_CTRL_SURFACE_EN		BIT(31)
+#define VOU_V3_CTRL_MUTE_EN		BIT(27)
+#define VOU_V3_CTRL_IFIR_MODE		GENMASK(19, 18)
+/* the horizontal chroma upsampling: replicate each chroma sample (no filter coefficients needed) */
+#define VOU_V3_IFIR_REPLICATE		1
+/* vendor code: 0 updates by frame (progressive), 1 by field */
+#define VOU_V3_CTRL_VUP_MODE		BIT(17)
+#define VOU_V3_CTRL_LM_RMODE		GENMASK(15, 14)
+#define VOU_V3_CTRL_CHM_RMODE		GENMASK(13, 12)
+/* vendor code: 1 reads Cb first (NV12, NV16), 0 Cr first (NV21, NV61); checked on silicon */
+#define VOU_V3_CTRL_UV_ORDER		BIT(11)
+/* vendor code: the "non-secure" flag, 1 after reset, the layer reads normal memory with it set */
+#define VOU_V3_CTRL_NOSEC		BIT(10)
+/* vendor code: read compressed data */
+#define VOU_V3_CTRL_DCMP_EN		BIT(8)
+#define VOU_V3_CTRL_REQ_CTRL		GENMASK(7, 5)
+#define VOU_V3_CTRL_IFMT		GENMASK(3, 0)
+#define VOU_V3_IFMT_YCBCR420		3
+#define VOU_V3_IFMT_YCBCR422		4
+
+#define VOU_V3_UPD			0x3804
+#define VOU_V3_UPD_REGUP		BIT(0)
+#define VOU_V3_PRERD			0x3820
+#define VOU_V3_PRERD_EN			BIT(31)
+#define VOU_V3_IRESO			0x3828
+#define VOU_V3_ORESO			0x382c
+#define VOU_V3_CBMPARA			0x3838
+#define VOU_V3_CBMPARA_GALPHA		GENMASK(7, 0)
+
+/* the color conversion into the YCbCr 709 full range of the mixer: four built-in matrices */
+#define VOU_V3_CSC_IDC			0x3880
+#define VOU_V3_CSC_IDC_EN		BIT(22)
+#define VOU_V3_CSC_IDC_MODE		GENMASK(26, 23)
+#define VOU_V3_CSC_709_LIMITED		0x8
+#define VOU_V3_CSC_601_LIMITED		0x9
+#define VOU_V3_CSC_709_FULL		0xa
+#define VOU_V3_CSC_601_FULL		0xb
+
+/* vendor code: the horizontal scaler, all stages off is 0 (the picture is not scaled) */
+#define VOU_V3_HSP			0x38c0
+#define VOU_V3_VSP			0x38d8
+/* vendor code (reserved in the data sheet): the vertical luma scaler, which uses V3_VSR */
+#define VOU_V3_VSP_VLMSC_EN		BIT(31)
+#define VOU_V3_VSP_VCHMSC_EN		BIT(30)
+#define VOU_V3_VSP_ZME_OUT_FMT		GENMASK(22, 21)
+#define VOU_V3_VSP_ZME_IN_FMT		GENMASK(20, 19)
+/* vertical chroma upsampling input format: 4:2:0 (the 4:2:2 output is the code 0) */
+#define VOU_V3_ZME_FMT_YCBCR420		1
+/*
+ * the vertical luma scaling ratio, input height / output height as u(4.12): 1.0
+ * when not scaling; it does not read back on silicon (0 in every state)
+ */
+#define VOU_V3_VSR			0x38dc
+#define VOU_V3_VSR_1_TO_1		0x1000
+#define VOU_V3_VOFFSET			0x38e0
+#define VOU_V3_VBOFFSET			0x38e4
+
+/* the layer window on the screen and the video window in it (start and end, minus 1) */
+#define VOU_V3_DFPOS			0x3900
+#define VOU_V3_DLPOS			0x3904
+#define VOU_V3_VFPOS			0x3908
+#define VOU_V3_VLPOS			0x390c
+/* the fill of the layer window where no region is, with its alpha */
+#define VOU_V3_BK			0x3910
+#define VOU_V3_BK_Y			GENMASK(29, 20)
+#define VOU_V3_BK_CB			GENMASK(19, 10)
+#define VOU_V3_BK_CR			GENMASK(9, 0)
+#define VOU_V3_ALPHA			0x3914
+#define VOU_V3_RIMWIDTH			0x3918
+
+/* region 0 (the other regions follow at VOU_V3_REGION_STRIDE) */
+#define VOU_V3_P0RESO			0x3a00
+#define VOU_V3_P0LADDR			0x3a04
+#define VOU_V3_P0CADDR			0x3a08
+#define VOU_V3_P0STRIDE			0x3a0c
+#define VOU_V3_P0STRIDE_C		GENMASK(31, 16)
+#define VOU_V3_P0STRIDE_L		GENMASK(15, 0)
+#define VOU_V3_P0VFPOS			0x3a10
+#define VOU_V3_P0VLPOS			0x3a14
+#define VOU_V3_P0CTRL			0x3a18
+#define VOU_V3_P0CTRL_EN		BIT(5)
+
+/* multi-region mode: the regions sit in the layer window, there is no letterbox */
+#define VOU_V3_MULTI_MODE		0x4230
+#define VOU_V3_MULTI_MODE_MRG		BIT(0)
+#define VOU_V3_FDRFIFOTHD		0x4250
+#define VOU_V3_FDRFIFOTHD_RESET		0x20
+/* the multi-region register error: write 1 to clear, read the flag */
+#define VOU_V3_MRGERRCLR		0x4350
+#define VOU_V3_MRG_ERR			0x4354
+
+/*
  * The color space conversion of an interface or a layer: input DC, output DC,
  * input and output DC of component 2 and five coefficient registers. The DC
  * values are 11 bit two's complement (the 8 bit value times 4), the
@@ -190,6 +291,7 @@
 #define VOU_CBM_MIX2			0xb428
 #define VOU_CBM_MIX2_SLOT_BITS		4
 #define VOU_CBM_MIX2_SLOTS		5
+#define VOU_CBM_LAYER_V3		0x3
 #define VOU_CBM_LAYER_G4		0x4
 #define VOU_CBM_LAYER_G2		0xa
 

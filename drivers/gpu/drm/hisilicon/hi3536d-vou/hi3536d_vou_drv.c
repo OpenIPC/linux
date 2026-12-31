@@ -26,6 +26,7 @@
 #include <linux/reset.h>
 
 #include <drm/clients/drm_client_setup.h>
+#include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_dumb_buffers.h>
@@ -317,10 +318,27 @@ static const struct drm_mode_config_funcs hi3536d_vou_mode_config_funcs = {
 
 /*
  * The HD domain is gated while the CRTC is off: update the planes only after
- * the CRTC (and with it the clocks) has been enabled.
+ * the CRTC (and with it the clocks) has been enabled, as
+ * drm_atomic_helper_commit_tail_rpm() does. On top of that, the page flip of
+ * the video layer is checked after the vblank and before the next commit may
+ * program anything.
  */
+static void hi3536d_vou_commit_tail(struct drm_atomic_state *state)
+{
+	struct drm_device *dev = state->dev;
+
+	drm_atomic_helper_commit_modeset_disables(dev, state);
+	drm_atomic_helper_commit_modeset_enables(dev, state);
+	drm_atomic_helper_commit_planes(dev, state, DRM_PLANE_COMMIT_ACTIVE_ONLY);
+	drm_atomic_helper_fake_vblank(state);
+	drm_atomic_helper_wait_for_vblanks(dev, state);
+	hi3536d_vou_video_flip_done(to_vou(dev));
+	drm_atomic_helper_commit_hw_done(state);
+	drm_atomic_helper_cleanup_planes(dev, state);
+}
+
 static const struct drm_mode_config_helper_funcs hi3536d_vou_mode_config_helpers = {
-	.atomic_commit_tail = drm_atomic_helper_commit_tail_rpm,
+	.atomic_commit_tail = hi3536d_vou_commit_tail,
 };
 
 DEFINE_DRM_GEM_DMA_FOPS(hi3536d_vou_fops);
