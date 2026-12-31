@@ -132,8 +132,7 @@
 #define ENABLE_ACTIVEID_ISR     1
 #define ENABLE_CMDQ_ISR         1
 #define CRITICAL_SECTION_TIME 80
-#define CHANGE_CRITICAL_SECTION_TIMING_RANGE 3000 // (ns)
-#define CHANGE_CRITICAL_SECTION_TIMING_COUNT 60 // (ns)
+#define BLANKING_TIME_FRAMES 32
 #define CRITICAL_SECTION_TIMING_MIN 500 // (ns)
 #define _Is_SCLDMA_RingMode(enClientType)            (gstScldmaInfo.enBuffMode[(enClientType)] == E_SCLDMA_BUF_MD_RING)
 #define _Is_SCLDMA_SingleMode(enClientType)         (gstScldmaInfo.enBuffMode[(enClientType)] == E_SCLDMA_BUF_MD_SINGLE)
@@ -1497,38 +1496,45 @@ MS_BOOL _Drv_SCLIRQ_ISTWork(ST_SCLDMA_THREAD_CONFIG *pstThread)
         return TRUE;
     }
 }
+/*
+ * How long the input stays blank between frames: the time a DMA may still be
+ * switched on in. The shortest gap of the last frames, not of all time. One
+ * late frame end interrupt makes one gap look short, and keeping that turned
+ * requests that were in time away, a frame lost for each, until the next init.
+ */
 void _Drv_SCLIRQ_SetISPBlankingTime(MS_U32 u32DiffTime)
 {
-    static MS_BOOL bChangeTimingCount = 0;
-    if(gstSCInts.u32ISPBlankingTime > u32DiffTime && (u32DiffTime > CRITICAL_SECTION_TIMING_MIN))
-    {
-        //for get most critical
-        gstSCInts.u32ISPBlankingTime = u32DiffTime;
-    }
-    else if(gstSCInts.u32ISPBlankingTime == 0)
+    static MS_U32 au32Gap[BLANKING_TIME_FRAMES];
+    static MS_U32 u32Count = 0;
+    static MS_U32 u32Next = 0;
+    MS_U32 u32Shortest = u32DiffTime;
+    MS_U32 i;
+
+    if(gstSCInts.u32ISPBlankingTime == 0)
     {
         //for get inital
+        u32Count = 0;
+        u32Next = 0;
         gstSCInts.u32ISPBlankingTime = u32DiffTime;
     }
-    else if (gstSCInts.u32ISPBlankingTime < u32DiffTime)
+    if(u32DiffTime <= CRITICAL_SECTION_TIMING_MIN)
     {
-        if(u32DiffTime - gstSCInts.u32ISPBlankingTime > CHANGE_CRITICAL_SECTION_TIMING_RANGE)
+        return;
+    }
+    au32Gap[u32Next] = u32DiffTime;
+    u32Next = (u32Next + 1) % BLANKING_TIME_FRAMES;
+    if(u32Count < BLANKING_TIME_FRAMES)
+    {
+        u32Count++;
+    }
+    for(i = 0; i < u32Count; i++)
+    {
+        if(au32Gap[i] < u32Shortest)
         {
-            // for timing change
-            bChangeTimingCount ++;
-        }
-        else
-        {
-            bChangeTimingCount = 0;
-        }
-        if(bChangeTimingCount > CHANGE_CRITICAL_SECTION_TIMING_COUNT)
-        {
-            // for ensure timing change
-            gstSCInts.u32ISPBlankingTime = u32DiffTime;
-            SCL_DBGERR("[SCLIRQ]chang time :%lu\n",gstSCInts.u32ISPBlankingTime);
-            bChangeTimingCount = 0;
+            u32Shortest = au32Gap[i];
         }
     }
+    gstSCInts.u32ISPBlankingTime = u32Shortest;
 }
 MS_U64 _Drv_SCLIRQ_FlagRefine(MS_U64 u64Flag)
 {
