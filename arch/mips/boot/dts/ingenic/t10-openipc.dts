@@ -5,7 +5,7 @@
 #include "t-openipc.dtsi"
 
 / {
-	model = "Ingenic T10 OpenIPC camera";
+	model = "ingenic T10 OpenIPC camera";
 	compatible = "openipc,t10", "ingenic,t10";
 
 	aliases {
