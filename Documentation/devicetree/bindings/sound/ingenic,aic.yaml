@@ -30,7 +30,64 @@ allOf:
                 - const: cgu_i2s_spk
                 - const: cgu_i2s_mic
                 - const: aic
-    else:
+  - if:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - ingenic,t10-aic
+              - ingenic,t20-aic
+              - ingenic,t21-aic
+              - ingenic,t30-aic
+    then:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          items:
+            - const: cgu_i2s
+            - const: aic
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: ingenic,t31-aic
+    then:
+      properties:
+        clocks:
+          minItems: 3
+        clock-names:
+          items:
+            - const: cgu_i2s_spk
+            - const: cgu_i2s_mic
+            - const: aic
+  - if:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - ingenic,t40-aic
+              - ingenic,t41-aic
+    then:
+      properties:
+        clocks:
+          minItems: 3
+        clock-names:
+          items:
+            - const: i2st
+            - const: i2sr
+            - const: aic
+  - if:
+      properties:
+        compatible:
+          contains:
+            pattern: '-i2s$'
+      not:
+        properties:
+          compatible:
+            contains:
+              const: ingenic,t23-aic
+    then:
       properties:
         clocks:
           maxItems: 2
@@ -52,7 +109,14 @@ properties:
           - ingenic,jz4780-i2s
           - ingenic,x1000-i2s
           - ingenic,t23-i2s
+          - ingenic,t10-aic
+          - ingenic,t20-aic
+          - ingenic,t21-aic
           - ingenic,t23-aic
+          - ingenic,t30-aic
+          - ingenic,t31-aic
+          - ingenic,t40-aic
+          - ingenic,t41-aic
       - items:
           - const: ingenic,jz4725b-i2s
           - const: ingenic,jz4740-i2s
@@ -78,14 +142,18 @@ properties:
     maxItems: 3
 
   dmas:
+    minItems: 2
     items:
       - description: DMA controller phandle and request line for I2S RX
       - description: DMA controller phandle and request line for I2S TX
+      - description: DMA controller phandle and request line for the echo reference
 
   dma-names:
+    minItems: 2
     items:
       - const: rx
       - const: tx
+      - const: loop
 
 unevaluatedProperties: false
 

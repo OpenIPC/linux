@@ -20,6 +20,18 @@
 	};
 };
 
+&aic {
+	status = "okay";
+};
+
+&codec {
+	status = "okay";
+};
+
+&dmic {
+	status = "okay";
+};
+
 &uart1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pins_uart1>;

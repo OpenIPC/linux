@@ -161,6 +161,28 @@
 		};
 	};
 
+	aic: audio-controller@10020000 {
+		compatible = "ingenic,t41-aic";
+		reg = <0x10020000 0x70>;
+		#sound-dai-cells = <0>;
+		interrupt-parent = <&intc>;
+		interrupts = <1>;
+		clocks = <&cgu T41_CLK_I2ST>, <&cgu T41_CLK_I2SR>,
+			 <&cgu T41_CLK_AIC>;
+		clock-names = "i2st", "i2sr", "aic";
+		dmas = <&pdma 7 0xffffffff>, <&pdma 6 0xffffffff>,
+		       <&pdma 5 0xffffffff>;
+		dma-names = "rx", "tx", "loop";
+		status = "disabled";
+	};
+
+	codec: audio-codec@10021000 {
+		compatible = "ingenic,t41-codec";
+		reg = <0x10021000 0x140>;
+		#sound-dai-cells = <1>;
+		status = "disabled";
+	};
+
 	uart0: serial@10030000 {
 		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
 		reg = <0x10030000 0x100>;
@@ -458,6 +480,20 @@
 		assigned-clock-rates = <50000000>;
 		mode-reg = <&mac_phy_ctrl>;
 		phy-mode = "rmii";
+		status = "disabled";
+	};
+
+	dmic: audio-controller@134d0000 {
+		compatible = "ingenic,t41-dmic";
+		reg = <0x134d0000 0x114>, <0x134d1000 0x100>,
+		      <0x134d2000 0x28>, <0x134d4000 0x30>,
+		      <0x134da000 0x10>;
+		reg-names = "dma", "fifo", "fmtcov", "dbus", "dmic";
+		#sound-dai-cells = <0>;
+		interrupt-parent = <&intc>;
+		interrupts = <33>;
+		clocks = <&cgu T41_CLK_DMIC>;
+		clock-names = "dmic";
 		status = "disabled";
 	};
 
