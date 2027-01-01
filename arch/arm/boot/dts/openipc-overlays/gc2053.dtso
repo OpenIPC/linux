@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* GC2053 instead of the SP2305 on the V831 IP camera: dtoverlay=gc2053 */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/sun8i-v831-ccu.h>
+#include <dt-bindings/gpio/gpio.h>
+
+&sp2305 {
+	status = "disabled";
+};
+
+&i2c1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	camera-sensor@37 {
+		compatible = "galaxycore,gc2053";
+		reg = <0x37>;
+		clocks = <&ccu CLK_CSI_MCLK0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk0_pin>;
+		reset-gpios = <&pio 8 3 GPIO_ACTIVE_LOW>; /* PI3 */
+		powerdown-gpios = <&pio 8 4 GPIO_ACTIVE_LOW>; /* PI4 */
+
+		port {
+			gc2053_out: endpoint {
+				remote-endpoint = <&vin_in>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+&vin_in {
+	remote-endpoint = <&gc2053_out>;
+};

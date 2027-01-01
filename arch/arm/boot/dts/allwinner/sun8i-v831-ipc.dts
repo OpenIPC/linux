@@ -70,7 +70,7 @@
 &i2c1 {
 	status = "okay";
 
-	camera-sensor@3c {
+	sp2305: camera-sensor@3c {
 		compatible = "superpix,sp2305";
 		reg = <0x3c>;
 		clocks = <&ccu CLK_CSI_MCLK0>;
