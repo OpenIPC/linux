@@ -66,6 +66,16 @@ config PINCTRL_SUN8I_H3_R
 	default MACH_SUN8I || (ARM64 && ARCH_SUNXI)
 	select PINCTRL_SUNXI
 
+config PINCTRL_SUN8I_V831
+	bool "Support for the Allwinner V831/V833 PIO"
+	default MACH_SUN8I
+	select PINCTRL_SUNXI
+
+config PINCTRL_SUN8I_V831_R
+	bool "Support for the Allwinner V831/V833 R-PIO"
+	default MACH_SUN8I
+	select PINCTRL_SUNXI
+
 config PINCTRL_SUN8I_V3S
 	bool "Support for the Allwinner V3s PIO"
 	default MACH_SUN8I

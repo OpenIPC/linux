@@ -49,6 +49,7 @@ config MACH_SUN8I
 	bool "Allwinner sun8i Family SoCs support"
 	default ARCH_SUNXI
 	select ARM_GIC
+	select HAVE_ARM_ARCH_TIMER
 	select MFD_SUN6I_PRCM
 	select SUN6I_R_INTC
 	select SUNXI_NMI_INTC

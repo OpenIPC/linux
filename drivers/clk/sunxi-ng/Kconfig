@@ -108,6 +108,11 @@ config SUN8I_H3_CCU
 	default ARCH_SUNXI
 	depends on MACH_SUN8I || ARM64 || COMPILE_TEST
 
+config SUN8I_V831_CCU
+	tristate "Support for the Allwinner V831/V833 CCU"
+	default MACH_SUN8I
+	depends on MACH_SUN8I || COMPILE_TEST
+
 config SUN8I_V3S_CCU
 	tristate "Support for the Allwinner V3s CCU"
 	default ARCH_SUNXI

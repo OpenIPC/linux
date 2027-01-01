@@ -119,6 +119,32 @@ static void hex_str(char *out, uint32_t value)
 	*out = '\0';
 }
 
+/* The boot loader passed a DTB too: keep its command line */
+static int merge_boot_dtb(void *boot, void *fdt, int total_space)
+{
+	const char *args;
+	int node, len, ret;
+
+	node = fdt_path_offset(boot, "/chosen");
+	if (boot == fdt || node < 0)
+		return 0;
+
+	args = fdt_getprop(boot, node, "bootargs", &len);
+	if (!args || len <= 1)
+		return 0;
+
+	ret = fdt_open_into(fdt, fdt, total_space);
+	if (ret < 0)
+		return ret;
+
+	if (do_extend_cmdline)
+		merge_fdt_bootargs(fdt, args);
+	else
+		setprop_string(fdt, "/chosen", "bootargs", args);
+
+	return fdt_pack(fdt);
+}
+
 /*
  * Convert and fold provided ATAGs into the provided FDT.
  *
@@ -140,9 +166,8 @@ int atags_to_fdt(void *atag_list, void *fdt, int total_space)
 	if ((u32)atag_list & 0x3)
 		return 1;
 
-	/* if we get a DTB here we're done already */
 	if (*(__be32 *)atag_list == cpu_to_fdt32(FDT_MAGIC))
-	       return 0;
+		return merge_boot_dtb(atag_list, fdt, total_space);
 
 	/* validate the ATAG */
 	if (atag->hdr.tag != ATAG_CORE ||
