@@ -33,6 +33,15 @@ menuconfig COMMON_CLK
 
 if COMMON_CLK
 
+config COMMON_CLK_DEBUG_CLOCKS
+	bool "A debugfs directory for every clock" if EXPERT
+	depends on DEBUG_FS
+	default y
+	help
+	  Every clock gets a debugfs directory with a dozen of files. On a
+	  small system these take hundreds of kilobytes of RAM. Without them
+	  clk_summary and clk_dump still show all the clocks.
+
 config COMMON_CLK_WM831X
 	tristate "Clock driver for WM831x/2x PMICs"
 	depends on MFD_WM831X
