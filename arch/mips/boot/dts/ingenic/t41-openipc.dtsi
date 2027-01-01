@@ -36,8 +36,9 @@
 		reg = <0>;
 		label = "jz_sfc";
 		spi-max-frequency = <50000000>;
-		spi-rx-bus-width = <4>;
-		spi-tx-bus-width = <4>;
+		spi-rx-bus-width = <2>;
+		m25p,fast-read;
+		spi-tx-bus-width = <1>;
 
 		partitions {
 			compatible = "fixed-partitions";
