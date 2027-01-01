@@ -24,10 +24,10 @@
  */
 static unsigned long scache_size __read_mostly;
 
-static inline bool mips_sc_is_t23(void)
+static inline bool mips_sc_is_t_series(void)
 {
 	return current_cpu_type() == CPU_XBURST &&
-	       mips_machtype == MACH_INGENIC_T23;
+	       ingenic_is_t_series();
 }
 
 static inline void mips_sc_blast(void)
@@ -53,7 +53,7 @@ static inline void mips_sc_blast(void)
  */
 static void mips_sc_wback_inv(unsigned long addr, unsigned long size)
 {
-	if (mips_sc_is_t23()) {
+	if (mips_sc_is_t_series()) {
 		__sync();
 		if (num_online_cpus() == 1 && scache_size &&
 		    size >= scache_size)
@@ -75,7 +75,7 @@ static void mips_sc_inv(unsigned long addr, unsigned long size)
 	unsigned long lsize = cpu_scache_line_size();
 	unsigned long almask = ~(lsize - 1);
 
-	if (mips_sc_is_t23()) {
+	if (mips_sc_is_t_series()) {
 		if (num_online_cpus() == 1 && scache_size &&
 		    size >= scache_size) {
 			__sync();
@@ -296,10 +296,11 @@ static inline int mips_sc_probe(void)
 			break;
 
 		/*
-		 * Clear CP0 ErrCtl ($26,0) on T23 so secondary-cache ops
+		 * Clear CP0 ErrCtl ($26,0) on the T series so secondary-cache ops
 		 * address normal Tag/Data RAM rather than test mode.
 		 */
 		case MACH_INGENIC_T23:
+		case MACH_INGENIC_T31:
 			write_c0_errctl(0);
 			break;
 		}
@@ -307,7 +308,7 @@ static inline int mips_sc_probe(void)
 
 	c->scache.waysize = c->scache.sets * c->scache.linesz;
 	c->scache.waybit = __ffs(c->scache.waysize);
-	if (mips_sc_is_t23())
+	if (mips_sc_is_t_series())
 		scache_size = c->scache.ways * c->scache.waysize;
 
 	c->scache.flags &= ~MIPS_CACHE_NOT_PRESENT;

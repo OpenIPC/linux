@@ -172,7 +172,7 @@ static const unsigned long enabled_socs =
 	IS_ENABLED(CONFIG_MACH_X1500) << ID_X1500 |
 	IS_ENABLED(CONFIG_MACH_X1600) << ID_X1600 |
 	IS_ENABLED(CONFIG_MACH_X1830) << ID_X1830 |
-	IS_ENABLED(CONFIG_MACH_T23) << ID_T23 |
+	(IS_ENABLED(CONFIG_MACH_T23) || IS_ENABLED(CONFIG_MACH_T31)) << ID_T23 |
 	IS_ENABLED(CONFIG_MACH_A1) << ID_A1 |
 	IS_ENABLED(CONFIG_MACH_X2000) << ID_X2000 |
 	IS_ENABLED(CONFIG_MACH_X2100) << ID_X2100;
@@ -2971,6 +2971,91 @@ static const struct ingenic_chip_info t23_chip_info = {
 	.access_table = &x1830_access_table,
 };
 
+/* The T31 has the GPIO block of the T23 with other functions on the pins */
+static int t31_mmc1_4bit_b_pins[] = { 0x28, 0x29, 0x2a, 0x2b, 0x2d, 0x2e, };
+static int t31_sfc_quad_pins[] = { 0x19, 0x1a, };
+static int t31_ssi0_data_c_pins[] = { 0x48, 0x49, 0x4b, 0x4c, 0x4d, 0x4e, };
+static int t31_ssi1_data_b17_pins[] = { 0x31, 0x32, 0x39, 0x3a, };
+static int t31_ssi1_data_b27_pins[] = { 0x3b, 0x3c, 0x3d, 0x3e, };
+static int t31_dvp_a_pins[] = {
+	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
+	0x0e, 0x10, 0x11,
+};
+static int t31_otg_drvvbus_pins[] = { 0x3b, };
+
+static const struct group_desc t31_groups[] = {
+	INGENIC_PIN_GROUP("uart0-data", t23_uart0_data, 0),
+	INGENIC_PIN_GROUP("uart0-hwflow", t23_uart0_hwflow, 0),
+	INGENIC_PIN_GROUP("uart1-data-b", t23_uart1_data_b, 0),
+	INGENIC_PIN_GROUP("uart2-data-c", t23_uart2_data_c, 2),
+	INGENIC_PIN_GROUP("sfc-data", t23_sfc_data, 1),
+	INGENIC_PIN_GROUP("sfc-quad", t31_sfc_quad, 1),
+	INGENIC_PIN_GROUP("mmc0-1bit", t23_mmc0_1bit, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit", t23_mmc0_4bit, 0),
+	INGENIC_PIN_GROUP("mmc1-4bit-b", t31_mmc1_4bit_b, 1),
+	INGENIC_PIN_GROUP("mmc1-1bit-c", t23_mmc1_1bit_c, 0),
+	INGENIC_PIN_GROUP("mmc1-4bit-c", t23_mmc1_4bit_c, 0),
+	INGENIC_PIN_GROUP("i2c0-data", t23_i2c0_data, 1),
+	INGENIC_PIN_GROUP("i2c1-data-b", t23_i2c1_data_b, 0),
+	INGENIC_PIN_GROUP("i2c1-data-c", t23_i2c1_data_c, 3),
+	INGENIC_PIN_GROUP("cim-mclk", t23_cim_mclk, 1),
+	INGENIC_PIN_GROUP("dvp-a", t31_dvp_a, 1),
+	INGENIC_PIN_GROUP("ssi0-data-c", t31_ssi0_data_c, 0),
+	INGENIC_PIN_GROUP("ssi1-data-b17", t31_ssi1_data_b17, 1),
+	INGENIC_PIN_GROUP("ssi1-data-b27", t31_ssi1_data_b27, 2),
+	INGENIC_PIN_GROUP("i2s-data", t23_i2s, 0),
+	INGENIC_PIN_GROUP("dmic-data", t23_dmic, 3),
+	INGENIC_PIN_GROUP("pwm0-b", t23_pwm0_b, 0),
+	INGENIC_PIN_GROUP("pwm1-b", t23_pwm1_b, 0),
+	INGENIC_PIN_GROUP("mac-rmii", t23_mac_rmii, 0),
+	INGENIC_PIN_GROUP("otg-drvvbus", t31_otg_drvvbus, 0),
+};
+
+static const char * const t31_uart1_groups[] = { "uart1-data-b", };
+static const char * const t31_uart2_groups[] = { "uart2-data-c", };
+static const char * const t31_mmc1_groups[] = {
+	"mmc1-4bit-b", "mmc1-1bit-c", "mmc1-4bit-c",
+};
+static const char * const t31_i2c1_groups[] = { "i2c1-data-b", "i2c1-data-c", };
+static const char * const t31_cim_groups[] = { "cim-mclk", "dvp-a", };
+static const char * const t31_ssi0_groups[] = { "ssi0-data-c", };
+static const char * const t31_ssi1_groups[] = { "ssi1-data-b17", "ssi1-data-b27", };
+static const char * const t31_mac_groups[] = { "mac-rmii", };
+static const char * const t31_otg_groups[] = { "otg-drvvbus", };
+
+static const struct pinfunction t31_functions[] = {
+	INGENIC_PIN_FUNCTION("uart0", t23_uart0),
+	INGENIC_PIN_FUNCTION("uart1", t31_uart1),
+	INGENIC_PIN_FUNCTION("uart2", t31_uart2),
+	INGENIC_PIN_FUNCTION("sfc", t23_sfc),
+	INGENIC_PIN_FUNCTION("mmc0", t23_mmc0),
+	INGENIC_PIN_FUNCTION("mmc1", t31_mmc1),
+	INGENIC_PIN_FUNCTION("i2c0", t23_i2c0),
+	INGENIC_PIN_FUNCTION("i2c1", t31_i2c1),
+	INGENIC_PIN_FUNCTION("cim", t31_cim),
+	INGENIC_PIN_FUNCTION("ssi0", t31_ssi0),
+	INGENIC_PIN_FUNCTION("ssi1", t31_ssi1),
+	INGENIC_PIN_FUNCTION("i2s", t23_i2s),
+	INGENIC_PIN_FUNCTION("dmic", t23_dmic),
+	INGENIC_PIN_FUNCTION("pwm0", t23_pwm0),
+	INGENIC_PIN_FUNCTION("pwm1", t23_pwm1),
+	INGENIC_PIN_FUNCTION("mac", t31_mac),
+	INGENIC_PIN_FUNCTION("otg", t31_otg),
+};
+
+static const struct ingenic_chip_info t31_chip_info = {
+	.num_chips = 4,
+	.reg_offset = 0x1000,
+	.version = ID_T23,
+	.groups = t31_groups,
+	.num_groups = ARRAY_SIZE(t31_groups),
+	.functions = t31_functions,
+	.num_functions = ARRAY_SIZE(t31_functions),
+	.pull_ups = t23_pull_ups,
+	.pull_downs = t23_pull_downs,
+	.access_table = &x1830_access_table,
+};
+
 static const u32 a1_pull_ups[5] = {
 	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x0fffffff,
 };
@@ -4993,6 +5078,10 @@ static const struct of_device_id ingenic_pinctrl_of_matches[] = {
 	{
 		.compatible = "ingenic,t23-pinctrl",
 		.data = IF_ENABLED(CONFIG_MACH_T23, &t23_chip_info)
+	},
+	{
+		.compatible = "ingenic,t31-pinctrl",
+		.data = IF_ENABLED(CONFIG_MACH_T31, &t31_chip_info)
 	},
 	{
 		.compatible = "ingenic,a1-pinctrl",

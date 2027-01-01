@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-2.0
+// Copyright (C) 2026 Difan Zhang
+/dts-v1/;
+
+#include "t31.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "Ingenic T31 OpenIPC camera";
+	compatible = "openipc,t31", "ingenic,t31";
+
+	aliases {
+		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
+	};
+
+	chosen {
+		bootargs = "console=ttyS1,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init";
+		stdout-path = "serial1:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x04000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		camera {
+			compatible = "shared-dma-pool";
+			size = <0x01800000>;
+			alloc-ranges = <0x02800000 0x01800000>;
+			reusable;
+			linux,cma-default;
+		};
+	};
+};
+
+&pinctrl {
+	status = "okay";
+};
+
+&ost {
+	status = "okay";
+};
+
+&tcu {
+	status = "okay";
+};
+
+&pwm {
+	status = "okay";
+};
+
+&watchdog {
+	status = "okay";
+};
+
+&pdma {
+	status = "okay";
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_uart0_b>;
+	status = "okay";
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_uart1_b>;
+	status = "okay";
+};
+
+&sfc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_sfc>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		label = "jz_sfc";
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <2>;
+		spi-tx-bus-width = <2>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x000000 0x040000>;
+			};
+
+			partition@40000 {
+				label = "env";
+				reg = <0x040000 0x010000>;
+			};
+
+			partition@50000 {
+				compatible = "openipc,uimage-firmware";
+				reg = <0x050000 0x0>;
+				label = "firmware";
+			};
+		};
+	};
+};
+
+&msc0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_mmc0>;
+	bus-width = <4>;
+	max-frequency = <25000000>;
+	cd-gpios = <&gpb 27 GPIO_ACTIVE_LOW>;
+	status = "okay";
+};
+
+&mac {
+	assigned-clocks = <&cgu CLK_CGU_MACPHY>;
+	assigned-clock-rates = <50000000>;
+	phy-handle = <&ethphy0>;
+	status = "okay";
+};
+
+&mdio {
+	status = "okay";
+
+	ethphy0: ethernet-phy@0 {
+		reg = <0>;
+	};
+};
+
+&otg_phy {
+	status = "okay";
+};
+
+&otg {
+	status = "okay";
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_i2c0>;
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&aes {
+	status = "okay";
+};
+
+&dtrng {
+	status = "okay";
+};
+
+&sadc {
+	status = "okay";
+};
+
+&efuse {
+	status = "okay";
+};

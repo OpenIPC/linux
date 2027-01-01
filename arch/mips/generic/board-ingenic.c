@@ -40,6 +40,8 @@ static __init char *ingenic_get_system_type(unsigned long machtype)
 		return "X2000E";
 	case MACH_INGENIC_X2000:
 		return "X2000";
+	case MACH_INGENIC_T31:
+		return "T31";
 	case MACH_INGENIC_T23:
 		return "T23";
 	case MACH_INGENIC_X1830:
@@ -201,6 +203,7 @@ static const struct of_device_id ingenic_of_match[] __initconst = {
 	{ .compatible = "ingenic,x1000e", .data = (void *)MACH_INGENIC_X1000E },
 	{ .compatible = "ingenic,x1830", .data = (void *)MACH_INGENIC_X1830 },
 	{ .compatible = "ingenic,t23", .data = (void *)MACH_INGENIC_T23 },
+	{ .compatible = "ingenic,t31", .data = (void *)MACH_INGENIC_T31 },
 	{ .compatible = "ingenic,x2000", .data = (void *)MACH_INGENIC_X2000 },
 	{ .compatible = "ingenic,x2000e", .data = (void *)MACH_INGENIC_X2000E },
 	{ .compatible = "ingenic,x2000h", .data = (void *)MACH_INGENIC_X2000H },
@@ -305,7 +308,7 @@ static int __init ingenic_pm_init(void)
 		if (IS_ENABLED(CONFIG_PM_SLEEP))
 			suspend_set_ops(&ingenic_pm_ops);
 		_machine_halt = ingenic_halt;
-		if (mips_machtype == MACH_INGENIC_T23) {
+		if (ingenic_is_t_series()) {
 			register_reboot_notifier(&ingenic_t23_reboot_nb);
 			_machine_restart = ingenic_t23_restart;
 		}

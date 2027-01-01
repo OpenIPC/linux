@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Ingenic T23 SoC CGU driver
+ * Ingenic T23 and T31 SoC CGU driver
  *
  * Copyright (C) 2019 Ingenic Semiconductor Co., Ltd.
  * Copyright (C) 2026 Difan Zhang
@@ -11,8 +11,9 @@
 #include <linux/io.h>
 #include <linux/math64.h>
 #include <linux/of.h>
+#include <linux/string.h>
 
-#include <dt-bindings/clock/ingenic,t23-cgu.h>
+#include <dt-bindings/clock/ingenic,t31-cgu.h>
 
 #include "cgu.h"
 #include "pm.h"
@@ -37,8 +38,21 @@
 #define CPM_I2SMICCDR		0x84
 #define CPM_MSC1CDR		0xa4
 #define CPM_CPCSR		0xd4
+#define CPM_CPVPCR		0xe0	/* T31 */
 
 static struct ingenic_cgu *cgu;
+
+static unsigned int t23_pll_reg(unsigned int idx)
+{
+	switch (idx) {
+	case CLK_APLL:
+		return CPM_CPAPCR;
+	case CLK_MPLL:
+		return CPM_CPMPCR;
+	default:
+		return CPM_CPVPCR;
+	}
+}
 
 static u32 t23_frac_to_value(u32 frac)
 {
@@ -52,8 +66,7 @@ t23_pll_recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
 {
 	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
 	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = ingenic_clk->idx == CLK_APLL ?
-			   CPM_CPAPCR : CPM_CPMPCR;
+	unsigned int reg = t23_pll_reg(ingenic_clk->idx);
 	u32 cpxpcr = readl(cgu_ptr->base + reg);
 	unsigned long m, n, od1, od0, frac, frac_value;
 	unsigned long rate;
@@ -69,7 +82,7 @@ t23_pll_recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
 	if (!parent_rate || !n || !od1 || !od0)
 		return 0;
 
-	frac = readl(cgu_ptr->base + reg + 8);
+	frac = readl(cgu_ptr->base + reg + (reg == CPM_CPVPCR ? 4 : 8));
 	frac_value = t23_frac_to_value(frac);
 
 	rate = ((parent_rate / 4000) * m / n / od1 / od0) * 4000
@@ -82,8 +95,7 @@ static int t23_pll_is_enabled(struct clk_hw *hw)
 {
 	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
 	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = ingenic_clk->idx == CLK_APLL ?
-			   CPM_CPAPCR : CPM_CPMPCR;
+	unsigned int reg = t23_pll_reg(ingenic_clk->idx);
 
 	return !!(readl(cgu_ptr->base + reg) & BIT(0));
 }
@@ -597,12 +609,79 @@ static const struct ingenic_cgu_clk_info t23_cgu_clocks[] = {
 	},
 };
 
-static void __init t23_cgu_init(struct device_node *np)
+/* What the T31 has in place of the T23's entries */
+static const struct {
+	unsigned int idx;
+	struct ingenic_cgu_clk_info info;
+} t31_cgu_changes[] __initconst = {
+	{ CLK_EFUSE },
+	{ CLK_I2C2 },
+	{ CLK_IVDC },
+	{ CLK_CGU_SFC },
+	{ CLK_VPLL, {
+		"vpll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t23_pll_ops },
+	} },
+	{ CLK_DMIC, {
+		"dmic", CGU_CLK_GATE,
+		.parents = { CLK_PCLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 12 },
+	} },
+	{ CLK_SSI_SLV, {
+		"ssi_slv", CGU_CLK_GATE,
+		.parents = { CLK_PCLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 17 },
+	} },
+	{ CLK_SSI1, {
+		"ssi1", CGU_CLK_GATE,
+		.parents = { CLK_CGU_SSI, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 19 },
+	} },
+	{ CLK_SFC, {
+		"sfc", CGU_CLK_GATE,
+		.parents = { CLK_CGU_SSI, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 20 },
+	} },
+	{ CLK_RISCV, {
+		"riscv", CGU_CLK_GATE,
+		.parents = { CLK_H2CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 26 },
+	} },
+	{ CLK_RTC_GATE, {
+		"rtc_gate", CGU_CLK_GATE,
+		.parents = { CLK_PCLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 29 },
+		.flags = CLK_IGNORE_UNUSED,
+	} },
+	{ CLK_GMAC, {
+		"gmac", CGU_CLK_GATE,
+		.parents = { CLK_H2CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR1, 4 },
+	} },
+	{ CLK_AHB1, {
+		"ahb1_gate", CGU_CLK_GATE,
+		.parents = { CLK_H0CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR1, 6 },
+		.flags = CLK_IGNORE_UNUSED,
+	} },
+	{ CLK_CGU_SSI, {
+		"cgu_ssi", CGU_CLK_MUX | CGU_CLK_DIV,
+		.parents = { CLK_SCLKA, CLK_MPLL, CLK_VPLL, -1 },
+		.mux = { CPM_SFCCDR, 30, 2 },
+		.div = { CPM_SFCCDR, 0, 1, 8, 28, 27, 26 },
+	} },
+};
+
+static struct ingenic_cgu_clk_info t31_cgu_clocks[CLK_AHB1 + 1];
+
+static void __init ingenic_t_cgu_init(struct device_node *np,
+				      const struct ingenic_cgu_clk_info *clocks,
+				      unsigned int num)
 {
 	int retval;
 
-	cgu = ingenic_cgu_new(t23_cgu_clocks,
-			      ARRAY_SIZE(t23_cgu_clocks), np);
+	cgu = ingenic_cgu_new(clocks, num, np);
 	if (!cgu) {
 		pr_err("%s: failed to initialise CGU\n", __func__);
 		return;
@@ -619,4 +698,26 @@ static void __init t23_cgu_init(struct device_node *np)
 	ingenic_cgu_register_syscore(cgu);
 }
 
+static void __init t23_cgu_init(struct device_node *np)
+{
+	ingenic_t_cgu_init(np, t23_cgu_clocks, ARRAY_SIZE(t23_cgu_clocks));
+}
 CLK_OF_DECLARE_DRIVER(t23_cgu, "ingenic,t23-cgu", t23_cgu_init);
+
+static void __init t31_cgu_init(struct device_node *np)
+{
+	unsigned int i;
+
+	memcpy(t31_cgu_clocks, t23_cgu_clocks, sizeof(t23_cgu_clocks));
+
+	/* The peripheral dividers can also run from the third PLL */
+	for (i = CLK_CGU_ISP; i <= CLK_CGU_RSA; i++)
+		if (i != CLK_CGU_DDR && t31_cgu_clocks[i].type & CGU_CLK_MUX)
+			t31_cgu_clocks[i].parents[2] = CLK_VPLL;
+
+	for (i = 0; i < ARRAY_SIZE(t31_cgu_changes); i++)
+		t31_cgu_clocks[t31_cgu_changes[i].idx] = t31_cgu_changes[i].info;
+
+	ingenic_t_cgu_init(np, t31_cgu_clocks, ARRAY_SIZE(t31_cgu_clocks));
+}
+CLK_OF_DECLARE_DRIVER(t31_cgu, "ingenic,t31-cgu", t31_cgu_init);

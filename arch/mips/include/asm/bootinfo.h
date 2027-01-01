@@ -87,8 +87,13 @@ enum ingenic_machine_type {
 	MACH_INGENIC_X2000H,
 	MACH_INGENIC_X2100,
 	MACH_INGENIC_A1,
+	/* T series cameras with one XBurst core: ingenic_is_t_series() */
 	MACH_INGENIC_T23,
+	MACH_INGENIC_T31,
 };
+
+#define ingenic_is_t_series()	(mips_machtype >= MACH_INGENIC_T23 && \
+				 mips_machtype <= MACH_INGENIC_T31)
 
 extern char *system_type;
 const char *get_system_type(void);
