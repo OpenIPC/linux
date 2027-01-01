@@ -273,3 +273,7 @@
 &efuse {
 	status = "okay";
 };
+
+&vpu {
+	status = "okay";
+};
