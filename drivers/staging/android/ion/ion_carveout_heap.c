@@ -16,6 +16,7 @@
 #include <linux/spinlock.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
+#include <linux/export.h>
 #include <linux/genalloc.h>
 #include <linux/io.h>
 #include <linux/mm.h>
@@ -100,6 +101,7 @@ int ion_carveout_heap_stats(struct ion_heap *heap, size_t *size, size_t *free,
 	*largest = scan.largest << carveout_heap->pool->min_alloc_order;
 	return 0;
 }
+EXPORT_SYMBOL_GPL(ion_carveout_heap_stats);
 
 static int ion_carveout_heap_phys(struct ion_heap *heap,
 				  struct ion_buffer *buffer,

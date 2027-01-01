@@ -581,4 +581,16 @@ config AK_INFO_DUMP
 	  size through /sys/ak_info_dump. Camera userspace uses these values to
 	  select a sensor tuning blob and size its reserved-memory allocator.
 
+config OPENANYKA_MODULES
+	tristate "Kernel support for the out-of-tree openanyka drivers"
+	depends on ARCH_AK
+	select SND_PCM if SND
+	select VIDEOBUF_DMA_CONTIG if VIDEO_DEV
+	select VIDEOBUF2_DMA_CONTIG if VIDEO_DEV
+	select V4L2_MEM2MEM_DEV if VIDEO_DEV
+	help
+	  Builds in the subsystem helpers that the Anyka drivers would select
+	  if they were built from this tree. Say Y when the drivers come from
+	  https://github.com/OpenIPC/openanyka.
+
 endmenu
