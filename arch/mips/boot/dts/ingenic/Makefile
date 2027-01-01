@@ -9,5 +9,3 @@ dtb-$(CONFIG_X1830_CU1830_NEO)	+= cu1830-neo.dtb
 dtb-$(CONFIG_MACH_T23)		+= ja-a12.dtb ja-a10.dtb t23-openipc.dtb \
 				   t23-qemu.dtb t23-qemu-gc2053.dtb \
 				   t23-qemu-sc2336.dtb
-
-obj-$(CONFIG_BUILTIN_DTB)	+= $(addsuffix .o, $(dtb-y))

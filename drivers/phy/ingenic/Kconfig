@@ -9,7 +9,6 @@ config PHY_INGENIC_USB
 	depends on HAS_IOMEM
 	select MFD_SYSCON
 	select GENERIC_PHY
-	select MFD_SYSCON if MACH_T23
 	help
 	  This driver provides USB PHY support for the USB controller found
 	  on the JZ-series, X-series, and T-series SoCs from Ingenic.

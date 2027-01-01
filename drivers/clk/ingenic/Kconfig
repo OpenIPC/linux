@@ -94,6 +94,7 @@ config INGENIC_CGU_A1
 	  network video recorder SoCs.
 
 	  If building for an A1 SoC, you want to say Y here.
+
 config INGENIC_CGU_T23
 	bool "Ingenic T23 CGU driver"
 	default MACH_T23

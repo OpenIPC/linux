@@ -863,6 +863,7 @@ config INTEL_DC_TI_ADC
 
 	  To compile this driver as a module, choose M here: the module will be
 	  called intel_dc_ti_adc.
+
 config INGENIC_T23_SADC
 	tristate "Ingenic T23 SAR ADC driver"
 	depends on MACH_INGENIC || COMPILE_TEST
