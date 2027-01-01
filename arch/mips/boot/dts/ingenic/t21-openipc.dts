@@ -16,3 +16,7 @@
 &dtrng {
 	status = "okay";
 };
+
+&msc0 {
+	cd-gpios = <&gpb 20 GPIO_ACTIVE_LOW>;
+};
