@@ -7,6 +7,11 @@
 / {
 	model = "Ingenic T41 OpenIPC camera";
 	compatible = "openipc,t41", "ingenic,t41";
+
+	/* the sensor modules name the bus by its number */
+	aliases {
+		i2c0 = &i2c0;
+	};
 };
 
 &msc0 {
