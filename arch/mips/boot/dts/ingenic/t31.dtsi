@@ -8,6 +8,11 @@
 	#size-cells = <1>;
 	compatible = "ingenic,t31";
 
+	aliases {
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
