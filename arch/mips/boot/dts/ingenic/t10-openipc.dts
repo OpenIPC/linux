@@ -7,4 +7,21 @@
 / {
 	model = "Ingenic T10 OpenIPC camera";
 	compatible = "openipc,t10", "ingenic,t10";
+
+	aliases {
+		i2c0 = &i2c_sensor;
+	};
+
+	/* as in the vendor's kernel, the bus of the sensor does not use the controller of the chip */
+	i2c_sensor: i2c-sensor {
+		compatible = "i2c-gpio";
+		sda-gpios = <&gpa 12 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&gpa 13 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+
+&i2c0 {
+	status = "disabled";
 };
