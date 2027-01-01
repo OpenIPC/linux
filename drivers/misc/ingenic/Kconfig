@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0
+menuconfig INGENIC_CAMERA
+	bool "Interfaces of Ingenic's camera SDK"
+	depends on INGENIC_T_CAMERA || INGENIC_T41_CAMERA
+	default y
+	help
+	  The device nodes that the media libraries of Ingenic T10 to T41
+	  cameras open: /dev/rmem for the memory that the rmem= boot argument
+	  keeps from Linux, the drivers below, and the directory /proc/jz.
