@@ -156,6 +156,9 @@ static inline void *get_fdt(void)
  */
 extern void plat_mem_setup(void);
 
+/* after the command line, before anything takes memory */
+extern void plat_reserve_mem(void);
+
 #ifdef CONFIG_SWIOTLB
 /*
  * Optional platform hook to call swiotlb_setup().

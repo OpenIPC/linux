@@ -11,6 +11,10 @@
 #include <linux/bitops.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/export.h>
+#include <linux/ingenic-camera.h>
+#include <linux/libfdt.h>
+#include <linux/memblock.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/of_fdt.h>
@@ -189,6 +193,108 @@ void __init of_dtoverlay_fixup_board(void *fdt)
 {
 	if (mips_machtype == MACH_INGENIC_A1)
 		ingenic_a1_drop_flash(fdt);
+}
+#endif
+
+#ifdef CONFIG_INGENIC_CAMERA
+/*
+ * The media libraries manage part of the memory themselves. They read the
+ * same arguments in /proc/cmdline.
+ */
+struct ingenic_mem ingenic_rmem, ingenic_nmem;
+EXPORT_SYMBOL_GPL(ingenic_rmem);
+EXPORT_SYMBOL_GPL(ingenic_nmem);
+
+unsigned long ispmem_base, ispmem_size;
+EXPORT_SYMBOL_GPL(ispmem_base);
+EXPORT_SYMBOL_GPL(ispmem_size);
+
+static int __init ingenic_parse_mem(const char *name, char *p,
+				    struct ingenic_mem *m)
+{
+	unsigned long size;
+
+	if (!p)
+		return -EINVAL;
+	size = memparse(p, &p);
+	if (*p != '@') {
+		pr_err("%s=: no address, ignored\n", name);
+		return -EINVAL;
+	}
+	m->base = memparse(p + 1, NULL);
+	m->size = size;
+	return 0;
+}
+
+static int __init ingenic_parse_rmem(char *p)
+{
+	return ingenic_parse_mem("rmem", p, &ingenic_rmem);
+}
+early_param("rmem", ingenic_parse_rmem);
+
+static int __init ingenic_parse_nmem(char *p)
+{
+	return ingenic_parse_mem("nmem", p, &ingenic_nmem);
+}
+early_param("nmem", ingenic_parse_nmem);
+
+static int __init ingenic_parse_ispmem(char *p)
+{
+	struct ingenic_mem m;
+	int ret = ingenic_parse_mem("ispmem", p, &m);
+
+	if (!ret) {
+		ispmem_base = m.base;
+		ispmem_size = m.size;
+	}
+	return ret;
+}
+early_param("ispmem", ingenic_parse_ispmem);
+
+static void __init ingenic_reserve(const char *name, struct ingenic_mem *m)
+{
+	phys_addr_t end = m->base + m->size;
+
+	if (!m->size)
+		return;
+	if (!PAGE_ALIGNED(m->base) || end < m->base ||
+	    (m->base < __pa_symbol(&_end) && end > __pa_symbol(&_text))) {
+		pr_err("%s=: %pa is not aligned or holds the kernel, ignored\n",
+		       name, &m->base);
+		*m = (struct ingenic_mem){};
+		return;
+	}
+	/* most boot loaders leave it out of mem= already */
+	memblock_remove(m->base, m->size);
+	pr_info("%s: %zu KiB at %pa\n", name, m->size / SZ_1K, &m->base);
+}
+
+void __init plat_reserve_mem(void)
+{
+	struct ingenic_mem isp = { ispmem_base, ispmem_size };
+	void *fdt = initial_boot_params;
+	int parent, node;
+
+	ingenic_reserve("rmem", &ingenic_rmem);
+	ingenic_reserve("nmem", &ingenic_nmem);
+	ingenic_reserve("ispmem", &isp);
+	ispmem_base = isp.base;
+	ispmem_size = isp.size;
+
+	if (!ingenic_rmem.size || !fdt)
+		return;
+	/* the frames are in rmem then, not in the pool of the device tree */
+	parent = fdt_path_offset(fdt, "/reserved-memory");
+	if (parent < 0)
+		return;
+	fdt_for_each_subnode(node, fdt, parent) {
+		if (fdt_getprop(fdt, node, "linux,cma-default", NULL)) {
+			fdt_nop_node(fdt, node);
+			/* for /sys/firmware/fdt: a new checksum */
+			early_init_dt_verify(fdt, __pa(fdt));
+			break;
+		}
+	}
 }
 #endif
 
