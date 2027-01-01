@@ -12,6 +12,18 @@ config MACH_INGENIC_GENERIC
 	select MACH_T23
 	select MACH_T31
 
+config INGENIC_DMA_ALIGN_SHIFT
+	int "Smallest DMA alignment of kmalloc() (as power of 2)" if EXPERT
+	depends on MACH_INGENIC_SOC
+	range 5 7
+	default 7
+	help
+	  kmalloc() returns no smaller piece of memory than this, so that
+	  no two share a cache line. The longest cache line of the chips the
+	  kernel is for is enough: 32 bytes on T10 to T31, 64 bytes on T40
+	  and T41, whose secondary cache has longer lines. The default suits
+	  every chip and wastes RAM.
+
 choice
 	prompt "Machine type"
 	depends on MACH_INGENIC_SOC
