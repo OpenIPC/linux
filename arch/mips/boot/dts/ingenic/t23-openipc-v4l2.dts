@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-2.0
+// Copyright (C) 2026 Difan Zhang
+/*
+ * The T23 OpenIPC board with the camera given to the kernel's V4L2 and ALSA
+ * drivers in place of the openingenic modules.  Build them with
+ *   make ARCH=mips t_camera_defconfig t23-v4l2.config
+ * and do not load the openingenic modules on a kernel started with this tree.
+ */
+#include "t23-openipc.dts"
+
+/ {
+	model = "ingenic T23 OpenIPC Generic IPC, V4L2 camera";
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "t23-audio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		simple-audio-card,widgets =
+			"Speaker", "Speaker",
+			"Microphone", "Mic";
+		simple-audio-card,routing =
+			"Speaker", "LOUT",
+			"Speaker", "ROUT",
+			"MICIN", "Mic";
+
+		simple-audio-card,dai-link@0 {
+			reg = <0>;
+			format = "i2s";
+			bitclock-master = <&sound_codec>;
+			frame-master = <&sound_codec>;
+
+			cpu {
+				sound-dai = <&aic>;
+			};
+
+			sound_codec: codec {
+				sound-dai = <&codec 0>;
+			};
+		};
+
+		simple-audio-card,dai-link@1 {
+			reg = <1>;
+
+			cpu {
+				sound-dai = <&aic_loop>;
+			};
+
+			codec {
+				sound-dai = <&codec 1>;
+			};
+		};
+	};
+};
+
+/* the ISP has the pin of the sensor's clock here */
+&pinctrl {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+};
+
+&aic {
+	status = "okay";
+};
+
+&aic_loop {
+	status = "okay";
+};
+
+&codec {
+	status = "okay";
+};
+
+&i2c0 {
+	sensor@37 {
+		compatible = "galaxycore,gc2053";
+		reg = <0x37>;
+		clocks = <&cgu CLK_CGU_CIM>;
+		clock-names = "xvclk";
+		pwdn-gpios = <&gpa 18 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&gpa 16 GPIO_ACTIVE_LOW>;
+
+		port {
+			gc2053_out: endpoint {
+				remote-endpoint = <&isp_in0>;
+				clock-lanes = <0>;
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <297000000>;
+			};
+		};
+	};
+};
+
+&isp {
+	assigned-clocks = <&cgu CLK_CGU_ISP>;
+	assigned-clock-parents = <&cgu CLK_SCLKA>;
+	assigned-clock-rates = <240000000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_cim_mclk>;
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			isp_in0: endpoint {
+				remote-endpoint = <&gc2053_out>;
+				clock-lanes = <0>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+&ipu {
+	status = "okay";
+};
+
+&helix {
+	assigned-clocks = <&cgu CLK_CGU_VPU>;
+	assigned-clock-rates = <450000000>;
+	status = "okay";
+};
