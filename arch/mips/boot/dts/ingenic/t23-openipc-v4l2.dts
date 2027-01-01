@@ -54,15 +54,7 @@
 	};
 };
 
-&aic {
-	status = "okay";
-};
-
 &aic_loop {
-	status = "okay";
-};
-
-&codec {
 	status = "okay";
 };
 

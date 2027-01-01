@@ -3,7 +3,9 @@
 /*
  * The T23 OpenIPC images: the camera (ISP, encoder, IPU, sensor and sound)
  * belongs to the openingenic modules, which make their own devices.  So the
- * nodes that the V4L2 and ALSA drivers bind to stay disabled here.
+ * nodes that the V4L2 drivers bind to stay disabled here.  aic and codec are
+ * on, because the openingenic sound module takes its clocks, DMA channels and
+ * interrupt from them; the kernel's ALSA drivers for them are not built.
  * t23-openipc-v4l2.dts is the same board with the camera given to those drivers.
  */
 /dts-v1/;
@@ -184,5 +186,13 @@
 };
 
 &ipu_osd {
+	status = "okay";
+};
+
+&aic {
+	status = "okay";
+};
+
+&codec {
 	status = "okay";
 };
