@@ -36,6 +36,11 @@ MODULE_PARM_DESC(heartbeat,
 		__MODULE_STRING(MAX_HEARTBEAT) ", default "
 		__MODULE_STRING(DEFAULT_HEARTBEAT));
 
+static bool early_enable;
+module_param(early_enable, bool, 0);
+MODULE_PARM_DESC(early_enable,
+		 "Start the watchdog with the driver, before anything opens it (default=0)");
+
 struct jz4740_wdt_drvdata {
 	struct watchdog_device wdt;
 	struct regmap *map;
@@ -140,6 +145,7 @@ static int jz4740_wdt_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct jz4740_wdt_drvdata *drvdata;
 	struct watchdog_device *jz4740_wdt;
+	unsigned int tcer;
 	long rate;
 	int ret;
 
@@ -180,6 +186,17 @@ static int jz4740_wdt_probe(struct platform_device *pdev)
 	if (IS_ERR(drvdata->map)) {
 		dev_err(dev, "regmap not found\n");
 		return PTR_ERR(drvdata->map);
+	}
+
+	/* The bootloader may have started it */
+	regmap_read(drvdata->map, TCU_REG_WDT_TCER, &tcer);
+	if (early_enable || (tcer & TCU_WDT_TCER_TCEN)) {
+		ret = jz4740_wdt_start(jz4740_wdt);
+		if (ret)
+			return ret;
+
+		set_bit(WDOG_HW_RUNNING, &jz4740_wdt->status);
+		dev_info(dev, "running, %u seconds\n", jz4740_wdt->timeout);
 	}
 
 	return devm_watchdog_register_device(dev, &drvdata->wdt);
