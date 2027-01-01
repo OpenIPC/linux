@@ -516,6 +516,14 @@
 #define cpu_tcache_line_size()	cpu_data[0].tcache.linesz
 #endif
 
+/*
+ * XBurst2: rdhwr $8 to $12 wait for the DMA of the neural network unit, $4 is
+ * the physical address of the last ll. Ingenic's libraries use them.
+ */
+#if defined(CONFIG_MACH_T41) && !defined(cpu_hwrena_impl_bits)
+#define cpu_hwrena_impl_bits		0xff10
+#endif
+
 #ifndef cpu_hwrena_impl_bits
 #define cpu_hwrena_impl_bits		0
 #endif

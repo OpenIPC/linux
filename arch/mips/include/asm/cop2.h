@@ -10,6 +10,10 @@
 #define __ASM_COP2_H
 
 #include <linux/notifier.h>
+#include <linux/types.h>
+
+struct pt_regs;
+struct task_struct;
 
 #if defined(CONFIG_CPU_CAVIUM_OCTEON)
 
@@ -29,6 +33,17 @@ extern void octeon_cop2_restore(struct octeon_cop2_state *);
 #define cop2_save(r)		do { (void)(r); } while (0)
 #define cop2_restore(r)		do { (void)(r); } while (0)
 
+#elif defined(CONFIG_CPU_XBURST_MXU)
+
+extern bool xburst_cop2_present;
+extern void xburst_cop2_save(struct task_struct *tsk);
+extern void xburst_cop2_restore(struct task_struct *tsk);
+
+#define cop2_present		xburst_cop2_present
+#define cop2_lazy_restore	0
+#define cop2_save(r)		xburst_cop2_save(r)
+#define cop2_restore(r)		xburst_cop2_restore(r)
+
 #else
 
 #define cop2_present		0
@@ -36,6 +51,8 @@ extern void octeon_cop2_restore(struct octeon_cop2_state *);
 #define cop2_save(r)		do { (void)(r); } while (0)
 #define cop2_restore(r)		do { (void)(r); } while (0)
 #endif
+
+bool xburst_cop2_other_cpu(struct pt_regs *regs);
 
 enum cu2_ops {
 	CU2_EXCEPTION,

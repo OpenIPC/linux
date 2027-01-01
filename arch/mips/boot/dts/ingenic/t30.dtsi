@@ -353,7 +353,6 @@
 			interrupts = <18>;
 			clocks = <&cgu CLK_SADC>;
 			clock-names = "sadc";
-			status = "disabled";
 		};
 
 		ost: timer@12000000 {
@@ -365,6 +364,37 @@
 			clocks = <&cgu CLK_SYS_OST>;
 			clock-names = "ost";
 			status = "disabled";
+		};
+
+		ipu: ipu@13080000 {
+			compatible = "ingenic,t30-ipu", "ingenic,t10-ipu";
+			reg = <0x13080000 0x8000>;
+			interrupt-parent = <&intc>;
+			interrupts = <6>;
+			clocks = <&cgu CLK_AHB1>, <&cgu CLK_IPU>;
+			clock-names = "ahb1", "ipu";
+		};
+
+		vpu: video-codec@13200000 {
+			compatible = "ingenic,t30-helix";
+			reg = <0x13200000 0x100000>;
+			interrupt-parent = <&intc>;
+			interrupts = <62>;
+			clocks = <&cgu CLK_CGU_VPU>, <&cgu CLK_AHB1>,
+				 <&cgu CLK_AVPU>;
+			clock-names = "vpu", "ahb1", "gate";
+			ingenic,cpm = <&cgu>;
+		};
+
+		radix: video-codec@13600000 {
+			compatible = "ingenic,t30-radix";
+			reg = <0x13600000 0x100000>;
+			interrupt-parent = <&intc>;
+			interrupts = <45>;
+			clocks = <&cgu CLK_CGU_VPU>, <&cgu CLK_AHB1>,
+				 <&cgu CLK_RADIX>;
+			clock-names = "vpu", "ahb1", "gate";
+			ingenic,cpm = <&cgu>;
 		};
 
 		pdma: dma-controller@13420000 {
