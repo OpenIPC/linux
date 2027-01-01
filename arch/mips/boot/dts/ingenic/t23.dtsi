@@ -443,6 +443,18 @@
 			status = "disabled";
 		};
 
+		/* the same unit for /dev/soc_vpu, instead of the above */
+		vpu: vpu@13100000 {
+			compatible = "ingenic,t23-helix-vpu";
+			reg = <0x13100000 0x100000>, <0x13200000 0x1000>;
+			interrupt-parent = <&intc>;
+			interrupts = <40>;
+			clocks = <&cgu CLK_CGU_VPU>, <&cgu CLK_AVPU>;
+			clock-names = "vpu", "gate";
+			ingenic,cpm = <&cgu>;
+			status = "disabled";
+		};
+
 		coproc: coprocessor@132a0000 {
 			compatible = "ingenic,t23-coprocessor",
 				     "ingenic,t23-riscv";

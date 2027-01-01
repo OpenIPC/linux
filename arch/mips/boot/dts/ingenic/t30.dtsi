@@ -367,6 +367,28 @@
 			status = "disabled";
 		};
 
+		vpu: video-codec@13200000 {
+			compatible = "ingenic,t30-helix";
+			reg = <0x13200000 0x100000>;
+			interrupt-parent = <&intc>;
+			interrupts = <62>;
+			clocks = <&cgu CLK_CGU_VPU>, <&cgu CLK_AHB1>,
+				 <&cgu CLK_AVPU>;
+			clock-names = "vpu", "ahb1", "gate";
+			ingenic,cpm = <&cgu>;
+		};
+
+		radix: video-codec@13600000 {
+			compatible = "ingenic,t30-radix";
+			reg = <0x13600000 0x100000>;
+			interrupt-parent = <&intc>;
+			interrupts = <45>;
+			clocks = <&cgu CLK_CGU_VPU>, <&cgu CLK_AHB1>,
+				 <&cgu CLK_RADIX>;
+			clock-names = "vpu", "ahb1", "gate";
+			ingenic,cpm = <&cgu>;
+		};
+
 		pdma: dma-controller@13420000 {
 			compatible = "ingenic,t30-dma", "ingenic,t23-dma", "ingenic,x1830-dma";
 			reg = <0x13420000 0x400>, <0x13421000 0x40>;
