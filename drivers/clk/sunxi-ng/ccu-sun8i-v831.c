@@ -21,6 +21,9 @@
 #include "ccu_nkmp.h"
 #include "ccu_nm.h"
 
+/* Not for consumers */
+#define CLK_PLL_AUDIO_BASE	(CLK_BUS_NNA + 1)
+
 #define PLL_OUTPUT_ENABLE	BIT(27)
 #define PLL_LOCK		BIT(28)
 #define PLL_LOCK_ENABLE		BIT(29)
@@ -102,25 +105,38 @@ static struct ccu_nm pll_video0_clk = {
 
 /* The input divider is kept at /1 and the output divider at /2 */
 static struct ccu_sdm_setting pll_audio_sdm_table[] = {
-	{ .rate = 22579200, .pattern = 0xc001bcd3, .m = 18, .n = 33 },
-	{ .rate = 24576000, .pattern = 0xc001eb85, .m = 20, .n = 40 },
+	{ .rate = 812851200, .pattern = 0xc001bcd3, .m = 1, .n = 33 },
+	{ .rate = 983040000, .pattern = 0xc001eb85, .m = 1, .n = 40 },
 };
 
-static struct ccu_nm pll_audio_clk = {
+static struct ccu_nm pll_audio_base_clk = {
 	.enable		= PLL_OUTPUT_ENABLE,
 	.lock		= PLL_LOCK,
 	.n		= _SUNXI_CCU_MULT_MIN(8, 8, 12),
-	.m		= _SUNXI_CCU_DIV(16, 6),
-	.fixed_post_div	= 2,
+	.m		= _SUNXI_CCU_DIV(1, 1),
 	.sdm		= _SUNXI_CCU_SDM(pll_audio_sdm_table, BIT(24),
 					 0x178, BIT(31)),
+	.min_rate	= 288000000,
+	.max_rate	= 1200000000,
 	.common		= {
 		.reg		= 0x078,
-		.features	= CCU_FEATURE_FIXED_POSTDIV |
-				  CCU_FEATURE_SIGMA_DELTA_MOD,
-		.hw.init	= CLK_HW_INIT("pll-audio", "osc24M",
+		.features	= CCU_FEATURE_SIGMA_DELTA_MOD,
+		.hw.init	= CLK_HW_INIT("pll-audio-base", "osc24M",
 					      &ccu_nm_ops,
 					      CLK_SET_RATE_UNGATE),
+	},
+};
+
+static struct ccu_div pll_audio_clk = {
+	.div		= _SUNXI_CCU_DIV(16, 6),
+	.fixed_post_div	= 2,
+	.common		= {
+		.reg		= 0x078,
+		.features	= CCU_FEATURE_FIXED_POSTDIV,
+		.hw.init	= CLK_HW_INIT_HW("pll-audio",
+						 &pll_audio_base_clk.common.hw,
+						 &ccu_div_ops,
+						 CLK_SET_RATE_PARENT),
 	},
 };
 
@@ -147,6 +163,12 @@ static CLK_FIXED_FACTOR_HW(pll_uni_2x_clk, "pll-uni-2x",
 			   &pll_uni_clk.common.hw, 1, 2, 0);
 static CLK_FIXED_FACTOR_HW(pll_video0_4x_clk, "pll-video0-4x",
 			   &pll_video0_clk.common.hw, 1, 4,
+			   CLK_SET_RATE_PARENT);
+static CLK_FIXED_FACTOR_HW(pll_audio_2x_clk, "pll-audio-2x",
+			   &pll_audio_base_clk.common.hw, 4, 1,
+			   CLK_SET_RATE_PARENT);
+static CLK_FIXED_FACTOR_HW(pll_audio_4x_clk, "pll-audio-4x",
+			   &pll_audio_base_clk.common.hw, 2, 1,
 			   CLK_SET_RATE_PARENT);
 static CLK_FIXED_FACTOR_HW(mbus_clk, "mbus",
 			   &pll_ddr0_clk.common.hw, 4, 1, 0);
@@ -442,8 +464,11 @@ static SUNXI_CCU_GATE(bus_gpadc_clk, "bus-gpadc", "apb1",
 static SUNXI_CCU_GATE(bus_ths_clk, "bus-ths", "apb1",
 		      0x9fc, BIT(0), 0);
 
-/* The x2 and x4 taps skip the post-divider and do not follow pll-audio */
-static const char * const audio_parents[] = { "pll-audio" };
+static const char * const audio_parents[] = {
+	"pll-audio",
+	"pll-audio-2x",
+	"pll-audio-4x"
+};
 
 static struct ccu_div i2s0_clk = {
 	.enable		= BIT(31),
@@ -615,6 +640,7 @@ static struct ccu_common *sun8i_v831_ccu_clks[] = {
 	&pll_periph0_clk.common,
 	&pll_uni_clk.common,
 	&pll_video0_clk.common,
+	&pll_audio_base_clk.common,
 	&pll_audio_clk.common,
 	&pll_csi_clk.common,
 	&cpux_clk.common,
@@ -716,6 +742,8 @@ static struct clk_hw_onecell_data sun8i_v831_hw_clks = {
 		[CLK_PLL_PERIPH0_25M]		= &pll_periph0_25m_clk.hw,
 		[CLK_PLL_UNI_2X]		= &pll_uni_2x_clk.hw,
 		[CLK_PLL_VIDEO0_4X]		= &pll_video0_4x_clk.hw,
+		[CLK_PLL_AUDIO_2X]		= &pll_audio_2x_clk.hw,
+		[CLK_PLL_AUDIO_4X]		= &pll_audio_4x_clk.hw,
 		[CLK_MBUS]			= &mbus_clk.hw,
 		[CLK_CPUX]			= &cpux_clk.common.hw,
 		[CLK_AXI]			= &axi_clk.common.hw,
@@ -800,8 +828,9 @@ static struct clk_hw_onecell_data sun8i_v831_hw_clks = {
 		[CLK_BUS_DSPO]			= &bus_dspo_clk.common.hw,
 		[CLK_NNA]			= &nna_clk.common.hw,
 		[CLK_BUS_NNA]			= &bus_nna_clk.common.hw,
+		[CLK_PLL_AUDIO_BASE]		= &pll_audio_base_clk.common.hw,
 	},
-	.num = CLK_BUS_NNA + 1,
+	.num = CLK_PLL_AUDIO_BASE + 1,
 };
 
 static const struct ccu_reset_map sun8i_v831_ccu_resets[] = {

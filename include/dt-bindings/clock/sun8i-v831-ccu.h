@@ -15,6 +15,8 @@
 #define CLK_PLL_PERIPH0_25M	9
 #define CLK_PLL_UNI_2X		10
 #define CLK_PLL_VIDEO0_4X	11
+#define CLK_PLL_AUDIO_2X	12
+#define CLK_PLL_AUDIO_4X	13
 #define CLK_MBUS		14
 #define CLK_CPUX		15
 #define CLK_AXI			16
