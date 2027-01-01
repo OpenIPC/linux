@@ -5,7 +5,7 @@
 #include "t-openipc.dtsi"
 
 / {
-	model = "Ingenic T21 OpenIPC camera";
+	model = "ingenic T21 OpenIPC camera";
 	compatible = "openipc,t21", "ingenic,t21";
 };
 
@@ -17,6 +17,16 @@
 	status = "okay";
 };
 
+/* its pins are free for the board, as in the images with the vendor's kernel */
+&uart0 {
+	status = "disabled";
+};
+
 &msc0 {
 	cd-gpios = <&gpb 20 GPIO_ACTIVE_LOW>;
+};
+
+/* the image sensor: its clock comes from the camera pin */
+&i2c0 {
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
 };
