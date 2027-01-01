@@ -71,6 +71,12 @@ struct ingenic_mac {
 	int tx_delay;
 };
 
+/*
+ * A camera has 64 MB of RAM and a 100 Mbit/s PHY, and every receive descriptor
+ * holds a page. The vendor's kernel has 128 descriptors as well.
+ */
+#define CAMERA_RING_SIZE	128
+
 struct ingenic_soc_info {
 	enum ingenic_mac_version version;
 	u32 mask;
@@ -79,6 +85,9 @@ struct ingenic_soc_info {
 	int (*init)(struct ingenic_mac *mac);
 
 	u8 valid_phy_intf_sel;
+
+	/* 0: the default of stmmac */
+	unsigned int ring_size;
 };
 
 static int jz4775_mac_set_mode(struct ingenic_mac *mac, u8 phy_intf_sel)
@@ -286,6 +295,8 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 	mac->plat_dat = plat_dat;
 
 	plat_dat->bsp_priv = mac;
+	plat_dat->dma_tx_size = data->ring_size;
+	plat_dat->dma_rx_size = data->ring_size;
 	plat_dat->set_phy_intf_sel = ingenic_set_phy_intf_sel;
 
 	if (data->init) {
@@ -347,6 +358,7 @@ static struct ingenic_soc_info t23_soc_info = {
 
 	.set_mode = jz4775_mac_set_mode,
 	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
+	.ring_size = CAMERA_RING_SIZE,
 };
 
 /*
@@ -359,6 +371,7 @@ static struct ingenic_soc_info t10_soc_info = {
 
 	.set_mode = x1000_mac_set_mode,
 	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
+	.ring_size = CAMERA_RING_SIZE,
 };
 
 static struct ingenic_soc_info x2000_soc_info = {
