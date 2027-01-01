@@ -19,4 +19,15 @@ config INGENIC_SOC_VPU
 	  T31 and T40 have a different encoder, which openingenic's avpu
 	  module drives.
 
+config INGENIC_BLIT
+	bool
+
+config INGENIC_IPU_OSD
+	bool "2D unit that draws on frames (/dev/ipu)"
+	default y
+	select INGENIC_BLIT
+	help
+	  Draws the texts, pictures and rectangles of the media libraries'
+	  OSD on a frame, and converts frames to BGRA, HSV and NV21.
+
 endif

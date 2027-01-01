@@ -325,6 +325,15 @@
 		status = "disabled";
 	};
 
+	ipu: ipu@13080000 {
+		compatible = "ingenic,t41-ipu";
+		reg = <0x13080000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <6>;
+		clocks = <&cgu T41_CLK_IPU>;
+		clock-names = "ipu";
+	};
+
 	jpeg: video-codec@13280000 {
 		compatible = "ingenic,t41-jpeg";
 		reg = <0x13280000 0x40000>, <0x13200000 0x1000>;

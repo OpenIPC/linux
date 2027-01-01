@@ -121,3 +121,12 @@
 	assigned-clock-rates = <450000000>;
 	status = "okay";
 };
+
+/* the nodes of the same units for the media libraries */
+&vpu {
+	status = "disabled";
+};
+
+&ipu_osd {
+	status = "disabled";
+};
