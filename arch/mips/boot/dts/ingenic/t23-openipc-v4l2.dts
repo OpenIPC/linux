@@ -54,12 +54,6 @@
 	};
 };
 
-/* the ISP has the pin of the sensor's clock here */
-&pinctrl {
-	/delete-property/ pinctrl-names;
-	/delete-property/ pinctrl-0;
-};
-
 &aic {
 	status = "okay";
 };
@@ -73,6 +67,9 @@
 };
 
 &i2c0 {
+	/* the ISP has the pin of the sensor's clock here */
+	pinctrl-0 = <&pins_i2c0>;
+
 	sensor@37 {
 		compatible = "galaxycore,gc2053";
 		reg = <0x37>;

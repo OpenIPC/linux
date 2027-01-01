@@ -50,9 +50,6 @@
 };
 
 &pinctrl {
-	/* the sensor's clock: no device of this tree owns the pin */
-	pinctrl-names = "default";
-	pinctrl-0 = <&pins_cim_mclk>;
 	status = "okay";
 };
 
@@ -160,7 +157,8 @@
 
 &i2c0 {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pins_i2c0>;
+	/* and the sensor's clock, which no device of this tree owns */
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
 	clock-frequency = <100000>;
 	status = "okay";
 };
