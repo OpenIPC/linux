@@ -1654,10 +1654,47 @@ void arm_iommu_detach_device(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(arm_iommu_detach_device);
 
+static DEFINE_MUTEX(iommu_group_mapping_lock);
+
+struct iommu_group_mapping {
+	struct device *dev;
+	struct dma_iommu_mapping *mapping;
+};
+
+static int find_iommu_group_mapping(struct device *dev, void *data)
+{
+	struct iommu_group_mapping *other = data;
+
+	if (dev != other->dev)
+		other->mapping = to_dma_iommu_mapping(dev);
+	return other->mapping ? 1 : 0;
+}
+
+/* Devices of one IOMMU group share the domain, so they share the mapping. */
+static struct dma_iommu_mapping *iommu_group_mapping(struct device *dev,
+						     struct iommu_group *group)
+{
+	struct iommu_group_mapping other = { .dev = dev };
+
+	iommu_group_for_each_dev(group, &other, find_iommu_group_mapping);
+	return other.mapping;
+}
+
 static void arm_setup_iommu_dma_ops(struct device *dev)
 {
+	struct iommu_group *group = iommu_group_get(dev);
 	struct dma_iommu_mapping *mapping;
 	u64 dma_base = 0, size = 1ULL << 32;
+
+	if (!group)
+		return;
+
+	mutex_lock(&iommu_group_mapping_lock);
+	mapping = iommu_group_mapping(dev, group);
+	if (mapping) {
+		kref_get(&mapping->kref);
+		goto out_set;
+	}
 
 	if (dev->dma_range_map) {
 		dma_base = dma_range_map_min(dev->dma_range_map);
@@ -1667,27 +1704,40 @@ static void arm_setup_iommu_dma_ops(struct device *dev)
 	if (IS_ERR(mapping)) {
 		pr_warn("Failed to create %llu-byte IOMMU mapping for device %s\n",
 				size, dev_name(dev));
-		return;
+		goto out_unlock;
 	}
 
-	if (__arm_iommu_attach_device(dev, mapping)) {
+	if (iommu_attach_group(mapping->domain, group)) {
 		pr_warn("Failed to attached device %s to IOMMU_mapping\n",
 				dev_name(dev));
 		arm_iommu_release_mapping(mapping);
-		return;
+		goto out_unlock;
 	}
 
+out_set:
+	to_dma_iommu_mapping(dev) = mapping;
 	set_dma_ops(dev, &iommu_ops);
+out_unlock:
+	mutex_unlock(&iommu_group_mapping_lock);
+	iommu_group_put(group);
 }
 
 static void arm_teardown_iommu_dma_ops(struct device *dev)
 {
 	struct dma_iommu_mapping *mapping = to_dma_iommu_mapping(dev);
+	struct iommu_group *group;
 
 	if (!mapping)
 		return;
 
-	arm_iommu_detach_device(dev);
+	group = iommu_group_get(dev);
+	mutex_lock(&iommu_group_mapping_lock);
+	to_dma_iommu_mapping(dev) = NULL;
+	set_dma_ops(dev, NULL);
+	if (group && iommu_group_mapping(dev, group) != mapping)
+		iommu_detach_group(mapping->domain, group);
+	mutex_unlock(&iommu_group_mapping_lock);
+	iommu_group_put(group);
 	arm_iommu_release_mapping(mapping);
 }
 
