@@ -126,33 +126,27 @@ static irqreturn_t ingenic_sfc_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+/*
+ * The address always goes over one line.  The modes with the address on two or
+ * four lines save a few clocks per read, but send mode bits as well, and no
+ * camera has tried them.  spi-nor then takes the next best mode of the flash.
+ */
 static int ingenic_sfc_op_mode(const struct spi_mem_op *op)
 {
 	if (op->cmd.buswidth != 1)
 		return -EOPNOTSUPP;
 
-	if (op->addr.nbytes && op->addr.buswidth != 1 &&
-	    op->addr.buswidth != 2 && op->addr.buswidth != 4)
+	if (op->addr.nbytes && op->addr.buswidth != 1)
 		return -EOPNOTSUPP;
-
-	if (!op->data.nbytes)
-		return (op->addr.buswidth <= 1) ? TRAN_SPI_STANDARD : -EOPNOTSUPP;
 
 	switch (op->data.buswidth) {
+	case 0:
 	case 1:
-		return (op->addr.buswidth <= 1) ? TRAN_SPI_STANDARD : -EOPNOTSUPP;
+		return TRAN_SPI_STANDARD;
 	case 2:
-		if (op->addr.buswidth <= 1)
-			return TRAN_SPI_DUAL;
-		if (op->addr.buswidth == 2)
-			return TRAN_SPI_IO_DUAL;
-		return -EOPNOTSUPP;
+		return TRAN_SPI_DUAL;
 	case 4:
-		if (op->addr.buswidth <= 1)
-			return TRAN_SPI_QUAD;
-		if (op->addr.buswidth == 4)
-			return TRAN_SPI_IO_QUAD;
-		return -EOPNOTSUPP;
+		return TRAN_SPI_QUAD;
 	default:
 		return -EOPNOTSUPP;
 	}
