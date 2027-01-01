@@ -35,6 +35,19 @@
 		compatible = "mti,cpu-interrupt-controller";
 	};
 
+	dmic: audio-controller@10034000 {
+		compatible = "ingenic,t40-dmic";
+		reg = <0x10034000 0x38>;
+		#sound-dai-cells = <0>;
+		interrupt-parent = <&intc>;
+		interrupts = <12>;
+		clocks = <&cgu T41_CLK_DMIC>;
+		clock-names = "dmic";
+		dmas = <&pdma 0xd 0xffffffff>;
+		dma-names = "rx";
+		status = "disabled";
+	};
+
 	ccu: cpu-control@12200000 {
 		compatible = "ingenic,xburst2-ccu";
 		reg = <0x12200000 0x2000>;
@@ -172,6 +185,28 @@
 			interrupt-parent = <&intc>;
 			interrupts = <14>;
 		};
+	};
+
+	aic: audio-controller@10020000 {
+		compatible = "ingenic,t40-aic";
+		reg = <0x10020000 0x70>;
+		#sound-dai-cells = <0>;
+		interrupt-parent = <&intc>;
+		interrupts = <1>;
+		clocks = <&cgu T41_CLK_I2ST>, <&cgu T41_CLK_I2SR>,
+			 <&cgu T41_CLK_AIC>;
+		clock-names = "i2st", "i2sr", "aic";
+		dmas = <&pdma 7 0xffffffff>, <&pdma 6 0xffffffff>,
+		       <&pdma 5 0xffffffff>;
+		dma-names = "rx", "tx", "loop";
+		status = "disabled";
+	};
+
+	codec: audio-codec@10021000 {
+		compatible = "ingenic,t40-codec";
+		reg = <0x10021000 0x140>;
+		#sound-dai-cells = <1>;
+		status = "disabled";
 	};
 
 	uart0: serial@10030000 {

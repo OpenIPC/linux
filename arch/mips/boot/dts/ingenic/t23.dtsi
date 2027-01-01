@@ -300,8 +300,9 @@
 			clocks = <&cgu CLK_CGU_I2S_SPK>, <&cgu CLK_CGU_I2S_MIC>,
 				 <&cgu CLK_AIC>;
 			clock-names = "cgu_i2s_spk", "cgu_i2s_mic", "aic";
-			dmas = <&pdma 7 0xffffffff>, <&pdma 6 0xffffffff>;
-			dma-names = "rx", "tx";
+			dmas = <&pdma 7 0xffffffff>, <&pdma 6 0xffffffff>,
+			       <&pdma 5 0xffffffff>;
+			dma-names = "rx", "tx", "loop";
 			status = "disabled";
 		};
 
