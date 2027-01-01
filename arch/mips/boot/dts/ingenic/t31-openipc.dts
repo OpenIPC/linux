@@ -25,8 +25,7 @@
 	status = "okay";
 };
 
-/* the clock of the image sensor, on PA15 */
-&pinctrl {
-	pinctrl-names = "default";
-	pinctrl-0 = <&pins_cim_mclk>;
+/* the image sensor: its clock comes from the camera pin, PA15 */
+&i2c0 {
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
 };
