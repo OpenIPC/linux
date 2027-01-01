@@ -559,6 +559,13 @@ static const struct ingenic_cgu_clk_info t40_cgu_clocks[] = {
 		.gate = { CGU_REG_CLKGR1, 7 },
 	},
 
+	/* the bus of the video encoder */
+	[T41_CLK_AHB1] = {
+		"ahb1", CGU_CLK_GATE,
+		.parents = { T41_CLK_AHB2, -1, -1, -1 },
+		.gate = { CGU_REG_CLKGR1, 3 },
+	},
+
 	[T41_CLK_USBPHY] = {
 		"usbphy", CGU_CLK_GATE,
 		.parents = { T41_CLK_PCLK, -1, -1, -1 },
