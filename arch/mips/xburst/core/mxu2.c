@@ -20,6 +20,7 @@
 #include <linux/irqflags.h>
 #include <linux/kernel.h>
 #include <linux/notifier.h>
+#include <linux/printk.h>
 #include <linux/sched.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
@@ -187,8 +188,12 @@ static int mxu2_call(struct notifier_block *nb, unsigned long action,
 	if (action != CU2_EXCEPTION)
 		return NOTIFY_DONE;
 
-	/* If there is no unit, the default notifier sends SIGILL. */
-	return mxu2_load(data) ? NOTIFY_STOP : NOTIFY_DONE;
+	if (mxu2_load(data))
+		return NOTIFY_STOP;
+
+	/* The default notifier sends SIGILL. */
+	pr_info_once("MXU2: no such unit in this core\n");
+	return NOTIFY_DONE;
 }
 
 static int __init mxu2_init(void)
