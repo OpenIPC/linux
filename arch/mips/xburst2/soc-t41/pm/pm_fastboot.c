@@ -16,14 +16,76 @@
 
 #include "pm.h"
 #include "pm_fastboot.h"
+#include "fastboot_resume.h"
 
 static char *wakup_source[4]={"NULL","Alarm clock wake up","Input Key wake up","Alarm&Key wake up"};
 
 static int save_ddr_auto_value = 0;
 
-static int fastboot_resume_code[] = {
-#include "fastboot_resume_code.hex"
-};
+/* the offsets fastboot_resume.S uses */
+#define CHECK_SR(name, member) \
+	BUILD_BUG_ON(SR_##name != offsetof(struct store_regs, member))
+
+static inline void fastboot_resume_check(void)
+{
+	CHECK_SR(RESUME_PC, resume_pc);
+	CHECK_SR(UART_INDEX, uart_index);
+
+	CHECK_SR(CPCCR, pll_resume_reg.cpccr);
+	CHECK_SR(CPPCR, pll_resume_reg.cppcr);
+	CHECK_SR(CPAPCR, pll_resume_reg.cpapcr);
+	CHECK_SR(CPMPCR, pll_resume_reg.cpmpcr);
+	CHECK_SR(CPVPCR, pll_resume_reg.cpvpcr);
+	CHECK_SR(DDRCDR, pll_resume_reg.ddrcdr);
+
+	CHECK_SR(DCFG, ddrc_resume_reg.dcfg);
+	CHECK_SR(DDLP, ddrc_resume_reg.ddlp);
+	CHECK_SR(DASR_EN, ddrc_resume_reg.dasr_en);
+	CHECK_SR(DASR_CNT, ddrc_resume_reg.dasr_cnt);
+	CHECK_SR(DREFCNT, ddrc_resume_reg.drefcnt);
+	CHECK_SR(DTIMMING1, ddrc_resume_reg.dtimming1);
+	CHECK_SR(DMMAP0, ddrc_resume_reg.dmmap0);
+	CHECK_SR(DMMAP1, ddrc_resume_reg.dmmap1);
+	CHECK_SR(DBWCFG, ddrc_resume_reg.dbwcfg);
+	CHECK_SR(DBWSTP, ddrc_resume_reg.dbwstp);
+	CHECK_SR(DBGEN, ddrc_resume_reg.dbgen);
+	CHECK_SR(DREMAP1, ddrc_resume_reg.dremap1);
+	CHECK_SR(CPAC, ddrc_resume_reg.cpac);
+	CHECK_SR(CCHC0, ddrc_resume_reg.cchc0);
+	CHECK_SR(CSCHC0, ddrc_resume_reg.cschc0);
+	CHECK_SR(CMONC0, ddrc_resume_reg.cmonc0);
+	CHECK_SR(CCGUC0, ddrc_resume_reg.ccguc0);
+	CHECK_SR(CCGUC1, ddrc_resume_reg.ccguc1);
+	CHECK_SR(BUFCFG, ddrc_resume_reg.bufcfg);
+
+	CHECK_SR(PHY_MEM_CFG, ddr_phy_resume_reg.mem_cfg);
+	CHECK_SR(PHY_DQ_WIDTH, ddr_phy_resume_reg.dq_width);
+	CHECK_SR(PHY_CL, ddr_phy_resume_reg.cl);
+	CHECK_SR(PHY_AL, ddr_phy_resume_reg.al);
+	CHECK_SR(PHY_CWL, ddr_phy_resume_reg.cwl);
+	CHECK_SR(PHY_PLL_FBDIVH, ddr_phy_resume_reg.pll_fbdivh);
+	CHECK_SR(PHY_PLL_FBDIVL, ddr_phy_resume_reg.pll_fbdivl);
+	CHECK_SR(PHY_PLL_CTRL, ddr_phy_resume_reg.pll_ctrl);
+	CHECK_SR(PHY_PLL_PDIV, ddr_phy_resume_reg.pll_pdiv);
+
+	CHECK_SR(CCU_CFCR, cpu_resume_reg.cfcr);
+	CHECK_SR(CCU_DMIR, cpu_resume_reg.dmir);
+	CHECK_SR(CCU_MSCR, cpu_resume_reg.mscr);
+	CHECK_SR(CCU_PIMR, cpu_resume_reg.pimr);
+	CHECK_SR(CCU_MIMR, cpu_resume_reg.mimr);
+	CHECK_SR(CCU_OIMR, cpu_resume_reg.oimr);
+	CHECK_SR(CCU_GDIMR, cpu_resume_reg.gdimr);
+	CHECK_SR(CCU_LDIMR0, cpu_resume_reg.ldimr0);
+	CHECK_SR(CCU_LDIMR1, cpu_resume_reg.ldimr1);
+	CHECK_SR(CCU_RER, cpu_resume_reg.rer);
+	CHECK_SR(CCU_MBR0, cpu_resume_reg.mbr0);
+	CHECK_SR(CCU_MBR1, cpu_resume_reg.mbr1);
+
+	/* and where it expects itself and the registers */
+	BUILD_BUG_ON(FASTBOOT_RESUME_CODE1_ADDR != 0xb0004000);
+	BUILD_BUG_ON(FASTBOOT_DATA_ADDR != 0xb0004e00);
+	BUILD_BUG_ON(sizeof(struct store_regs) > FASTBOOT_DATA_LEN);
+}
 
 /* 230109010:
  * date:230109
@@ -359,13 +421,15 @@ void load_func_to_rtc_ram(void)
             resume addr :%#x -- len :%#x -- end :%#x -- actual:%d bytes\n",
             FASTBOOT_SLEEP_CODE_ADDR, FASTBOOT_SLEEP_CODE_LEN, FASTBOOT_SLEEP_CODE_ADDR + FASTBOOT_SLEEP_CODE_LEN,
             FASTBOOT_DATA_ADDR, FASTBOOT_DATA_LEN, FASTBOOT_DATA_ADDR+FASTBOOT_DATA_LEN, sizeof(struct store_regs),
-            FASTBOOT_RESUME_CODE1_ADDR, FASTBOOT_RESUME_CODE_LEN, FASTBOOT_RESUME_CODE1_ADDR + FASTBOOT_RESUME_CODE_LEN ,sizeof(fastboot_resume_code)
+            FASTBOOT_RESUME_CODE1_ADDR, FASTBOOT_RESUME_CODE_LEN, FASTBOOT_RESUME_CODE1_ADDR + FASTBOOT_RESUME_CODE_LEN, (int)(fastboot_resume_end - fastboot_resume_start)
             );
 #endif
     if(save_ddr_auto_value == 0){
         memset((unsigned int *)RTC_MEMORY_START, 0xff, 4096);
     }
-	memcpy((unsigned int *)FASTBOOT_RESUME_CODE1_ADDR, (unsigned int *)fastboot_resume_code, sizeof(fastboot_resume_code));
+	fastboot_resume_check();
+	memcpy((unsigned int *)FASTBOOT_RESUME_CODE1_ADDR, fastboot_resume_start,
+	       fastboot_resume_end - fastboot_resume_start);
 
 	rtc_ram_store();
 	rtc_ram_write_disable();
