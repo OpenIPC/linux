@@ -56,6 +56,7 @@
 #include <mach/sd.h>
 #include <mach/ir.h>
 #include <plat/audio.h>
+#include <plat/bootcount.h>
 #include <mach/i2s.h>
 #include <plat/dma.h>
 #include <mach/spi.h>
@@ -1001,6 +1002,7 @@ static void __init gk_init_machine(void)
 }
 
 MACHINE_START(GOKE_IPC, "Goke IPC Board")
+    .reserve        = gk_reserve_bootcount,
     .map_io         = gk_map_io,
     .init_irq       = gk_init_irq,
     .handle_irq     = gk_vic_handle_irq,
