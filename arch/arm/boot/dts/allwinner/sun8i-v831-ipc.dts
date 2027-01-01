@@ -38,6 +38,16 @@
 		startup-delay-us = <10000>;
 		off-on-delay-us = <100000>;
 	};
+
+	reg_wifi: regulator-wifi {
+		compatible = "regulator-fixed";
+		regulator-name = "wifi";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+		gpio = <&pio 6 6 GPIO_ACTIVE_HIGH>; /* PG6 */
+		enable-active-high;
+	};
 };
 
 &ehci0 {
@@ -57,15 +67,6 @@
 
 &ohci0 {
 	status = "okay";
-};
-
-&pio {
-	wifi-enable-hog {
-		gpio-hog;
-		gpios = <6 6 GPIO_ACTIVE_HIGH>; /* PG6 */
-		output-high;
-		line-name = "wifi-enable";
-	};
 };
 
 &spi0 {
