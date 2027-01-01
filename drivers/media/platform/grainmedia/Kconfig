@@ -16,7 +16,7 @@ config VIDEO_GM_ISP210
 	help
 	  The ISP210 of the GM8126, between a raw Bayer sensor and the
 	  capture unit. One mode: 1280x800 in, 1280x720 YCbCr out, with
-	  fixed white balance and gamma.
+	  automatic exposure, and fixed white balance and gamma.
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called gm-isp210.

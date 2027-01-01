@@ -9,13 +9,20 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/dma-mapping.h>
+#include <linux/interrupt.h>
+#include <linux/math.h>
+#include <linux/math64.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
+#include <linux/sizes.h>
+#include <linux/unaligned.h>
 #include <media/v4l2-async.h>
+#include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-fwnode.h>
 #include <media/v4l2-subdev.h>
@@ -25,6 +32,7 @@
 #define ISP_FUNCTION		0x000
 #define ISP_CAPTURE		BIT(31)
 #define ISP_GAMMA		BIT(5)
+#define ISP_AEWB		BIT(16)	/* AE and AWB statistics */
 #define ISP_RESET		0x008
 #define ISP_SW_RESET		BIT(28)
 #define ISP_RESET_DELAY		GENMASK(27, 24)
@@ -32,6 +40,18 @@
 #define ISP_GAMMA_SINGLE_LUT	BIT(0)
 #define ISP_PRECISION		0x050
 #define ISP_BLACK_PRECISION	GENMASK(17, 16)
+#define ISP_GAIN_RB		0x098
+#define ISP_GAIN_G		0x09c
+#define ISP_DMA_CONTROL		0x200
+#define ISP_DMA_PINGPONG	BIT(22)
+#define ISP_AE_BASE(bank)	(0x290 + (bank) * 4)
+#define ISP_AWB_BASE(bank)	(0x298 + (bank) * 4)
+#define ISP_READY		0x3e0
+#define ISP_AE_READY(bank)	(0xf << ((bank) * 4))
+#define ISP_STATUS		0x3e4
+#define ISP_FRAME_END		BIT(18)
+#define ISP_INTERRUPT		0x3e8
+#define ISP_AE_INTERRUPT	BIT(0)
 #define ISP_INTERRUPT_MASK	0x3ec
 #define ISP_INPUT_SIZE		0x3d0
 #define ISP_OUTPUT_SIZE		0x3d4
@@ -45,6 +65,19 @@
 #define ISP_SENSOR_HEIGHT	800
 #define ISP_HEIGHT		720
 #define ISP_CROP_TOP		40
+#define ISP_DIGITAL_UNITY	1024
+/* what the ISP can write: 12292 and 98308 bytes, rounded up */
+#define ISP_AE_BYTES		SZ_16K
+#define ISP_AWB_BYTES		SZ_128K
+/* 8x8 windows of 158x88 pixels, whose sums are 12 bytes apart */
+#define ISP_AE_WINDOWS		64
+#define ISP_AE_PIXELS		(158 * 88)
+/* mean brightness before gamma, in 1/256 of 0-255 */
+#define ISP_AE_TARGET		(70U * 256)
+/* frames before a change is seen */
+#define ISP_AE_DELAY		2
+/* frames before trying again; the sensor reports its errors */
+#define ISP_AE_RETRY		30
 /* three frames at the sensor's longest frame length, 2.6 s */
 #define ISP_INPUT_TIMEOUT_US	8000000
 
@@ -59,6 +92,35 @@ struct gm_isp210 {
 	struct clk *clk;
 	/* Serializes active pad state and stream transitions. */
 	struct mutex lock;
+
+	int irq;
+	void *ae;
+	dma_addr_t ae_dma;
+
+	/* its lock, the sensor's, protects the rest */
+	struct v4l2_ctrl_handler controls;
+	struct {
+		struct v4l2_ctrl *mode;
+		struct v4l2_ctrl *lines;
+	} exposure;
+	struct {
+		struct v4l2_ctrl *automatic;
+		struct v4l2_ctrl *analogue;
+		struct v4l2_ctrl *digital;
+	} gain;
+	struct v4l2_ctrl *mains;
+	struct v4l2_ctrl *sensor_lines;
+	struct v4l2_ctrl *sensor_gain;
+	struct v4l2_ctrl *sensor_vblank;
+	u32 line_rate;
+	u32 digital_gain;
+	/* gains that go with the exposure set last */
+	u32 next_gain;
+	u32 next_digital_gain;
+	bool gains_pending;
+	unsigned int skip;	/* frames */
+	bool on_target;
+	bool changed;		/* so work it out again */
 };
 
 static inline struct gm_isp210 *to_isp(struct v4l2_subdev *sd)
@@ -66,9 +128,354 @@ static inline struct gm_isp210 *to_isp(struct v4l2_subdev *sd)
 	return container_of(sd, struct gm_isp210, sd);
 }
 
+static void isp_set_digital_gain(struct gm_isp210 *isp, u32 digital)
+{
+	isp->digital_gain = digital;
+	/* set again when streaming starts */
+	if (pm_runtime_get_if_in_use(isp->sd.dev) <= 0)
+		return;
+	regmap_write(isp->regs, ISP_GAIN_RB, digital << 16 | digital);
+	regmap_write(isp->regs, ISP_GAIN_G, digital);
+	pm_runtime_put(isp->sd.dev);
+}
+
+/* The OV9710's gain in 1/16: each sixteen values double it. */
+static u32 isp_sensor_gain(u32 value)
+{
+	return (16 + value % 16) << (value / 16);
+}
+
+/*
+ * One step towards the target: a longer exposure first, then more gain in the
+ * sensor, and the ISP's own gain for what is left.
+ */
+static void isp_ae_step(struct gm_isp210 *isp, u32 mean, bool auto_exposure,
+			bool auto_gain)
+{
+	u32 lines = isp->sensor_lines->cur.val;
+	u32 gain = isp->sensor_gain->cur.val;
+	u32 max_lines = isp->sensor_lines->maximum;
+	u32 max_gain = isp->sensor_gain->maximum;
+	u32 digital = isp->digital_gain;
+	u32 ratio, half_cycle, whole;
+	u64 wanted;
+	int ret;
+
+	/* at least twice, or it can't get from one line to two */
+	ratio = clamp(ISP_AE_TARGET * 1024 / max(mean, 1U), 512U, 2048U);
+	wanted = div_u64((u64)lines * isp_sensor_gain(gain) * digital * ratio, 1024);
+
+	if (auto_exposure) {
+		u32 rest = auto_gain ? 16 * ISP_DIGITAL_UNITY : isp_sensor_gain(gain) * digital;
+
+		lines = clamp_t(u64, div_u64(wanted, rest), 1, max_lines);
+		/*
+		 * Mains light flickers twice a cycle, so expose for whole
+		 * half-cycles, or nearly, where gain can make up for it.
+		 */
+		half_cycle = isp->mains->cur.val == V4L2_CID_POWER_LINE_FREQUENCY_50HZ ?
+			     isp->line_rate / 100 : isp->line_rate / 120;
+		whole = rounddown(lines + half_cycle / 32, half_cycle);
+		if (auto_gain && whole && whole < lines &&
+		    isp->mains->cur.val != V4L2_CID_POWER_LINE_FREQUENCY_DISABLED &&
+		    (u64)whole * isp_sensor_gain(max_gain) * 2 * ISP_DIGITAL_UNITY >= wanted)
+			lines = whole;
+	}
+	if (auto_gain) {
+		for (gain = max_gain; gain; gain--)
+			if ((u64)lines * isp_sensor_gain(gain) * ISP_DIGITAL_UNITY <= wanted)
+				break;
+		digital = clamp_t(u64, div_u64(wanted, lines * isp_sensor_gain(gain)),
+				  ISP_DIGITAL_UNITY, 2 * ISP_DIGITAL_UNITY);
+	}
+	if (lines == isp->sensor_lines->cur.val &&
+	    gain == isp->sensor_gain->cur.val && digital == isp->digital_gain)
+		return;
+
+	/*
+	 * The exposure takes a frame longer than the gains to show. Set them a
+	 * frame later, or the picture flashes when one is traded for the other.
+	 */
+	ret = __v4l2_ctrl_s_ctrl(isp->sensor_lines, lines);
+	isp->next_gain = gain;
+	isp->next_digital_gain = digital;
+	isp->gains_pending = !ret;
+	isp->skip = ret ? ISP_AE_RETRY : ISP_AE_DELAY;
+	isp->changed = ret;
+}
+
+static void isp_ae_set_gains(struct gm_isp210 *isp)
+{
+	isp->gains_pending = false;
+	if (__v4l2_ctrl_s_ctrl(isp->sensor_gain, isp->next_gain)) {
+		isp->skip = ISP_AE_RETRY;
+		isp->changed = true;
+	} else {
+		isp_set_digital_gain(isp, isp->next_digital_gain);
+	}
+}
+
+static void isp_ae_update(struct gm_isp210 *isp, const u8 *windows)
+{
+	bool auto_exposure, auto_gain;
+	unsigned int i;
+	u32 mean, error;
+	u64 sum = 0;
+
+	for (i = 0; i < ISP_AE_WINDOWS; i++)
+		sum += get_unaligned_le24(windows + i * 12);
+	mean = div_u64(sum * 256, ISP_AE_WINDOWS * ISP_AE_PIXELS);
+	error = abs_diff(mean, ISP_AE_TARGET);
+
+	mutex_lock(isp->controls.lock);
+	auto_exposure = isp->exposure.mode->cur.val == V4L2_EXPOSURE_AUTO;
+	auto_gain = isp->gain.automatic->cur.val;
+	if (isp->gains_pending)
+		isp_ae_set_gains(isp);
+	if (isp->skip) {
+		isp->skip--;
+	} else if (auto_exposure || auto_gain) {
+		/* once there, stay until it is off by more */
+		isp->on_target = !isp->changed &&
+				 error <= (isp->on_target ? 6 : 3) * 256;
+		isp->changed = false;
+		if (!isp->on_target)
+			isp_ae_step(isp, mean, auto_exposure, auto_gain);
+	}
+	mutex_unlock(isp->controls.lock);
+}
+
+static irqreturn_t isp_ae_irq(int irq, void *data)
+{
+	struct gm_isp210 *isp = data;
+	const u8 *newest = NULL;
+	u32 value, done = 0;
+	unsigned int i;
+
+	regmap_read(isp->regs, ISP_INTERRUPT, &value);
+	if (!(value & ISP_AE_INTERRUPT))
+		return IRQ_NONE;
+	regmap_write(isp->regs, ISP_INTERRUPT, ISP_AE_INTERRUPT);
+	regmap_read(isp->regs, ISP_READY, &value);
+	for (i = 0; i < 2; i++) {
+		const u8 *bank = isp->ae + i * ISP_AE_BYTES;
+
+		if ((value & ISP_AE_READY(i)) != ISP_AE_READY(i))
+			continue;
+		done |= ISP_AE_READY(i);
+		/* both, when this runs late; they start with a frame number */
+		if (!newest || (s16)(get_unaligned_le16(bank) -
+				     get_unaligned_le16(newest)) > 0)
+			newest = bank;
+	}
+	if (newest)
+		isp_ae_update(isp, newest + 4);
+	/* the ISP doesn't write to them before this */
+	regmap_write(isp->regs, ISP_READY, done);
+	return IRQ_HANDLED;
+}
+
+static int isp_reset(struct gm_isp210 *isp)
+{
+	unsigned int value;
+	int ret;
+
+	ret = regmap_write(isp->regs, ISP_RESET,
+			   ISP_SW_RESET | FIELD_PREP(ISP_RESET_DELAY, 15));
+	if (ret)
+		return ret;
+	return regmap_read_poll_timeout(isp->regs, ISP_RESET, value,
+					!(value & ISP_SW_RESET), 10, 100000);
+}
+
+static int isp_ae_setup(struct gm_isp210 *isp)
+{
+	u32 ae = isp->ae_dma, awb = isp->ae_dma + 2 * ISP_AE_BYTES;
+	const struct reg_sequence setup[] = {
+		{ ISP_AE_BASE(0), ae >> 2 },
+		{ ISP_AE_BASE(1), (ae + ISP_AE_BYTES) >> 2 },
+		/* comes with AE, and isn't used */
+		{ ISP_AWB_BASE(0), awb >> 2 },
+		{ ISP_AWB_BASE(1), awb >> 2 },
+		{ ISP_READY, 0xffff },
+		{ ISP_INTERRUPT, ISP_AE_INTERRUPT },
+	};
+	int ret;
+
+	ret = regmap_update_bits(isp->regs, ISP_DMA_CONTROL,
+				 ISP_DMA_PINGPONG, ISP_DMA_PINGPONG);
+	if (!ret)
+		ret = regmap_multi_reg_write(isp->regs, setup, ARRAY_SIZE(setup));
+	if (!ret)
+		ret = regmap_update_bits(isp->regs, ISP_INTERRUPT_MASK,
+					 ISP_AE_INTERRUPT, 0);
+	if (ret)
+		return ret;
+
+	mutex_lock(isp->controls.lock);
+	isp_set_digital_gain(isp, isp->digital_gain);
+	isp->gains_pending = false;
+	isp->skip = ISP_AE_DELAY;
+	isp->changed = true;
+	mutex_unlock(isp->controls.lock);
+	return 0;
+}
+
+/* Needs the sensor's clock, to let the ISP finish writing to memory. */
+static void isp_ae_stop(struct gm_isp210 *isp)
+{
+	unsigned int value;
+	int ret;
+
+	disable_irq(isp->irq);
+	regmap_update_bits(isp->regs, ISP_FUNCTION, ISP_AEWB, 0);
+	regmap_write(isp->regs, ISP_STATUS, ISP_FRAME_END);
+	ret = regmap_read_poll_timeout(isp->regs, ISP_STATUS, value,
+				       value & ISP_FRAME_END, 1000, 100000);
+	/* no sensor, or a slow one */
+	if (ret)
+		ret = isp_reset(isp);
+	if (ret)
+		dev_err(isp->sd.dev, "reset failed: %d\n", ret);
+}
+
+static int isp_get_volatile_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct gm_isp210 *isp = container_of(ctrl->handler, struct gm_isp210, controls);
+
+	if (ctrl->id == V4L2_CID_EXPOSURE_AUTO) {
+		isp->exposure.lines->val = isp->sensor_lines->cur.val;
+	} else {
+		isp->gain.analogue->val = isp->sensor_gain->cur.val;
+		isp->gain.digital->val = isp->digital_gain;
+	}
+	return 0;
+}
+
+static int isp_set_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct gm_isp210 *isp = container_of(ctrl->handler, struct gm_isp210, controls);
+	int ret = 0;
+
+	switch (ctrl->id) {
+	case V4L2_CID_EXPOSURE_AUTO:
+		if (ctrl->val == V4L2_EXPOSURE_AUTO)
+			break;
+		ret = __v4l2_ctrl_s_ctrl(isp->sensor_lines, isp->exposure.lines->val);
+		break;
+	case V4L2_CID_AUTOGAIN:
+		if (ctrl->val)
+			break;
+		ret = __v4l2_ctrl_s_ctrl(isp->sensor_gain, isp->gain.analogue->val);
+		if (!ret)
+			isp_set_digital_gain(isp, isp->gain.digital->val);
+		break;
+	case V4L2_CID_VBLANK:
+		ret = __v4l2_ctrl_s_ctrl(isp->sensor_vblank, ctrl->val);
+		if (ret)
+			break;
+		/* the longest exposure depends on it */
+		ret = __v4l2_ctrl_modify_range(isp->exposure.lines,
+					       isp->sensor_lines->minimum,
+					       isp->sensor_lines->maximum, 1,
+					       isp->sensor_lines->default_value);
+		break;
+	case V4L2_CID_POWER_LINE_FREQUENCY:
+		break;
+	default:
+		return -EINVAL;
+	}
+	isp->gains_pending = false;
+	isp->skip = ISP_AE_DELAY;
+	isp->changed = true;
+	return ret;
+}
+
+static const struct v4l2_ctrl_ops isp_ctrl_ops = {
+	.g_volatile_ctrl = isp_get_volatile_ctrl,
+	.s_ctrl = isp_set_ctrl,
+};
+
+static int isp_init_controls(struct gm_isp210 *isp, struct v4l2_subdev *sensor)
+{
+	struct v4l2_ctrl_handler *handler = &isp->controls;
+	struct v4l2_ctrl *hblank, *rate;
+
+	isp->sensor_lines = v4l2_ctrl_find(sensor->ctrl_handler, V4L2_CID_EXPOSURE);
+	isp->sensor_gain = v4l2_ctrl_find(sensor->ctrl_handler, V4L2_CID_ANALOGUE_GAIN);
+	isp->sensor_vblank = v4l2_ctrl_find(sensor->ctrl_handler, V4L2_CID_VBLANK);
+	hblank = v4l2_ctrl_find(sensor->ctrl_handler, V4L2_CID_HBLANK);
+	rate = v4l2_ctrl_find(sensor->ctrl_handler, V4L2_CID_PIXEL_RATE);
+	if (!isp->sensor_lines || !isp->sensor_gain || !isp->sensor_vblank ||
+	    !hblank || !rate)
+		return -EINVAL;
+	isp->line_rate = div_u64(v4l2_ctrl_g_ctrl_int64(rate),
+				 ISP_WIDTH + v4l2_ctrl_g_ctrl(hblank));
+	isp->digital_gain = ISP_DIGITAL_UNITY;
+
+	v4l2_ctrl_handler_init(handler, 16);
+	isp->exposure.mode =
+		v4l2_ctrl_new_std_menu(handler, &isp_ctrl_ops, V4L2_CID_EXPOSURE_AUTO,
+				       V4L2_EXPOSURE_MANUAL, 0, V4L2_EXPOSURE_AUTO);
+	isp->exposure.lines =
+		v4l2_ctrl_new_std(handler, &isp_ctrl_ops, V4L2_CID_EXPOSURE,
+				  isp->sensor_lines->minimum, isp->sensor_lines->maximum,
+				  1, isp->sensor_lines->default_value);
+	isp->gain.automatic =
+		v4l2_ctrl_new_std(handler, &isp_ctrl_ops, V4L2_CID_AUTOGAIN, 0, 1, 1, 1);
+	isp->gain.analogue =
+		v4l2_ctrl_new_std(handler, &isp_ctrl_ops, V4L2_CID_ANALOGUE_GAIN,
+				  isp->sensor_gain->minimum, isp->sensor_gain->maximum,
+				  1, isp->sensor_gain->default_value);
+	isp->gain.digital =
+		v4l2_ctrl_new_std(handler, &isp_ctrl_ops, V4L2_CID_DIGITAL_GAIN,
+				  ISP_DIGITAL_UNITY, 2 * ISP_DIGITAL_UNITY, 1,
+				  ISP_DIGITAL_UNITY);
+	isp->mains =
+		v4l2_ctrl_new_std_menu(handler, &isp_ctrl_ops,
+				       V4L2_CID_POWER_LINE_FREQUENCY,
+				       V4L2_CID_POWER_LINE_FREQUENCY_60HZ, 0,
+				       V4L2_CID_POWER_LINE_FREQUENCY_60HZ);
+	v4l2_ctrl_new_std(handler, &isp_ctrl_ops, V4L2_CID_VBLANK,
+			  isp->sensor_vblank->minimum, isp->sensor_vblank->maximum, 1,
+			  v4l2_ctrl_g_ctrl(isp->sensor_vblank));
+	/* the sensor's others */
+	v4l2_ctrl_add_handler(handler, sensor->ctrl_handler, NULL, true);
+	if (handler->error) {
+		int ret = handler->error;
+
+		v4l2_ctrl_handler_free(handler);
+		return ret;
+	}
+	v4l2_ctrl_auto_cluster(2, &isp->exposure.mode, V4L2_EXPOSURE_MANUAL, true);
+	v4l2_ctrl_auto_cluster(3, &isp->gain.automatic, 0, true);
+	/* these set the sensor's, and AE sets both */
+	handler->lock = sensor->ctrl_handler->lock;
+	isp->sd.ctrl_handler = handler;
+	return 0;
+}
+
+static int isp_ae_init(struct gm_isp210 *isp, struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	int ret;
+
+	isp->ae = dmam_alloc_coherent(dev, 2 * ISP_AE_BYTES + ISP_AWB_BYTES,
+				      &isp->ae_dma, GFP_KERNEL);
+	if (!isp->ae)
+		return -ENOMEM;
+	isp->irq = platform_get_irq_byname(pdev, "statistics");
+	if (isp->irq < 0)
+		return isp->irq;
+	ret = devm_request_threaded_irq(dev, isp->irq, NULL, isp_ae_irq,
+					IRQF_ONESHOT | IRQF_NO_AUTOEN,
+					dev_name(dev), isp);
+	return ret ? dev_err_probe(dev, ret, "statistics interrupt failed\n") : 0;
+}
+
 /*
  * A TV-IP862IC's own settings in daylight. Everything else the ISP can do stays
- * off, but for the gamma below.
+ * off, but for the gamma below and the exposure statistics.
  */
 static const struct reg_sequence isp_fixed_setup[] = {
 	{ 0x00c, 0x00000000 },	/* continuous capture from the sensor */
@@ -84,8 +491,6 @@ static const struct reg_sequence isp_fixed_setup[] = {
 	{ 0x058, 0x03030303 },	/* black level: R, B, Gr, Gb */
 	{ 0x090, 0x07d404a4 },	/* white balance, 1024 = 1: B, R */
 	{ 0x094, 0x04000400 },	/* Gb, Gr */
-	{ 0x098, 0x04000400 },	/* gain after interpolation: B, R */
-	{ 0x09c, 0x00000400 },	/* G */
 	{ 0x0a0, 0x0f6a0526 },	/* colour correction matrix */
 	{ 0x0a4, 0x00000f2b },
 	{ 0x0a8, 0x051a0f48 },
@@ -99,6 +504,12 @@ static const struct reg_sequence isp_fixed_setup[] = {
 	{ 0x0c8, 0x0ead0f54 },
 	{ 0x0cc, 0x00000200 },
 	{ 0x0ec, 0x01000100 },
+	{ 0x100, 0x00000510 },	/* AE from before gamma, keeping unread results */
+	{ 0x110, 0x00080008 },	/* AE windows: start */
+	{ 0x114, 88 << 16 | 158 },	/* size */
+	{ 0x118, 0x00080008 },	/* number */
+	{ 0x11c, 0x00000000 },	/* gaps */
+	{ 0x120, 0xffff0000 },	/* counting limits, not used */
 	{ 0x3f8, 0x00000000 },	/* no test pattern */
 };
 
@@ -293,7 +704,6 @@ static int isp_enable_streams(struct v4l2_subdev *sd,
 		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
 		.pad = isp->sensor_pad,
 	};
-	unsigned int value;
 	int ret, stop_ret;
 
 	if (!isp->sensor)
@@ -311,12 +721,7 @@ static int isp_enable_streams(struct v4l2_subdev *sd,
 	ret = pm_runtime_resume_and_get(sd->dev);
 	if (ret < 0)
 		return ret;
-	ret = regmap_write(isp->regs, ISP_RESET,
-			   ISP_SW_RESET | FIELD_PREP(ISP_RESET_DELAY, 15));
-	if (ret)
-		goto suspend;
-	ret = regmap_read_poll_timeout(isp->regs, ISP_RESET, value,
-				       !(value & ISP_SW_RESET), 10, 100000);
+	ret = isp_reset(isp);
 	if (ret)
 		goto suspend;
 	ret = regmap_update_bits(isp->regs, ISP_INTERRUPT_MASK,
@@ -337,13 +742,19 @@ static int isp_enable_streams(struct v4l2_subdev *sd,
 	ret = isp_load_gamma(isp);
 	if (ret)
 		goto suspend;
+	ret = isp_ae_setup(isp);
+	if (ret)
+		goto suspend;
 	ret = v4l2_subdev_enable_streams(isp->sensor, isp->sensor_pad, BIT_ULL(0));
 	if (ret)
 		goto suspend;
-	ret = regmap_write(isp->regs, ISP_FUNCTION, ISP_CAPTURE | ISP_GAMMA);
+	ret = regmap_write(isp->regs, ISP_FUNCTION,
+			   ISP_CAPTURE | ISP_GAMMA | ISP_AEWB);
+	enable_irq(isp->irq);
 	if (!ret)
 		ret = isp_wait_input(isp);
 	if (ret) {
+		isp_ae_stop(isp);
 		stop_ret = regmap_write(isp->regs, ISP_FUNCTION, 0);
 		if (stop_ret)
 			dev_err(sd->dev, "ISP startup cleanup failed: %d\n", stop_ret);
@@ -369,6 +780,7 @@ static int isp_disable_streams(struct v4l2_subdev *sd,
 	struct gm_isp210 *isp = to_isp(sd);
 	int ret, sensor_ret, pm_ret;
 
+	isp_ae_stop(isp);
 	ret = regmap_write(isp->regs, ISP_FUNCTION, 0);
 	sensor_ret = v4l2_subdev_disable_streams(isp->sensor, isp->sensor_pad,
 						 BIT_ULL(0));
@@ -430,9 +842,11 @@ static int isp_bound(struct v4l2_async_notifier *notifier,
 				    MEDIA_LNK_FL_IMMUTABLE);
 	if (ret)
 		return dev_err_probe(isp->sd.dev, ret, "sensor link failed\n");
+	ret = isp_init_controls(isp, sensor);
+	if (ret)
+		return dev_err_probe(isp->sd.dev, ret, "sensor controls failed\n");
 	isp->sensor_pad = pad;
 	isp->sensor = sensor;
-	isp->sd.ctrl_handler = sensor->ctrl_handler;
 	return 0;
 }
 
@@ -450,6 +864,8 @@ static void isp_unbind(struct v4l2_async_notifier *notifier,
 	isp->sensor = NULL;
 	isp->sd.ctrl_handler = NULL;
 	v4l2_subdev_unlock_state(state);
+	/* capture was their only user, and has let go of them */
+	v4l2_ctrl_handler_free(&isp->controls);
 }
 
 static const struct v4l2_async_notifier_operations isp_async_ops = {
@@ -517,6 +933,10 @@ static int isp_probe(struct platform_device *pdev)
 	isp->clk = devm_clk_get(dev, NULL);
 	if (IS_ERR(isp->clk))
 		return dev_err_probe(dev, PTR_ERR(isp->clk), "missing ISP clock\n");
+
+	ret = isp_ae_init(isp, pdev);
+	if (ret)
+		return ret;
 
 	v4l2_subdev_init(&isp->sd, &isp_ops);
 	isp->sd.internal_ops = &isp_internal_ops;
