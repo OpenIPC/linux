@@ -630,6 +630,10 @@ static void __init bootcmdline_init(void)
  * breaking plat_setup was just renamed to plat_mem_setup and a second platform
  * initialization hook for anything else was introduced.
  */
+void __init __weak plat_reserve_mem(void)
+{
+}
+
 static void __init arch_mem_init(char **cmdline_p)
 {
 	/* call board setup routine */
@@ -644,6 +648,8 @@ static void __init arch_mem_init(char **cmdline_p)
 
 	if (usermem)
 		pr_info("User-defined physical RAM map overwrite\n");
+
+	plat_reserve_mem();
 
 	check_kernel_sections_mem();
 

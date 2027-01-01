@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-2.0
+menuconfig INGENIC_CAMERA
+	bool "Interfaces of Ingenic's camera SDK"
+	depends on INGENIC_T_CAMERA || INGENIC_T41_CAMERA
+	default y
+	help
+	  The device nodes that the media libraries of Ingenic T10 to T41
+	  cameras open: /dev/rmem for the memory that the rmem= boot argument
+	  keeps from Linux, the drivers below, and the directory /proc/jz.
+
+if INGENIC_CAMERA
+
+config INGENIC_T_GRADE
+	bool "Grade of the chip for the media libraries"
+	depends on INGENIC_T_CAMERA
+	default y
+	select CRYPTO_LIB_MD5
+	help
+	  Tells libimp on T10 to T31 by a register whether the chip is the
+	  full or the smaller one of its family. libimp does not start
+	  without it.
+
+config INGENIC_CLOCK_PROC
+	bool "Clocks in /proc/jz/clock"
+	depends on INGENIC_T_CAMERA
+	default y
+	help
+	  The clocks with a divider of T10 to T31 as /proc/jz/clock/NAME/rate
+	  and enable. Scripts and programs set the clock of the image sensor
+	  (cgu_cim) there.
+
+config INGENIC_SADC_AUX
+	bool "ADC inputs (/dev/jz_adc_aux_N, /dev/ingenic_adc_aux_N)"
+	depends on INGENIC_T23_SADC=n
+	default y
+	help
+	  The inputs of the slow ADC, for light sensors, as the SDK's
+	  libsysutils reads them. The driver for IIO (INGENIC_T23_SADC)
+	  takes the same unit, so only one of them can be built.
+
+config INGENIC_SOC_VPU
+	bool "Video units of T10 to T30, JPEG unit of T41 (/dev/soc_vpu)"
+	default y
+	select MFD_SYSCON
+	help
+	  The H.264, H.265 and JPEG units as the media libraries use them.
+	  T31 and T40 have a different encoder, which openingenic's avpu
+	  module drives.
+
+config INGENIC_BLIT
+	bool
+
+config INGENIC_IPU_OSD
+	bool "2D unit that draws on frames (/dev/ipu)"
+	default y
+	select INGENIC_BLIT
+	help
+	  Draws the texts, pictures and rectangles of the media libraries'
+	  OSD on a frame, and converts frames to BGRA, HSV and NV21.
+
+config INGENIC_DBOX
+	bool "2D unit that draws boxes (/dev/dbox)"
+	depends on INGENIC_T41_CAMERA
+	default y
+	select INGENIC_BLIT
+	help
+	  Draws the lines and frames of the media libraries' OSD on T40 and
+	  T41.
+
+config INGENIC_I2D
+	bool "2D unit that turns frames (/dev/i2d)"
+	depends on INGENIC_T41_CAMERA
+	default y
+	select INGENIC_BLIT
+	help
+	  Turns and mirrors frames for the media libraries on T40 and T41.
+
+endif

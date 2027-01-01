@@ -432,6 +432,17 @@
 			status = "disabled";
 		};
 
+		/* the same unit for /dev/ipu, instead of the above */
+		ipu_osd: osd@13080000 {
+			compatible = "ingenic,t23-ipu-osd";
+			reg = <0x13080000 0x8000>;
+			interrupt-parent = <&intc>;
+			interrupts = <6>;
+			clocks = <&cgu CLK_IPU>;
+			clock-names = "ipu";
+			status = "disabled";
+		};
+
 		helix: video-codec@13100000 {
 			compatible = "ingenic,t23-helix";
 			reg = <0x13100000 0x100000>;
@@ -441,6 +452,18 @@
 				 <&cgu CLK_IVDC>;
 			clock-names = "vpu", "gate", "ivdc";
 			resets = <&cpm_reset T23_RESET_HELIX>;
+			status = "disabled";
+		};
+
+		/* the same unit for /dev/soc_vpu, instead of the above */
+		vpu: vpu@13100000 {
+			compatible = "ingenic,t23-helix-vpu";
+			reg = <0x13100000 0x100000>, <0x13200000 0x1000>;
+			interrupt-parent = <&intc>;
+			interrupts = <40>;
+			clocks = <&cgu CLK_CGU_VPU>, <&cgu CLK_AVPU>;
+			clock-names = "vpu", "gate";
+			ingenic,cpm = <&cgu>;
 			status = "disabled";
 		};
 
