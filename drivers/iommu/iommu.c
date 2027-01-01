@@ -3329,7 +3329,9 @@ int iommu_device_use_default_domain(struct device *dev)
 		goto unlock_out;
 	}
 	if (group->owner_cnt) {
-		if (group->domain != group->default_domain || group->owner ||
+		/* On ARM32 the DMA API uses a domain of its own. */
+		if ((group->domain != group->default_domain &&
+		     !IS_ENABLED(CONFIG_ARM_DMA_USE_IOMMU)) || group->owner ||
 		    !xa_empty(&group->pasid_array)) {
 			ret = -EBUSY;
 			goto unlock_out;
