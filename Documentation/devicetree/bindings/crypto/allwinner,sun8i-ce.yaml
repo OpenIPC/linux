@@ -11,14 +11,18 @@ maintainers:
 
 properties:
   compatible:
-    enum:
-      - allwinner,sun8i-h3-crypto
-      - allwinner,sun8i-r40-crypto
-      - allwinner,sun20i-d1-crypto
-      - allwinner,sun50i-a64-crypto
-      - allwinner,sun50i-h5-crypto
-      - allwinner,sun50i-h6-crypto
-      - allwinner,sun50i-h616-crypto
+    oneOf:
+      - enum:
+          - allwinner,sun8i-h3-crypto
+          - allwinner,sun8i-r40-crypto
+          - allwinner,sun20i-d1-crypto
+          - allwinner,sun50i-a64-crypto
+          - allwinner,sun50i-h5-crypto
+          - allwinner,sun50i-h6-crypto
+          - allwinner,sun50i-h616-crypto
+      - items:
+          - const: allwinner,sun8i-v831-crypto
+          - const: allwinner,sun50i-h6-crypto
 
   reg:
     maxItems: 1
@@ -61,7 +65,8 @@ else:
   if:
     properties:
       compatible:
-        const: allwinner,sun50i-h6-crypto
+        contains:
+          const: allwinner,sun50i-h6-crypto
   then:
     properties:
       clocks:

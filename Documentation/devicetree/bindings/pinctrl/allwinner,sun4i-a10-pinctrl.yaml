@@ -44,6 +44,8 @@ properties:
       - allwinner,sun8i-r40-pinctrl
       - allwinner,sun8i-v3-pinctrl
       - allwinner,sun8i-v3s-pinctrl
+      - allwinner,sun8i-v831-pinctrl
+      - allwinner,sun8i-v831-r-pinctrl
       - allwinner,sun8i-v853-pinctrl
       - allwinner,sun9i-a80-pinctrl
       - allwinner,sun9i-a80-r-pinctrl
@@ -172,6 +174,7 @@ allOf:
       properties:
         compatible:
           enum:
+            - allwinner,sun8i-v831-pinctrl
             - allwinner,sun50i-a100-pinctrl
 
     then:
@@ -276,6 +279,7 @@ allOf:
             - allwinner,sun8i-a83t-r-pinctrl
             - allwinner,sun8i-h3-r-pinctrl
             - allwinner,sun8i-r40-pinctrl
+            - allwinner,sun8i-v831-r-pinctrl
             - allwinner,sun50i-a64-r-pinctrl
             - allwinner,sun50i-a100-r-pinctrl
             - nextthing,gr8-pinctrl

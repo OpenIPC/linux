@@ -10,6 +10,19 @@ maintainers:
   - Chen-Yu Tsai <wens@csie.org>
   - Maxime Ripard <mripard@kernel.org>
 
+select:
+  properties:
+    compatible:
+      contains:
+        enum:
+          - allwinner,sun20i-d1-usb-phy
+          - allwinner,sun50i-a64-usb-phy
+      not:
+        contains:
+          const: allwinner,sun8i-v831-usb-phy
+  required:
+    - compatible
+
 properties:
   "#phy-cells":
     const: 1
