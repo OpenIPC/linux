@@ -23,7 +23,7 @@
 	(((addr) | (BOUNDARY - 1)) == (((addr) + (len) - 1) | (BOUNDARY - 1)))
 
 struct sdhci_ingenic {
-	struct clk *ext, *pll;
+	struct clk *slow, *pll;
 	struct regmap *cgu;
 	unsigned int cdr;
 };
@@ -33,14 +33,17 @@ static void sdhci_ingenic_set_clock(struct sdhci_host *host, unsigned int clock)
 	struct sdhci_pltfm_host *pltfm = sdhci_priv(host);
 	struct sdhci_ingenic *priv = sdhci_pltfm_priv(pltfm);
 	bool slow = clock <= SLOW_CLOCK;
+	int err;
 
 	sdhci_set_clock(host, 0);
 	if (!clock)
 		return;
 
 	clk_disable_unprepare(pltfm->clk);
-	if (clk_set_parent(pltfm->clk, slow ? priv->ext : priv->pll))
-		dev_err(mmc_dev(host->mmc), "can't select the clock source\n");
+	err = clk_set_parent(pltfm->clk, slow ? priv->slow : priv->pll);
+	if (err)
+		dev_err(mmc_dev(host->mmc), "can't select the clock source: %d\n",
+			err);
 	if (slow)
 		regmap_set_bits(priv->cgu, priv->cdr, MSCCDR_SLOW);
 	if (clk_set_rate(pltfm->clk, clock))
@@ -110,12 +113,16 @@ static int sdhci_ingenic_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(priv->cgu), "no CGU\n");
 
 	pltfm->clk = devm_clk_get(dev, "mmc");
-	priv->ext = devm_clk_get(dev, "ext");
+	priv->slow = devm_clk_get(dev, "ext");
 	priv->pll = devm_clk_get(dev, "pll");
-	err = PTR_ERR_OR_ZERO(pltfm->clk) ?: PTR_ERR_OR_ZERO(priv->ext) ?:
+	err = PTR_ERR_OR_ZERO(pltfm->clk) ?: PTR_ERR_OR_ZERO(priv->slow) ?:
 	      PTR_ERR_OR_ZERO(priv->pll);
 	if (err)
 		return dev_err_probe(dev, err, "no clocks\n");
+
+	/* The T40 has no slow source: it divides the PLL to some 1.2 MHz */
+	if (!clk_has_parent(pltfm->clk, priv->slow))
+		priv->slow = priv->pll;
 
 	err = clk_prepare_enable(pltfm->clk);
 	if (err)
