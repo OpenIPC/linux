@@ -44,5 +44,7 @@
 #define RST_BUS_TCON_LCD	38
 #define RST_BUS_CSI		39
 #define RST_BUS_DSPO		40
+#define RST_NNA			41
+#define RST_BUS_NNA		42
 
 #endif /* _DT_BINDINGS_RST_SUN8I_V831_H_ */

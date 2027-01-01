@@ -50,7 +50,7 @@ config SUN50I_H616_CCU
 config SUN50I_H6_R_CCU
 	tristate "Support for the Allwinner H6 and H616 PRCM CCU"
 	default ARCH_SUNXI
-	depends on ARM64 || COMPILE_TEST
+	depends on ARM64 || MACH_SUN8I || COMPILE_TEST
 
 config SUN55I_A523_CCU
 	tristate "Support for the Allwinner A523/T527 CCU"

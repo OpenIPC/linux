@@ -15,8 +15,6 @@
 #define CLK_PLL_PERIPH0_25M	9
 #define CLK_PLL_UNI_2X		10
 #define CLK_PLL_VIDEO0_4X	11
-#define CLK_PLL_AUDIO_2X	12
-#define CLK_PLL_AUDIO_4X	13
 #define CLK_MBUS		14
 #define CLK_CPUX		15
 #define CLK_AXI			16
@@ -99,5 +97,7 @@
 #define CLK_BUS_CSI		93
 #define CLK_DSPO		94
 #define CLK_BUS_DSPO		95
+#define CLK_NNA			96
+#define CLK_BUS_NNA		97
 
 #endif /* _DT_BINDINGS_CLK_SUN8I_V831_H_ */

@@ -148,12 +148,6 @@ static CLK_FIXED_FACTOR_HW(pll_uni_2x_clk, "pll-uni-2x",
 static CLK_FIXED_FACTOR_HW(pll_video0_4x_clk, "pll-video0-4x",
 			   &pll_video0_clk.common.hw, 1, 4,
 			   CLK_SET_RATE_PARENT);
-static CLK_FIXED_FACTOR_HW(pll_audio_2x_clk, "pll-audio-2x",
-			   &pll_audio_clk.common.hw, 1, 2,
-			   CLK_SET_RATE_PARENT);
-static CLK_FIXED_FACTOR_HW(pll_audio_4x_clk, "pll-audio-4x",
-			   &pll_audio_clk.common.hw, 1, 4,
-			   CLK_SET_RATE_PARENT);
 static CLK_FIXED_FACTOR_HW(mbus_clk, "mbus",
 			   &pll_ddr0_clk.common.hw, 4, 1, 0);
 
@@ -260,7 +254,7 @@ static SUNXI_CCU_M_WITH_MUX_GATE(ve_clk, "ve", ve_parents, 0x690,
 				 0, 4,	/* M */
 				 24, 2,	/* mux */
 				 BIT(31),	/* gate */
-				 CLK_SET_RATE_PARENT);
+				 0);
 
 static SUNXI_CCU_GATE(bus_ve_clk, "bus-ve", "psi-ahb1-ahb2",
 		      0x69c, BIT(0), 0);
@@ -273,6 +267,22 @@ static SUNXI_CCU_M_WITH_MUX_GATE(eise_clk, "eise", ve_parents, 0x6d0,
 
 static SUNXI_CCU_GATE(bus_eise_clk, "bus-eise", "psi-ahb1-ahb2",
 		      0x6dc, BIT(0), 0);
+
+static const char * const nna_parents[] = {
+	"pll-periph0",
+	"pll-periph0-2x",
+	"pll-uni",
+	"pll-uni-2x"
+};
+
+static SUNXI_CCU_M_WITH_MUX_GATE(nna_clk, "nna", nna_parents, 0x6e0,
+				 0, 5,	/* M */
+				 24, 2,	/* mux */
+				 BIT(31),	/* gate */
+				 0);
+
+static SUNXI_CCU_GATE(bus_nna_clk, "bus-nna", "psi-ahb1-ahb2",
+		      0x6ec, BIT(0), 0);
 
 static SUNXI_CCU_GATE(bus_dma_clk, "bus-dma", "psi-ahb1-ahb2",
 		      0x70c, BIT(0), 0);
@@ -292,7 +302,7 @@ static SUNXI_CCU_GATE(bus_psi_clk, "bus-psi", "psi-ahb1-ahb2",
 static SUNXI_CCU_GATE(bus_pwm_clk, "bus-pwm", "apb1",
 		      0x7ac, BIT(0), 0);
 
-static SUNXI_CCU_GATE(bus_iommu_clk, "bus-iommu", "apb1",
+static SUNXI_CCU_GATE(bus_iommu_clk, "bus-iommu", "psi-ahb1-ahb2",
 		      0x7bc, BIT(0), 0);
 
 static SUNXI_CCU_GATE(mbus_dma_clk, "mbus-dma", "mbus",
@@ -421,7 +431,7 @@ static SUNXI_CCU_GATE(bus_spi2_clk, "bus-spi2", "ahb3",
 		      0x96c, BIT(2), 0);
 
 static SUNXI_CCU_GATE(ephy_25m_clk, "ephy-25m", "pll-periph0-25M",
-		      0x970, BIT(31) | BIT(30), 0);
+		      0x970, BIT(31) | BIT(30), CLK_IGNORE_UNUSED);
 
 static SUNXI_CCU_GATE(bus_emac_clk, "bus-emac", "ahb3",
 		      0x97c, BIT(0), 0);
@@ -432,11 +442,8 @@ static SUNXI_CCU_GATE(bus_gpadc_clk, "bus-gpadc", "apb1",
 static SUNXI_CCU_GATE(bus_ths_clk, "bus-ths", "apb1",
 		      0x9fc, BIT(0), 0);
 
-static const char * const audio_parents[] = {
-	"pll-audio",
-	"pll-audio-2x",
-	"pll-audio-4x"
-};
+/* The x2 and x4 taps skip the post-divider and do not follow pll-audio */
+static const char * const audio_parents[] = { "pll-audio" };
 
 static struct ccu_div i2s0_clk = {
 	.enable		= BIT(31),
@@ -627,6 +634,8 @@ static struct ccu_common *sun8i_v831_ccu_clks[] = {
 	&bus_ve_clk.common,
 	&eise_clk.common,
 	&bus_eise_clk.common,
+	&nna_clk.common,
+	&bus_nna_clk.common,
 	&bus_dma_clk.common,
 	&bus_hstimer_clk.common,
 	&avs_clk.common,
@@ -707,8 +716,6 @@ static struct clk_hw_onecell_data sun8i_v831_hw_clks = {
 		[CLK_PLL_PERIPH0_25M]		= &pll_periph0_25m_clk.hw,
 		[CLK_PLL_UNI_2X]		= &pll_uni_2x_clk.hw,
 		[CLK_PLL_VIDEO0_4X]		= &pll_video0_4x_clk.hw,
-		[CLK_PLL_AUDIO_2X]		= &pll_audio_2x_clk.hw,
-		[CLK_PLL_AUDIO_4X]		= &pll_audio_4x_clk.hw,
 		[CLK_MBUS]			= &mbus_clk.hw,
 		[CLK_CPUX]			= &cpux_clk.common.hw,
 		[CLK_AXI]			= &axi_clk.common.hw,
@@ -791,8 +798,10 @@ static struct clk_hw_onecell_data sun8i_v831_hw_clks = {
 		[CLK_BUS_CSI]			= &bus_csi_clk.common.hw,
 		[CLK_DSPO]			= &dspo_clk.common.hw,
 		[CLK_BUS_DSPO]			= &bus_dspo_clk.common.hw,
+		[CLK_NNA]			= &nna_clk.common.hw,
+		[CLK_BUS_NNA]			= &bus_nna_clk.common.hw,
 	},
-	.num = CLK_BUS_DSPO + 1,
+	.num = CLK_BUS_NNA + 1,
 };
 
 static const struct ccu_reset_map sun8i_v831_ccu_resets[] = {
@@ -837,6 +846,8 @@ static const struct ccu_reset_map sun8i_v831_ccu_resets[] = {
 	[RST_BUS_TCON_LCD]		= { 0xb7c, BIT(16) },
 	[RST_BUS_CSI]			= { 0xc2c, BIT(16) },
 	[RST_BUS_DSPO]			= { 0xc6c, BIT(16) },
+	[RST_NNA]			= { 0x6e0, BIT(30) },
+	[RST_BUS_NNA]			= { 0x6ec, BIT(16) },
 };
 
 static const struct sunxi_ccu_desc sun8i_v831_ccu_desc = {
