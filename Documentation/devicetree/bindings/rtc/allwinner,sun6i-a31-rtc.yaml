@@ -22,6 +22,7 @@ properties:
           - allwinner,sun8i-h3-rtc
           - allwinner,sun8i-r40-rtc
           - allwinner,sun8i-v3-rtc
+          - allwinner,sun8i-v831-rtc
           - allwinner,sun50i-h5-rtc
           - allwinner,sun50i-h6-rtc
           - allwinner,sun50i-h616-rtc
@@ -97,6 +98,7 @@ allOf:
           contains:
             enum:
               - allwinner,sun8i-h3-rtc
+              - allwinner,sun8i-v831-rtc
               - allwinner,sun50i-h5-rtc
               - allwinner,sun50i-h6-rtc
 
@@ -163,6 +165,7 @@ allOf:
           contains:
             enum:
               - allwinner,sun8i-r40-rtc
+              - allwinner,sun8i-v831-rtc
               - allwinner,sun50i-h616-rtc
               - allwinner,sun50i-r329-rtc
 
