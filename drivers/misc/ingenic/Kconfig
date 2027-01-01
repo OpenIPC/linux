@@ -20,6 +20,24 @@ config INGENIC_T_GRADE
 	  full or the smaller one of its family. libimp does not start
 	  without it.
 
+config INGENIC_CLOCK_PROC
+	bool "Clocks in /proc/jz/clock"
+	depends on INGENIC_T_CAMERA
+	default y
+	help
+	  The clocks with a divider of T10 to T31 as /proc/jz/clock/NAME/rate
+	  and enable. Scripts and programs set the clock of the image sensor
+	  (cgu_cim) there.
+
+config INGENIC_SADC_AUX
+	bool "ADC inputs (/dev/jz_adc_aux_N, /dev/ingenic_adc_aux_N)"
+	depends on INGENIC_T23_SADC=n
+	default y
+	help
+	  The inputs of the slow ADC, for light sensors, as the SDK's
+	  libsysutils reads them. The driver for IIO (INGENIC_T23_SADC)
+	  takes the same unit, so only one of them can be built.
+
 config INGENIC_SOC_VPU
 	bool "Video units of T10 to T30, JPEG unit of T41 (/dev/soc_vpu)"
 	default y

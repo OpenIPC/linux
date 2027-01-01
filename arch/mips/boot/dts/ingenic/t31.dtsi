@@ -356,7 +356,6 @@
 			interrupts = <18>;
 			clocks = <&cgu CLK_SADC>;
 			clock-names = "sadc";
-			status = "disabled";
 		};
 
 		dtrng: rng@10072000 {
