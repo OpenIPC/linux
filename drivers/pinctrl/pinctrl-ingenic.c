@@ -2936,7 +2936,7 @@ static const char * const t23_pwm3_groups[] = { "pwm3-c", };
 static const char * const t23_mac_groups[] = { "mac-rmii", "mac", };
 static const char * const t23_vic_groups[] = { "vic-switch", };
 
-static const struct function_desc t23_functions[] = {
+static const struct pinfunction t23_functions[] = {
 	INGENIC_PIN_FUNCTION("uart0", t23_uart0),
 	INGENIC_PIN_FUNCTION("uart1", t23_uart1),
 	INGENIC_PIN_FUNCTION("uart2", t23_uart2),

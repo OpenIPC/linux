@@ -300,7 +300,7 @@ static inline int mips_sc_probe(void)
 		 * address normal Tag/Data RAM rather than test mode.
 		 */
 		case MACH_INGENIC_T23:
-			write_c0_ecc(0x0);
+			write_c0_errctl(0);
 			break;
 		}
 	}
