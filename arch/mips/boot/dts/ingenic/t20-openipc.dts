@@ -5,6 +5,11 @@
 #include "t-openipc.dtsi"
 
 / {
-	model = "Ingenic T20 OpenIPC camera";
+	model = "ingenic T20 OpenIPC camera";
 	compatible = "openipc,t20", "ingenic,t20";
+};
+
+/* the image sensor: its clock comes from the camera pin */
+&i2c0 {
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
 };
