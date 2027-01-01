@@ -1095,8 +1095,15 @@ static void ingenic_mac_restart_tx_dma(struct ingenic_mac_local *lp) {
 		synopGMAC_enable_dma_tx(gmacdev);
 	}
 
-	/* ensure irq is enabled */
-	synopGMAC_enable_interrupt(gmacdev,DmaIntEnable);
+	/*
+	 * Leave the interrupt mask alone: this runs inside the NAPI poll too
+	 * (an ACK received there sends the next segment), after the poll has
+	 * looked at the TX ring.  Unmasked there, the TX interrupt was taken,
+	 * acknowledged and dropped, because NAPI was already scheduled, and
+	 * the skb stayed in the ring until some other interrupt.  TCP small
+	 * queues then held the socket, with nothing left to wake it.  Masked,
+	 * TI stays pending and fires when the poll unmasks it on its way out.
+	 */
 }
 
 static void ingenic_mac_tx_queue(struct ingenic_mac_local *lp,
