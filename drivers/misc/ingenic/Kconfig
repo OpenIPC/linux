@@ -39,4 +39,12 @@ config INGENIC_DBOX
 	  Draws the lines and frames of the media libraries' OSD on T40 and
 	  T41.
 
+config INGENIC_I2D
+	bool "2D unit that turns frames (/dev/i2d)"
+	depends on INGENIC_T41_CAMERA
+	default y
+	select INGENIC_BLIT
+	help
+	  Turns and mirrors frames for the media libraries on T40 and T41.
+
 endif

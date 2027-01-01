@@ -334,6 +334,15 @@
 		clock-names = "ipu";
 	};
 
+	i2d: i2d@130b0000 {
+		compatible = "ingenic,t41-i2d";
+		reg = <0x130b0000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <45>;
+		clocks = <&cgu T41_CLK_I2D>;
+		clock-names = "i2d";
+	};
+
 	drawbox: drawbox@130d0000 {
 		compatible = "ingenic,t41-drawbox", "ingenic,t40-drawbox";
 		reg = <0x130d0000 0x10000>;
