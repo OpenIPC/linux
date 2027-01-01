@@ -1,5 +1,6 @@
 obj-y	+= gk_gpio.o
 obj-y += timer.o
+obj-y += bootcount.o
 obj-$(CONFIG_SERIAL_GOKE) += uart.o
 obj-$(CONFIG_ETH_GOKE) += eth.o
 obj-y += cache.o event.o highres_timer.o sync_proc.o 
