@@ -324,6 +324,15 @@
 			status = "disabled";
 		};
 
+		ipu: ipu@13080000 {
+			compatible = "ingenic,t10-ipu";
+			reg = <0x13080000 0x8000>;
+			interrupt-parent = <&intc>;
+			interrupts = <6>;
+			clocks = <&cgu CLK_IPU>;
+			clock-names = "ipu";
+		};
+
 		vpu: video-codec@13200000 {
 			compatible = "ingenic,t10-vpu";
 			reg = <0x13200000 0x100000>, <0x13090000 0x1000>;

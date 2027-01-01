@@ -339,6 +339,33 @@
 		status = "disabled";
 	};
 
+	ipu: ipu@13080000 {
+		compatible = "ingenic,t40-ipu";
+		reg = <0x13080000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <6>;
+		clocks = <&cgu T41_CLK_IPU>;
+		clock-names = "ipu";
+	};
+
+	i2d: i2d@130b0000 {
+		compatible = "ingenic,t40-i2d";
+		reg = <0x130b0000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <45>;
+		clocks = <&cgu T41_CLK_I2D>;
+		clock-names = "i2d";
+	};
+
+	drawbox: drawbox@130d0000 {
+		compatible = "ingenic,t40-drawbox";
+		reg = <0x130d0000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <42>;
+		clocks = <&cgu T41_CLK_DRAWBOX>;
+		clock-names = "drawbox";
+	};
+
 	pdma: dma-controller@13420000 {
 		compatible = "ingenic,t40-dma", "ingenic,a1-dma";
 		reg = <0x13420000 0x400>, <0x13421000 0x40>;
