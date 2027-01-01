@@ -5,3 +5,4 @@ obj-$(CONFIG_INGENIC_BLIT)	+= blit.o
 obj-$(CONFIG_INGENIC_IPU_OSD)	+= ipu.o
 obj-$(CONFIG_INGENIC_DBOX)	+= dbox.o
 obj-$(CONFIG_INGENIC_I2D)	+= i2d.o
+obj-$(CONFIG_INGENIC_T_GRADE)	+= grade.o

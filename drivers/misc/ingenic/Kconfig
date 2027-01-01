@@ -10,6 +10,16 @@ menuconfig INGENIC_CAMERA
 
 if INGENIC_CAMERA
 
+config INGENIC_T_GRADE
+	bool "Grade of the chip for the media libraries"
+	depends on INGENIC_T_CAMERA
+	default y
+	select CRYPTO_LIB_MD5
+	help
+	  Tells libimp on T10 to T31 by a register whether the chip is the
+	  full or the smaller one of its family. libimp does not start
+	  without it.
+
 config INGENIC_SOC_VPU
 	bool "Video units of T10 to T30, JPEG unit of T41 (/dev/soc_vpu)"
 	default y
