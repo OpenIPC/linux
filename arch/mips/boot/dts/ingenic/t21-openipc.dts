@@ -5,7 +5,7 @@
 #include "t-openipc.dtsi"
 
 / {
-	model = "Ingenic T21 OpenIPC camera";
+	model = "ingenic T21 OpenIPC camera";
 	compatible = "openipc,t21", "ingenic,t21";
 };
 
