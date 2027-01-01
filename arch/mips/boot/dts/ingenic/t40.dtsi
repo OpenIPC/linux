@@ -338,6 +338,16 @@
 		status = "disabled";
 	};
 
+	avpu: video-codec@13200000 {
+		compatible = "ingenic,t40-avpu", "ingenic,t31-avpu";
+		reg = <0x13200000 0x100000>;
+		interrupt-parent = <&intc>;
+		interrupts = <62>;
+		clocks = <&cgu T41_CLK_AHB1>, <&cgu T41_CLK_EL150>;
+		clock-names = "ahb1", "el150";
+		status = "disabled";
+	};
+
 	ipu: ipu@13080000 {
 		compatible = "ingenic,t40-ipu";
 		reg = <0x13080000 0x10000>;

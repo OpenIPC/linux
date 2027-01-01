@@ -99,6 +99,10 @@
 	status = "okay";
 };
 
+&avpu {
+	status = "okay";
+};
+
 &i2c0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pins_i2c0>;

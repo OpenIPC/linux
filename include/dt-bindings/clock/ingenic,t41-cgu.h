@@ -86,5 +86,6 @@
 #define T41_CLK_IPU             76
 #define T41_CLK_DTRNG           77
 #define T41_CLK_USBPHY          78
+#define T41_CLK_AHB1            79
 
 #endif

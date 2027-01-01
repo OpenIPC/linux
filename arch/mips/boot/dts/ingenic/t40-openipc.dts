@@ -5,8 +5,30 @@
 #include "t41-openipc.dtsi"
 
 / {
-	model = "Ingenic T40 OpenIPC camera";
+	model = "ingenic T40 OpenIPC camera";
 	compatible = "openipc,t40", "ingenic,t40";
+
+	/* the sensor modules name the bus by its number */
+	aliases {
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c3 = &i2c3;
+	};
+};
+
+/* the first and the second image sensor */
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_i2c1>;
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_i2c3>;
+	clock-frequency = <100000>;
+	status = "okay";
 };
 
 &msc0 {
@@ -23,6 +45,18 @@
 	pins_i2c0: i2c0 {
 		function = "i2c0";
 		groups = "i2c0-data-a";
+		bias-disable;
+	};
+
+	pins_i2c1: i2c1 {
+		function = "i2c1";
+		groups = "i2c1-data-a";
+		bias-disable;
+	};
+
+	pins_i2c3: i2c3 {
+		function = "i2c3";
+		groups = "i2c3-data-a";
 		bias-disable;
 	};
 };
