@@ -96,14 +96,14 @@ config INGENIC_CGU_A1
 	  If building for an A1 SoC, you want to say Y here.
 
 config INGENIC_CGU_T23
-	bool "Ingenic T23 and T31 CGU driver"
+	bool "Ingenic T10 to T31 CGU driver"
 	default MACH_T23 || MACH_T31
 	select INGENIC_CGU_COMMON
 	help
-	  Support the clocks provided by the CGU hardware on Ingenic T23
-	  and T31 SoCs.
+	  Support the clocks provided by the CGU hardware on Ingenic T10,
+	  T20, T21, T23, T30 and T31 SoCs.
 
-	  If building for a T23 or T31 SoC, you want to say Y here.
+	  If building for one of these SoCs, you want to say Y here.
 
 config INGENIC_TCU_CLK
 	bool "Ingenic JZ47xx TCU clocks driver"

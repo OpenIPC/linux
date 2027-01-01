@@ -56,6 +56,7 @@
 #define JZ4770_GPIO_PAT0			0x40
 #define JZ4770_GPIO_FLAG			0x50
 #define JZ4770_GPIO_PEN				0x70
+#define T20_GPIO_PEN				0x60
 
 #define X1600_GPIO_PU				0x80
 
@@ -137,6 +138,7 @@ struct ingenic_chip_info {
 	unsigned int num_functions;
 
 	const u32 *pull_ups, *pull_downs;
+	unsigned int pull_reg; /* where not at JZ4770_GPIO_PEN */
 
 	const struct regmap_access_table *access_table;
 };
@@ -165,13 +167,13 @@ static const unsigned long enabled_socs =
 	IS_ENABLED(CONFIG_MACH_JZ4750) << ID_JZ4750 |
 	IS_ENABLED(CONFIG_MACH_JZ4755) << ID_JZ4755 |
 	IS_ENABLED(CONFIG_MACH_JZ4760) << ID_JZ4760 |
-	IS_ENABLED(CONFIG_MACH_JZ4770) << ID_JZ4770 |
+	(IS_ENABLED(CONFIG_MACH_JZ4770) || IS_ENABLED(CONFIG_MACH_T31)) << ID_JZ4770 |
 	IS_ENABLED(CONFIG_MACH_JZ4775) << ID_JZ4775 |
 	IS_ENABLED(CONFIG_MACH_JZ4780) << ID_JZ4780 |
 	IS_ENABLED(CONFIG_MACH_X1000) << ID_X1000 |
 	IS_ENABLED(CONFIG_MACH_X1500) << ID_X1500 |
 	IS_ENABLED(CONFIG_MACH_X1600) << ID_X1600 |
-	IS_ENABLED(CONFIG_MACH_X1830) << ID_X1830 |
+	(IS_ENABLED(CONFIG_MACH_X1830) || IS_ENABLED(CONFIG_MACH_T31)) << ID_X1830 |
 	(IS_ENABLED(CONFIG_MACH_T23) || IS_ENABLED(CONFIG_MACH_T31)) << ID_T23 |
 	IS_ENABLED(CONFIG_MACH_A1) << ID_A1 |
 	IS_ENABLED(CONFIG_MACH_X2000) << ID_X2000 |
@@ -3056,6 +3058,269 @@ static const struct ingenic_chip_info t31_chip_info = {
 	.access_table = &x1830_access_table,
 };
 
+/*
+ * T10, T20, T21 and T30. The pins come from the T31's list where they are the
+ * same.
+ */
+static int t30_ssi0_data_c_pins[] = { 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, };
+static int t30_ssi1_data_c_pins[] = { 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, };
+static int t30_ssi1_data_d_pins[] = { 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, };
+static int t30_i2c2_data_c_pins[] = { 0x5b, 0x5c, };
+static int t30_dmic_pins[] = { 0x48, 0x59, 0x5a, };
+static int t30_otg_drvvbus_pins[] = { 0x51, };
+static int t21_mac_phy_led_pins[] = { 0x26, };
+static int t21_mac_phy_clk_pins[] = { 0x27, 0x2f, };
+static int t20_dmic_pins[] = { 0x4b, 0x4c, 0x4f, };
+static int t10_otg_drvvbus_pins[] = { 0x4d, };
+
+static const char * const t10_mmc1_groups[] = {
+	"mmc1-1bit-c", "mmc1-4bit-c",
+};
+static const char * const t10_i2c1_groups[] = {
+	"i2c1-data-b",
+};
+static const char * const t21_ssi1_groups[] = {
+	"ssi1-data-b",
+};
+static const char * const t21_mac_groups[] = {
+	"mac-rmii", "mac-phy-led", "mac-phy-clk",
+};
+static const char * const t30_i2c2_groups[] = {
+	"i2c2-data-c",
+};
+static const char * const t30_ssi1_groups[] = {
+	"ssi1-data-c", "ssi1-data-d",
+};
+
+/* One pull resistor per pin; which way it pulls is fixed, mostly up */
+static const u32 t20_pull_downs[4] = {};
+
+static const struct group_desc t10_groups[] = {
+	INGENIC_PIN_GROUP("uart0-data", t23_uart0_data, 0),
+	INGENIC_PIN_GROUP("uart0-hwflow", t23_uart0_hwflow, 0),
+	INGENIC_PIN_GROUP("uart1-data-b", t23_uart1_data_b, 0),
+	INGENIC_PIN_GROUP("sfc-data", t23_sfc_data, 1),
+	INGENIC_PIN_GROUP("sfc-quad", t31_sfc_quad, 1),
+	INGENIC_PIN_GROUP("mmc0-1bit", t23_mmc0_1bit, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit", t23_mmc0_4bit, 0),
+	INGENIC_PIN_GROUP("mmc1-1bit-c", t23_mmc1_1bit_c, 0),
+	INGENIC_PIN_GROUP("mmc1-4bit-c", t23_mmc1_4bit_c, 0),
+	INGENIC_PIN_GROUP("i2c0-data", t23_i2c0_data, 1),
+	INGENIC_PIN_GROUP("i2c1-data-b", t23_i2c1_data_b, 0),
+	INGENIC_PIN_GROUP("cim-mclk", t23_cim_mclk, 1),
+	INGENIC_PIN_GROUP("dvp-a", t31_dvp_a, 1),
+	INGENIC_PIN_GROUP("mac-rmii", t23_mac_rmii, 0),
+	INGENIC_PIN_GROUP("pwm0-b", t23_pwm0_b, 0),
+	INGENIC_PIN_GROUP("pwm1-b", t23_pwm1_b, 0),
+	INGENIC_PIN_GROUP("pwm2-c", t23_pwm2_c, 0),
+	INGENIC_PIN_GROUP("pwm3-c", t23_pwm3_c, 0),
+	INGENIC_PIN_GROUP("ssi0-data-c", t30_ssi0_data_c, 0),
+	INGENIC_PIN_GROUP("dmic-data", t20_dmic, 1),
+	INGENIC_PIN_GROUP("otg-drvvbus", t10_otg_drvvbus, 1),
+};
+
+static const struct pinfunction t10_functions[] = {
+	INGENIC_PIN_FUNCTION("uart0", t23_uart0),
+	INGENIC_PIN_FUNCTION("uart1", t31_uart1),
+	INGENIC_PIN_FUNCTION("sfc", t23_sfc),
+	INGENIC_PIN_FUNCTION("mmc0", t23_mmc0),
+	INGENIC_PIN_FUNCTION("mmc1", t10_mmc1),
+	INGENIC_PIN_FUNCTION("i2c0", t23_i2c0),
+	INGENIC_PIN_FUNCTION("cim", t31_cim),
+	INGENIC_PIN_FUNCTION("i2c1", t10_i2c1),
+	INGENIC_PIN_FUNCTION("ssi0", t31_ssi0),
+	INGENIC_PIN_FUNCTION("dmic", t23_dmic),
+	INGENIC_PIN_FUNCTION("mac", t31_mac),
+	INGENIC_PIN_FUNCTION("otg", t31_otg),
+	INGENIC_PIN_FUNCTION("pwm0", t23_pwm0),
+	INGENIC_PIN_FUNCTION("pwm1", t23_pwm1),
+	INGENIC_PIN_FUNCTION("pwm2", t23_pwm2),
+	INGENIC_PIN_FUNCTION("pwm3", t23_pwm3),
+};
+
+static const struct ingenic_chip_info t10_chip_info = {
+	.num_chips = 4,
+	.reg_offset = 0x100,
+	.version = ID_JZ4770,
+	.pull_reg = T20_GPIO_PEN,
+	.groups = t10_groups,
+	.num_groups = ARRAY_SIZE(t10_groups),
+	.functions = t10_functions,
+	.num_functions = ARRAY_SIZE(t10_functions),
+	.pull_ups = t23_pull_ups,
+	.pull_downs = t20_pull_downs,
+};
+
+static const struct group_desc t20_groups[] = {
+	INGENIC_PIN_GROUP("uart0-data", t23_uart0_data, 0),
+	INGENIC_PIN_GROUP("uart0-hwflow", t23_uart0_hwflow, 0),
+	INGENIC_PIN_GROUP("uart1-data-b", t23_uart1_data_b, 0),
+	INGENIC_PIN_GROUP("sfc-data", t23_sfc_data, 1),
+	INGENIC_PIN_GROUP("sfc-quad", t31_sfc_quad, 1),
+	INGENIC_PIN_GROUP("mmc0-1bit", t23_mmc0_1bit, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit", t23_mmc0_4bit, 0),
+	INGENIC_PIN_GROUP("mmc1-1bit-c", t23_mmc1_1bit_c, 0),
+	INGENIC_PIN_GROUP("mmc1-4bit-c", t23_mmc1_4bit_c, 0),
+	INGENIC_PIN_GROUP("i2c0-data", t23_i2c0_data, 1),
+	INGENIC_PIN_GROUP("i2c1-data-b", t23_i2c1_data_b, 0),
+	INGENIC_PIN_GROUP("cim-mclk", t23_cim_mclk, 1),
+	INGENIC_PIN_GROUP("dvp-a", t31_dvp_a, 1),
+	INGENIC_PIN_GROUP("mac-rmii", t23_mac_rmii, 0),
+	INGENIC_PIN_GROUP("pwm0-b", t23_pwm0_b, 0),
+	INGENIC_PIN_GROUP("pwm1-b", t23_pwm1_b, 0),
+	INGENIC_PIN_GROUP("pwm2-c", t23_pwm2_c, 0),
+	INGENIC_PIN_GROUP("pwm3-c", t23_pwm3_c, 0),
+	INGENIC_PIN_GROUP("ssi0-data-c", t30_ssi0_data_c, 0),
+	INGENIC_PIN_GROUP("dmic-data", t20_dmic, 1),
+	INGENIC_PIN_GROUP("otg-drvvbus", t30_otg_drvvbus, 0),
+};
+
+static const struct pinfunction t20_functions[] = {
+	INGENIC_PIN_FUNCTION("uart0", t23_uart0),
+	INGENIC_PIN_FUNCTION("uart1", t31_uart1),
+	INGENIC_PIN_FUNCTION("sfc", t23_sfc),
+	INGENIC_PIN_FUNCTION("mmc0", t23_mmc0),
+	INGENIC_PIN_FUNCTION("mmc1", t10_mmc1),
+	INGENIC_PIN_FUNCTION("i2c0", t23_i2c0),
+	INGENIC_PIN_FUNCTION("cim", t31_cim),
+	INGENIC_PIN_FUNCTION("i2c1", t10_i2c1),
+	INGENIC_PIN_FUNCTION("ssi0", t31_ssi0),
+	INGENIC_PIN_FUNCTION("dmic", t23_dmic),
+	INGENIC_PIN_FUNCTION("mac", t31_mac),
+	INGENIC_PIN_FUNCTION("otg", t31_otg),
+	INGENIC_PIN_FUNCTION("pwm0", t23_pwm0),
+	INGENIC_PIN_FUNCTION("pwm1", t23_pwm1),
+	INGENIC_PIN_FUNCTION("pwm2", t23_pwm2),
+	INGENIC_PIN_FUNCTION("pwm3", t23_pwm3),
+};
+
+static const struct ingenic_chip_info t20_chip_info = {
+	.num_chips = 4,
+	.reg_offset = 0x100,
+	.version = ID_JZ4770,
+	.pull_reg = T20_GPIO_PEN,
+	.groups = t20_groups,
+	.num_groups = ARRAY_SIZE(t20_groups),
+	.functions = t20_functions,
+	.num_functions = ARRAY_SIZE(t20_functions),
+	.pull_ups = t23_pull_ups,
+	.pull_downs = t20_pull_downs,
+};
+
+static const struct group_desc t21_groups[] = {
+	INGENIC_PIN_GROUP("uart0-data", t23_uart0_data, 0),
+	INGENIC_PIN_GROUP("uart0-hwflow", t23_uart0_hwflow, 0),
+	INGENIC_PIN_GROUP("uart1-data-b", t23_uart1_data_b, 0),
+	INGENIC_PIN_GROUP("sfc-data", t23_sfc_data, 1),
+	INGENIC_PIN_GROUP("sfc-quad", t31_sfc_quad, 1),
+	INGENIC_PIN_GROUP("mmc0-1bit", t23_mmc0_1bit, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit", t23_mmc0_4bit, 0),
+	INGENIC_PIN_GROUP("mmc1-1bit-c", t23_mmc1_1bit_c, 0),
+	INGENIC_PIN_GROUP("mmc1-4bit-c", t23_mmc1_4bit_c, 0),
+	INGENIC_PIN_GROUP("i2c0-data", t23_i2c0_data, 1),
+	INGENIC_PIN_GROUP("i2c1-data-b", t23_i2c1_data_b, 0),
+	INGENIC_PIN_GROUP("cim-mclk", t23_cim_mclk, 1),
+	INGENIC_PIN_GROUP("dvp-a", t31_dvp_a, 1),
+	INGENIC_PIN_GROUP("mac-rmii", t23_mac_rmii, 0),
+	INGENIC_PIN_GROUP("i2c1-data-c", t23_i2c1_data_c, 2),
+	INGENIC_PIN_GROUP("ssi0-data-c", t31_ssi0_data_c, 0),
+	INGENIC_PIN_GROUP("ssi1-data-b", t31_mmc1_4bit_b, 1),
+	INGENIC_PIN_GROUP("mac-phy-led", t21_mac_phy_led, 2),
+	INGENIC_PIN_GROUP("mac-phy-clk", t21_mac_phy_clk, 2),
+	INGENIC_PIN_GROUP("otg-drvvbus", t31_otg_drvvbus, 0),
+};
+
+static const struct pinfunction t21_functions[] = {
+	INGENIC_PIN_FUNCTION("uart0", t23_uart0),
+	INGENIC_PIN_FUNCTION("uart1", t31_uart1),
+	INGENIC_PIN_FUNCTION("sfc", t23_sfc),
+	INGENIC_PIN_FUNCTION("mmc0", t23_mmc0),
+	INGENIC_PIN_FUNCTION("mmc1", t10_mmc1),
+	INGENIC_PIN_FUNCTION("i2c0", t23_i2c0),
+	INGENIC_PIN_FUNCTION("cim", t31_cim),
+	INGENIC_PIN_FUNCTION("i2c1", t31_i2c1),
+	INGENIC_PIN_FUNCTION("ssi0", t31_ssi0),
+	INGENIC_PIN_FUNCTION("ssi1", t21_ssi1),
+	INGENIC_PIN_FUNCTION("mac", t21_mac),
+	INGENIC_PIN_FUNCTION("otg", t31_otg),
+};
+
+static const struct ingenic_chip_info t21_chip_info = {
+	.num_chips = 4,
+	.reg_offset = 0x1000,
+	.version = ID_X1830,
+	.groups = t21_groups,
+	.num_groups = ARRAY_SIZE(t21_groups),
+	.functions = t21_functions,
+	.num_functions = ARRAY_SIZE(t21_functions),
+	.pull_ups = t23_pull_ups,
+	.pull_downs = t23_pull_downs,
+	.access_table = &x1830_access_table,
+};
+
+static const struct group_desc t30_groups[] = {
+	INGENIC_PIN_GROUP("uart0-data", t23_uart0_data, 0),
+	INGENIC_PIN_GROUP("uart0-hwflow", t23_uart0_hwflow, 0),
+	INGENIC_PIN_GROUP("uart1-data-b", t23_uart1_data_b, 0),
+	INGENIC_PIN_GROUP("sfc-data", t23_sfc_data, 1),
+	INGENIC_PIN_GROUP("sfc-quad", t31_sfc_quad, 1),
+	INGENIC_PIN_GROUP("mmc0-1bit", t23_mmc0_1bit, 0),
+	INGENIC_PIN_GROUP("mmc0-4bit", t23_mmc0_4bit, 0),
+	INGENIC_PIN_GROUP("mmc1-1bit-c", t23_mmc1_1bit_c, 0),
+	INGENIC_PIN_GROUP("mmc1-4bit-c", t23_mmc1_4bit_c, 0),
+	INGENIC_PIN_GROUP("i2c0-data", t23_i2c0_data, 1),
+	INGENIC_PIN_GROUP("i2c1-data-b", t23_i2c1_data_b, 0),
+	INGENIC_PIN_GROUP("cim-mclk", t23_cim_mclk, 1),
+	INGENIC_PIN_GROUP("dvp-a", t31_dvp_a, 1),
+	INGENIC_PIN_GROUP("mac-rmii", t23_mac_rmii, 0),
+	INGENIC_PIN_GROUP("pwm0-b", t23_pwm0_b, 0),
+	INGENIC_PIN_GROUP("pwm1-b", t23_pwm1_b, 0),
+	INGENIC_PIN_GROUP("pwm2-c", t23_pwm2_c, 0),
+	INGENIC_PIN_GROUP("pwm3-c", t23_pwm3_c, 0),
+	INGENIC_PIN_GROUP("i2c2-data-c", t30_i2c2_data_c, 1),
+	INGENIC_PIN_GROUP("ssi0-data-c", t30_ssi0_data_c, 0),
+	INGENIC_PIN_GROUP("ssi1-data-c", t30_ssi1_data_c, 1),
+	INGENIC_PIN_GROUP("ssi1-data-d", t30_ssi1_data_d, 2),
+	INGENIC_PIN_GROUP("i2s-data", t23_i2s, 0),
+	INGENIC_PIN_GROUP("dmic-data", t30_dmic, 2),
+	INGENIC_PIN_GROUP("otg-drvvbus", t30_otg_drvvbus, 0),
+};
+
+static const struct pinfunction t30_functions[] = {
+	INGENIC_PIN_FUNCTION("uart0", t23_uart0),
+	INGENIC_PIN_FUNCTION("uart1", t31_uart1),
+	INGENIC_PIN_FUNCTION("sfc", t23_sfc),
+	INGENIC_PIN_FUNCTION("mmc0", t23_mmc0),
+	INGENIC_PIN_FUNCTION("mmc1", t10_mmc1),
+	INGENIC_PIN_FUNCTION("i2c0", t23_i2c0),
+	INGENIC_PIN_FUNCTION("cim", t31_cim),
+	INGENIC_PIN_FUNCTION("i2c1", t10_i2c1),
+	INGENIC_PIN_FUNCTION("i2c2", t30_i2c2),
+	INGENIC_PIN_FUNCTION("ssi0", t31_ssi0),
+	INGENIC_PIN_FUNCTION("ssi1", t30_ssi1),
+	INGENIC_PIN_FUNCTION("i2s", t23_i2s),
+	INGENIC_PIN_FUNCTION("dmic", t23_dmic),
+	INGENIC_PIN_FUNCTION("mac", t31_mac),
+	INGENIC_PIN_FUNCTION("otg", t31_otg),
+	INGENIC_PIN_FUNCTION("pwm0", t23_pwm0),
+	INGENIC_PIN_FUNCTION("pwm1", t23_pwm1),
+	INGENIC_PIN_FUNCTION("pwm2", t23_pwm2),
+	INGENIC_PIN_FUNCTION("pwm3", t23_pwm3),
+};
+
+static const struct ingenic_chip_info t30_chip_info = {
+	.num_chips = 4,
+	.reg_offset = 0x1000,
+	.version = ID_X1830,
+	.groups = t30_groups,
+	.num_groups = ARRAY_SIZE(t30_groups),
+	.functions = t30_functions,
+	.num_functions = ARRAY_SIZE(t30_functions),
+	.pull_ups = t23_pull_ups,
+	.pull_downs = t23_pull_downs,
+	.access_table = &x1830_access_table,
+};
+
 static const u32 a1_pull_ups[5] = {
 	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x0fffffff,
 };
@@ -4495,7 +4760,8 @@ static int ingenic_pinconf_get(struct pinctrl_dev *pctldev,
 		if (is_soc_or_above(jzpc, ID_X1600))
 			pull = ingenic_get_pin_config(jzpc, pin, X1600_GPIO_PU);
 		else if (is_soc_or_above(jzpc, ID_JZ4770))
-			pull = !ingenic_get_pin_config(jzpc, pin, JZ4770_GPIO_PEN);
+			pull = !ingenic_get_pin_config(jzpc, pin,
+					jzpc->info->pull_reg ?: JZ4770_GPIO_PEN);
 		else if (is_soc_or_above(jzpc, ID_JZ4740))
 			pull = !ingenic_get_pin_config(jzpc, pin, JZ4740_GPIO_PULL_DIS);
 		else
@@ -4621,7 +4887,8 @@ static void ingenic_set_bias(struct ingenic_pinctrl *jzpc,
 	} else if (is_soc_or_above(jzpc, ID_X1600)) {
 		ingenic_config_pin(jzpc, pin, X1600_GPIO_PU, bias);
 	} else if (is_soc_or_above(jzpc, ID_JZ4770)) {
-		ingenic_config_pin(jzpc, pin, JZ4770_GPIO_PEN, !bias);
+		ingenic_config_pin(jzpc, pin,
+				   jzpc->info->pull_reg ?: JZ4770_GPIO_PEN, !bias);
 	} else if (is_soc_or_above(jzpc, ID_JZ4740)) {
 		ingenic_config_pin(jzpc, pin, JZ4740_GPIO_PULL_DIS, !bias);
 	} else {
@@ -5078,6 +5345,22 @@ static const struct of_device_id ingenic_pinctrl_of_matches[] = {
 	{
 		.compatible = "ingenic,t23-pinctrl",
 		.data = IF_ENABLED(CONFIG_MACH_T23, &t23_chip_info)
+	},
+	{
+		.compatible = "ingenic,t10-pinctrl",
+		.data = IF_ENABLED(CONFIG_MACH_T31, &t10_chip_info)
+	},
+	{
+		.compatible = "ingenic,t20-pinctrl",
+		.data = IF_ENABLED(CONFIG_MACH_T31, &t20_chip_info)
+	},
+	{
+		.compatible = "ingenic,t21-pinctrl",
+		.data = IF_ENABLED(CONFIG_MACH_T31, &t21_chip_info)
+	},
+	{
+		.compatible = "ingenic,t30-pinctrl",
+		.data = IF_ENABLED(CONFIG_MACH_T31, &t30_chip_info)
 	},
 	{
 		.compatible = "ingenic,t31-pinctrl",

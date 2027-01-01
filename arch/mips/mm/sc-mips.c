@@ -299,8 +299,7 @@ static inline int mips_sc_probe(void)
 		 * Clear CP0 ErrCtl ($26,0) on the T series so secondary-cache ops
 		 * address normal Tag/Data RAM rather than test mode.
 		 */
-		case MACH_INGENIC_T23:
-		case MACH_INGENIC_T31:
+		case MACH_INGENIC_T10 ... MACH_INGENIC_T31:
 			write_c0_errctl(0);
 			break;
 		}

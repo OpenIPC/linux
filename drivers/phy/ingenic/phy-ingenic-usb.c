@@ -349,14 +349,14 @@ static const struct ingenic_soc_info a1_soc_info = {
 	.has_cgu = true,
 };
 
-static void t23_usb_phy_init(struct phy *phy)
+static void t20_usb_phy_init(struct phy *phy)
 {
 	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
 	u32 reg, usbpcr1;
 
 	/*
 	 * Select DWC OTG and 16-bit/30MHz UTMI data bus width. Unlike older
-	 * JZ47xx SoCs, T23's WORD_IF0 (bit 19) is 0 for 16-bit/30MHz and 1 for
+	 * JZ47xx SoCs, their WORD_IF0 (bit 19) is 0 for 16-bit/30MHz and 1 for
 	 * 8-bit/60MHz.
 	 */
 	usbpcr1 = readl(priv->base + REG_USBPCR1_OFFSET);
@@ -395,14 +395,32 @@ static void t23_usb_phy_init(struct phy *phy)
 	udelay(10);
 
 	ingenic_usb_phy_cpm_set_bit(priv, CPM_SRBC_OFFSET, SRBC_USB_SR, false);
+}
 
+static void t31_usb_phy_init(struct phy *phy)
+{
+	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
+	u32 reg;
+
+	t20_usb_phy_init(phy);
+
+	/* Without this some devices are not recognised */
 	if (priv->tuning_base) {
 		reg = readl(priv->tuning_base + 0x78);
 		writel(reg | 0x20, priv->tuning_base + 0x78);
 
 		reg = readl(priv->tuning_base + 0x70);
 		writel(reg & ~0x8, priv->tuning_base + 0x70);
+	}
+}
 
+static void t23_usb_phy_init(struct phy *phy)
+{
+	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
+
+	t31_usb_phy_init(phy);
+
+	if (priv->tuning_base) {
 		writel(0x09, priv->tuning_base + 0x30);
 		writel(0x49, priv->tuning_base + 0x40);
 		writel(0x52, priv->tuning_base + 0x120);
@@ -411,6 +429,39 @@ static void t23_usb_phy_init(struct phy *phy)
 		writel(0x80, priv->tuning_base + 0x64);
 		writel(0xf8, priv->tuning_base + 0x68);
 	}
+}
+
+static void t10_usb_phy_init(struct phy *phy)
+{
+	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
+	u32 reg;
+
+	reg = readl(priv->base + REG_USBPCR1_OFFSET);
+	reg |= BIT(28) | BIT(29) | USBPCR1_T23_WORD_IF_8BIT;
+	reg &= ~(0x7 << 23);
+	reg |= 5 << 23;
+	writel(reg, priv->base + REG_USBPCR1_OFFSET);
+
+	ingenic_usb_phy_cpm_set_bit(priv, CPM_OPCR_OFFSET, OPCR_SPENDN0, true);
+	udelay(45);
+	reg = readl(priv->base + REG_USBPCR_OFFSET);
+	writel(reg & ~USBPCR_SIDDQ, priv->base + REG_USBPCR_OFFSET);
+
+	writel(0, priv->base + REG_USBVBFIL_OFFSET);
+	reg = readl(priv->base + REG_USBRDT_OFFSET);
+	reg &= ~(USBRDT_VBFIL_LD_EN | GENMASK(22, 0));
+	writel(reg | 0x96, priv->base + REG_USBRDT_OFFSET);
+	writel(reg | 0x96 | USBRDT_VBFIL_LD_EN, priv->base + REG_USBRDT_OFFSET);
+
+	reg = 0x83803857;
+	reg |= USBPCR_USB_MODE | USBPCR_COMMONONN;
+	reg &= ~(USBPCR_OTG_DISABLE | USBPCR_SIDDQ |
+		 USBPCR_IDPULLUP_MASK | USBPCR_VBUSVLDEXT |
+		 USBPCR_VBUSVLDEXTSEL);
+	writel(reg | USBPCR_POR, priv->base + REG_USBPCR_OFFSET);
+	usleep_range(1000, 1500);
+	writel(reg & ~USBPCR_POR, priv->base + REG_USBPCR_OFFSET);
+	usleep_range(1000, 1500);
 }
 
 static void t23_usb_phy_exit(struct phy *phy)
@@ -448,6 +499,24 @@ static const struct ingenic_soc_info x1830_soc_info = {
 
 static const struct ingenic_soc_info x2000_soc_info = {
 	.usb_phy_init = x2000_usb_phy_init,
+};
+
+static const struct ingenic_soc_info t10_soc_info = {
+	.usb_phy_init = t10_usb_phy_init,
+	.usb_phy_exit = t23_usb_phy_exit,
+	.needs_cpm = true,
+};
+
+static const struct ingenic_soc_info t20_soc_info = {
+	.usb_phy_init = t20_usb_phy_init,
+	.usb_phy_exit = t23_usb_phy_exit,
+	.needs_cpm = true,
+};
+
+static const struct ingenic_soc_info t31_soc_info = {
+	.usb_phy_init = t31_usb_phy_init,
+	.usb_phy_exit = t23_usb_phy_exit,
+	.needs_cpm = true,
 };
 
 static const struct ingenic_soc_info t23_soc_info = {
@@ -541,7 +610,10 @@ static const struct of_device_id ingenic_usb_phy_of_matches[] = {
 	{ .compatible = "ingenic,jz4780-phy", .data = &jz4780_soc_info },
 	{ .compatible = "ingenic,x1000-phy", .data = &x1000_soc_info },
 	{ .compatible = "ingenic,x1830-phy", .data = &x1830_soc_info },
+	{ .compatible = "ingenic,t10-phy", .data = &t10_soc_info },
+	{ .compatible = "ingenic,t20-phy", .data = &t20_soc_info },
 	{ .compatible = "ingenic,t23-phy", .data = &t23_soc_info },
+	{ .compatible = "ingenic,t31-phy", .data = &t31_soc_info },
 	{ .compatible = "ingenic,x2000-phy", .data = &x2000_soc_info },
 	{ /* sentinel */ }
 };

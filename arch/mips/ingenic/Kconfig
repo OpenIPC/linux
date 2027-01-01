@@ -53,8 +53,9 @@ config JZ_T23_JA_A12
 	bool "Ingenic T23 IPC board"
 	select MACH_T23
 
-config INGENIC_T31_CAMERA
-	bool "Ingenic T31 cameras"
+config INGENIC_T_CAMERA
+	bool "Ingenic T10 to T31 cameras"
+	select MACH_T23
 	select MACH_T31
 
 endchoice
@@ -113,6 +114,7 @@ config MACH_T23
 	select SYS_HAS_CPU_MIPS32_R2
 	select SYS_SUPPORTS_HIGHMEM
 
+# and T10, T20, T21, T30: they differ in the device tree and in small tables
 config MACH_T31
 	bool
 	select ARCH_HAS_RESET_CONTROLLER

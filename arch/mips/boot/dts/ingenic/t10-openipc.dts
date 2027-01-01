@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+
+#include "t10.dtsi"
+#include "t-openipc.dtsi"
+
+/ {
+	model = "Ingenic T10 OpenIPC camera";
+	compatible = "openipc,t10", "ingenic,t10";
+};

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
 /*
- * Clocks of the Ingenic T31: those of the T23 except CLK_EFUSE, CLK_I2C2,
- * CLK_IVDC and CLK_CGU_SFC, plus the ones below. The flash controller runs
- * from CLK_CGU_SSI.
+ * Clocks of the Ingenic T10, T20, T21, T30 and T31: those of the T23 that the
+ * chip has, plus the ones below. None of them has CLK_EFUSE, CLK_IVDC and
+ * CLK_CGU_SFC; the flash controller runs from CLK_CGU_SSI.
  */
 #ifndef __DT_BINDINGS_CLOCK_INGENIC_T31_CGU_H__
 #define __DT_BINDINGS_CLOCK_INGENIC_T31_CGU_H__
@@ -15,5 +15,12 @@
 #define CLK_SSI1		64
 #define CLK_RTC_GATE		65
 #define CLK_AHB1		66
+
+/* T30 */
+#define CLK_EPLL		67
+#define CLK_MSCALER		68
+#define CLK_LDC			69
+#define CLK_RADIX		70
+#define CLK_NCU			71
 
 #endif

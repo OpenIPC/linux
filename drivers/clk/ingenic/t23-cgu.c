@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Ingenic T23 and T31 SoC CGU driver
+ * Ingenic T10, T20, T21, T23, T30 and T31 SoC CGU driver
  *
  * Copyright (C) 2019 Ingenic Semiconductor Co., Ltd.
  * Copyright (C) 2026 Difan Zhang
@@ -32,13 +32,14 @@
 #define CPM_LPCDR		0x64
 #define CPM_MSC0CDR		0x68
 #define CPM_I2SSPKCDR		0x70
-#define CPM_SFCCDR		0x74
+#define CPM_SFCCDR		0x74	/* SSI and flash on all but T23 */
 #define CPM_CIMCDR		0x7c
 #define CPM_ISPCDR		0x80
 #define CPM_I2SMICCDR		0x84
 #define CPM_MSC1CDR		0xa4
 #define CPM_CPCSR		0xd4
-#define CPM_CPVPCR		0xe0	/* T31 */
+#define CPM_CPVPCR		0xe0	/* all but T10 and T23 */
+#define CPM_CPEPCR		0x58	/* T30 */
 
 static struct ingenic_cgu *cgu;
 
@@ -49,6 +50,8 @@ static unsigned int t23_pll_reg(unsigned int idx)
 		return CPM_CPAPCR;
 	case CLK_MPLL:
 		return CPM_CPMPCR;
+	case CLK_EPLL:
+		return CPM_CPEPCR;
 	default:
 		return CPM_CPVPCR;
 	}
@@ -111,6 +114,32 @@ static void t23_pll_disable(struct clk_hw *hw)
 
 static const struct clk_ops t23_pll_ops = {
 	.recalc_rate = t23_pll_recalc_rate,
+	.is_enabled = t23_pll_is_enabled,
+	.enable = t23_pll_enable,
+	.disable = t23_pll_disable,
+};
+
+/* T21 and T30: other fields, no fraction */
+static unsigned long
+t21_pll_recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
+{
+	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
+	u32 cpxpcr = readl(ingenic_clk->cgu->base +
+			   t23_pll_reg(ingenic_clk->idx));
+	unsigned int m, n, od;
+
+	if (!(cpxpcr & BIT(0)))
+		return 0;
+
+	m = ((cpxpcr >> 20) & 0x1ff) + 1;
+	n = ((cpxpcr >> 14) & 0x3f) + 1;
+	od = (cpxpcr >> 11) & 0x07;
+
+	return div_u64((u64)parent_rate * 2 * m, n) >> od;
+}
+
+static const struct clk_ops t21_pll_ops = {
+	.recalc_rate = t21_pll_recalc_rate,
 	.is_enabled = t23_pll_is_enabled,
 	.enable = t23_pll_enable,
 	.disable = t23_pll_disable,
@@ -609,11 +638,14 @@ static const struct ingenic_cgu_clk_info t23_cgu_clocks[] = {
 	},
 };
 
-/* What the T31 has in place of the T23's entries */
-static const struct {
+/* An entry to put in place of another chip's; without a name: not there */
+struct t_cgu_change {
 	unsigned int idx;
 	struct ingenic_cgu_clk_info info;
-} t31_cgu_changes[] __initconst = {
+};
+
+/* T31, from the T23 */
+static const struct t_cgu_change t31_cgu_changes[] __initconst = {
 	{ CLK_EFUSE },
 	{ CLK_I2C2 },
 	{ CLK_IVDC },
@@ -673,7 +705,163 @@ static const struct {
 	} },
 };
 
-static struct ingenic_cgu_clk_info t31_cgu_clocks[CLK_AHB1 + 1];
+/* T10, T20, T21 and T30, from the T31 */
+static const struct t_cgu_change t30_common_changes[] __initconst = {
+	{ CLK_UART2 },
+	{ CLK_SSI_SLV },
+	{ CLK_RSA },
+	{ CLK_CGU_RSA },
+	{ CLK_CGU_I2S_SPK },
+	{ CLK_CGU_I2S_MIC },
+};
+
+static const struct t_cgu_change t21_cgu_changes[] __initconst = {
+	{ CLK_APLL, {
+		"apll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_MPLL, {
+		"mpll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_VPLL, {
+		"vpll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_DMIC },
+	{ CLK_CSI },
+};
+
+static const struct t_cgu_change t30_cgu_changes[] __initconst = {
+	{ CLK_APLL, {
+		"apll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_MPLL, {
+		"mpll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_VPLL, {
+		"vpll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_EPLL, {
+		"epll", CGU_CLK_CUSTOM,
+		.parents = { CLK_EXT, -1, -1, -1 },
+		.custom = { &t21_pll_ops },
+	} },
+	{ CLK_HASH },
+	{ CLK_RISCV },
+	{ CLK_DTRNG },
+	{ CLK_I2C2, {
+		"i2c2", CGU_CLK_GATE,
+		.parents = { CLK_PCLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 9 },
+	} },
+	{ CLK_NCU, {
+		"ncu", CGU_CLK_GATE,
+		.parents = { CLK_H0CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR1, 3 },
+	} },
+	{ CLK_MSCALER, {
+		"mscaler", CGU_CLK_GATE,
+		.parents = { CLK_H0CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR1, 8 },
+	} },
+	{ CLK_LDC, {
+		"ldc", CGU_CLK_GATE,
+		.parents = { CLK_H0CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR1, 9 },
+	} },
+	{ CLK_RADIX, {
+		"radix", CGU_CLK_GATE,
+		.parents = { CLK_H0CLK, -1, -1, -1 },
+		.gate = { CPM_CLKGR1, 12 },
+	} },
+};
+
+/*
+ * T10 and T20. Both MMC controllers take their parent from the register of
+ * the first one.
+ */
+static const struct t_cgu_change t20_cgu_changes[] __initconst = {
+	{ CLK_HASH },
+	{ CLK_RISCV },
+	{ CLK_DTRNG },
+	{ CLK_SSI1 },
+	{ CLK_AHB1 },
+	{ CLK_MSC0, {
+		"msc0", CGU_CLK_GATE,
+		.parents = { CLK_MSC, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 4 },
+	} },
+	{ CLK_MSC1, {
+		"msc1", CGU_CLK_GATE,
+		.parents = { CLK_MSC, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 5 },
+	} },
+	{ CLK_CGU_SSI, {
+		"cgu_ssi", CGU_CLK_MUX | CGU_CLK_DIV,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.mux = { CPM_SFCCDR, 31, 1 },
+		.div = { CPM_SFCCDR, 0, 1, 8, 29, 28, 27 },
+	} },
+	{ CLK_CGU_MSC_MUX, {
+		"cgu_msc_mux", CGU_CLK_MUX,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.mux = { CPM_MSC0CDR, 31, 1 },
+	} },
+	{ CLK_CGU_MSC0, {
+		"cgu_msc0", CGU_CLK_DIV,
+		.parents = { CLK_CGU_MSC_MUX, -1, -1, -1 },
+		.div = { CPM_MSC0CDR, 0, 2, 8, 29, 28, 27 },
+	} },
+	{ CLK_CGU_MSC1, {
+		"cgu_msc1", CGU_CLK_DIV,
+		.parents = { CLK_CGU_MSC_MUX, -1, -1, -1 },
+		.div = { CPM_MSC1CDR, 0, 2, 8, 29, 28, 27 },
+	} },
+};
+
+/* T10, from the T20: no third PLL, no LCD and CSI clocks */
+static const struct t_cgu_change t10_cgu_changes[] __initconst = {
+	{ CLK_VPLL },
+	{ CLK_LCD },
+	{ CLK_CSI },
+	{ CLK_CGU_LPC },
+	{ CLK_CGU_VPU, {
+		"cgu_vpu", CGU_CLK_MUX | CGU_CLK_DIV,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.mux = { CPM_VPUCDR, 31, 1 },
+		.div = { CPM_VPUCDR, 0, 1, 4, 29, 28, 27 },
+	} },
+	{ CLK_CGU_MACPHY, {
+		"cgu_macphy", CGU_CLK_MUX | CGU_CLK_DIV,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.mux = { CPM_MACCDR, 31, 1 },
+		.div = { CPM_MACCDR, 0, 1, 8, 29, 28, 27 },
+	} },
+	{ CLK_CGU_CIM, {
+		"cgu_cim", CGU_CLK_MUX | CGU_CLK_DIV,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.mux = { CPM_CIMCDR, 31, 1 },
+		.div = { CPM_CIMCDR, 0, 1, 8, 29, 28, 27 },
+	} },
+	{ CLK_CGU_ISP, {
+		"cgu_isp", CGU_CLK_MUX | CGU_CLK_DIV,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.mux = { CPM_ISPCDR, 31, 1 },
+		.div = { CPM_ISPCDR, 0, 1, 4, 29, 28, 27 },
+	} },
+};
+
+static struct ingenic_cgu_clk_info t31_cgu_clocks[CLK_NCU + 1];
 
 static void __init ingenic_t_cgu_init(struct device_node *np,
 				      const struct ingenic_cgu_clk_info *clocks,
@@ -704,7 +892,13 @@ static void __init t23_cgu_init(struct device_node *np)
 }
 CLK_OF_DECLARE_DRIVER(t23_cgu, "ingenic,t23-cgu", t23_cgu_init);
 
-static void __init t31_cgu_init(struct device_node *np)
+static void __init t_cgu_change(const struct t_cgu_change *c, unsigned int num)
+{
+	for (; num; num--, c++)
+		t31_cgu_clocks[c->idx] = c->info;
+}
+
+static void __init t31_cgu_clocks_init(void)
 {
 	unsigned int i;
 
@@ -715,9 +909,50 @@ static void __init t31_cgu_init(struct device_node *np)
 		if (i != CLK_CGU_DDR && t31_cgu_clocks[i].type & CGU_CLK_MUX)
 			t31_cgu_clocks[i].parents[2] = CLK_VPLL;
 
-	for (i = 0; i < ARRAY_SIZE(t31_cgu_changes); i++)
-		t31_cgu_clocks[t31_cgu_changes[i].idx] = t31_cgu_changes[i].info;
+	t_cgu_change(t31_cgu_changes, ARRAY_SIZE(t31_cgu_changes));
+}
 
+static void __init t31_cgu_init(struct device_node *np)
+{
+	t31_cgu_clocks_init();
 	ingenic_t_cgu_init(np, t31_cgu_clocks, ARRAY_SIZE(t31_cgu_clocks));
 }
 CLK_OF_DECLARE_DRIVER(t31_cgu, "ingenic,t31-cgu", t31_cgu_init);
+
+static void __init t30_cgu_init(struct device_node *np)
+{
+	unsigned int i;
+
+	t31_cgu_clocks_init();
+	t_cgu_change(t30_common_changes, ARRAY_SIZE(t30_common_changes));
+
+	/* ... and from the fourth */
+	for (i = CLK_CGU_ISP; i <= CLK_CGU_MACPHY; i++)
+		if (i != CLK_CGU_DDR && t31_cgu_clocks[i].type & CGU_CLK_MUX)
+			t31_cgu_clocks[i].parents[3] = CLK_EPLL;
+
+	t_cgu_change(t30_cgu_changes, ARRAY_SIZE(t30_cgu_changes));
+	ingenic_t_cgu_init(np, t31_cgu_clocks, ARRAY_SIZE(t31_cgu_clocks));
+}
+CLK_OF_DECLARE_DRIVER(t30_cgu, "ingenic,t30-cgu", t30_cgu_init);
+
+static void __init t21_cgu_init(struct device_node *np)
+{
+	t31_cgu_clocks_init();
+	t_cgu_change(t30_common_changes, ARRAY_SIZE(t30_common_changes));
+	t_cgu_change(t21_cgu_changes, ARRAY_SIZE(t21_cgu_changes));
+	ingenic_t_cgu_init(np, t31_cgu_clocks, ARRAY_SIZE(t31_cgu_clocks));
+}
+CLK_OF_DECLARE_DRIVER(t21_cgu, "ingenic,t21-cgu", t21_cgu_init);
+
+static void __init t20_cgu_init(struct device_node *np)
+{
+	t31_cgu_clocks_init();
+	t_cgu_change(t30_common_changes, ARRAY_SIZE(t30_common_changes));
+	t_cgu_change(t20_cgu_changes, ARRAY_SIZE(t20_cgu_changes));
+	if (of_device_is_compatible(np, "ingenic,t10-cgu"))
+		t_cgu_change(t10_cgu_changes, ARRAY_SIZE(t10_cgu_changes));
+	ingenic_t_cgu_init(np, t31_cgu_clocks, ARRAY_SIZE(t31_cgu_clocks));
+}
+CLK_OF_DECLARE_DRIVER(t20_cgu, "ingenic,t20-cgu", t20_cgu_init);
+CLK_OF_DECLARE_DRIVER(t10_cgu, "ingenic,t10-cgu", t20_cgu_init);

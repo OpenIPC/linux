@@ -262,7 +262,6 @@
 				groups = "mac-rmii";
 				bias-disable;
 			};
-
 		};
 
 		uart0: serial@10030000 {
@@ -458,7 +457,7 @@
 		};
 
 		otg_phy: usb-phy@1000003c {
-			compatible = "ingenic,t31-phy", "ingenic,t23-phy";
+			compatible = "ingenic,t31-phy";
 			reg = <0x1000003c 0x10>, <0x10060000 0x1000>;
 			reg-names = "cpm", "tuning";
 			ingenic,cpm = <&cgu>;
