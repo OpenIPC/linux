@@ -1860,6 +1860,37 @@ spinand_generic_info(struct device *dev, const struct spinand_generic *g,
 	return devm_kmemdup(dev, &info, sizeof(info), GFP_KERNEL);
 }
 
+/*
+ * Parts of Ingenic's T40 and T41 SDK that neither the tables of the kernel nor
+ * OpenIPC's have
+ */
+static const struct openipc_spinand spinand_ingenic_parts[] = {
+	{ "XT26G02C", { 0x0b, 0x12 }, 2, 0, 0, 1, 2048, 128, 64, 2048, 4, 4, 0x8000 },
+	{ "XT26G11C", { 0x0b, 0x15 }, 2, 0, 0, 1, 2048, 128, 64, 1024, 4, 2, 0x4 },
+	{ "XT26G02B", { 0x0b, 0xf2 }, 2, 0, 0, 1, 2048, 64, 64, 2048, 4, 2, 0x4 },
+	{ "AS5F38G04SND", { 0x52, 0x2d }, 2, 0, 0, 1, 4096, 256, 64, 4096, 4, 2, 0x4 },
+	{ "PN26Q01AW", { 0xa1, 0xc1 }, 2, 0, 0, 1, 2048, 128, 64, 1024, 4, 2, 0x4 },
+	{ "FM25S02A", { 0xa1, 0xe5 }, 2, 0, 0, 1, 2048, 64, 64, 2048, 4, 2, 0xc },
+	{ "TX25G01", { 0xa1, 0xf1 }, 2, 0, 0, 1, 2048, 64, 64, 1024, 4, 3, 0x90 },
+	{ "ZD35Q1GA", { 0xba, 0x71 }, 2, 0, 0, 1, 2048, 64, 64, 1024, 4, 2, 0x4 },
+	{ "ZD35Q2GA", { 0xba, 0x72 }, 2, 0, 0, 2, 2048, 64, 64, 2048, 4, 2, 0x4 },
+	{ "F35SQA512M", { 0xcd, 0x70 }, 2, 0, 0, 1, 2048, 64, 64, 512, 4, 2, 0x4 },
+	{ "FS35ND01G", { 0xcd, 0xa1 }, 2, 0, 0, 1, 2048, 64, 64, 1024, 4, 3, 0xe0 },
+	{ "FS35ND01G", { 0xcd, 0xea }, 2, 0, 0, 1, 2048, 64, 64, 1024, 4, 2, 0x4 },
+	{ "FS35ND02G", { 0xcd, 0xeb }, 2, 0, 0, 1, 2048, 64, 64, 2048, 4, 2, 0x4 },
+};
+
+static const struct openipc_spinand *spinand_ingenic_find(const u8 *id)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(spinand_ingenic_parts); i++)
+		if (!memcmp(spinand_ingenic_parts[i].id, id, 2))
+			return &spinand_ingenic_parts[i];
+
+	return NULL;
+}
+
 static int spinand_generic_detect(struct spinand_device *spinand)
 {
 	enum spinand_readid_method method = SPINAND_READID_METHOD_OPCODE_DUMMY;
@@ -1877,6 +1908,8 @@ static int spinand_generic_detect(struct spinand_device *spinand)
 
 	/* The last ID read was the one after a dummy byte */
 	found = openipc_spinand_find(id, SPINAND_MAX_ID_LEN, 0);
+	if (!found)
+		found = spinand_ingenic_find(id);
 	if (!found) {
 		ret = spinand_read_id_op(spinand, 0, 0, id);
 		if (ret)
