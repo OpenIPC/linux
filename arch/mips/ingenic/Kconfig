@@ -20,9 +20,10 @@ config INGENIC_DMA_ALIGN_SHIFT
 	help
 	  kmalloc() returns no smaller piece of memory than this, so that
 	  no two share a cache line. The longest cache line of the chips the
-	  kernel is for is enough: 32 bytes on T10 to T31, 64 bytes on T40
-	  and T41, whose secondary cache has longer lines. The default suits
-	  every chip and wastes RAM.
+	  kernel is for is enough. T20 and T23 have 32 bytes everywhere, T40
+	  and T41 have 64 in the secondary cache. The others are not known
+	  yet, so use 64. The kernel warns at boot when this is too small.
+	  The default suits every chip and wastes RAM.
 
 choice
 	prompt "Machine type"

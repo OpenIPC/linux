@@ -9,6 +9,7 @@
  */
 
 #include <linux/bitops.h>
+#include <linux/cache.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/export.h>
@@ -27,6 +28,8 @@
 
 #include <asm/addrspace.h>
 #include <asm/bootinfo.h>
+#include <asm/cpu-features.h>
+#include <asm/cpu-info.h>
 #include <asm/io.h>
 #include <asm/machine.h>
 #include <asm/reboot.h>
@@ -469,3 +472,21 @@ static int __init ingenic_pm_init(void)
 
 }
 late_initcall(ingenic_pm_init);
+
+/*
+ * Two kmalloc() objects in one cache line are two that DMA corrupts. The chips
+ * differ in their secondary cache, so check what this one reports.
+ */
+static int __init ingenic_check_dma_align(void)
+{
+	unsigned int l1 = cpu_dcache_line_size();
+	unsigned int l2 = cpu_scache_line_size();
+
+	pr_info("DMA alignment %u bytes, cache lines: L1 %u, L2 %u%s\n",
+		ARCH_DMA_MINALIGN, l1, l2, l2 ? "" : " (not detected)");
+	WARN(max(l1, l2) > ARCH_DMA_MINALIGN,
+	     "cache lines are longer than the DMA alignment, memory will be corrupted: raise CONFIG_INGENIC_DMA_ALIGN_SHIFT\n");
+
+	return 0;
+}
+arch_initcall(ingenic_check_dma_align);
