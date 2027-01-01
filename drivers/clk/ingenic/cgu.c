@@ -793,7 +793,8 @@ static int ingenic_register_clock(struct ingenic_cgu *cgu, unsigned idx)
 	}
 
 	if (!clk_info->type) {
-		if (cgu->stop_div_on_disable && !clk_info->name)
+		/* A clock that only related SoCs have */
+		if (!clk_info->name)
 			return 0;
 		pr_err("%s: no clock type specified for '%s'\n", __func__,
 		       clk_info->name);
