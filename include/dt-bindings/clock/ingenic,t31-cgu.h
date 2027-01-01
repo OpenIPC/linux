@@ -23,4 +23,7 @@
 #define CLK_RADIX		70
 #define CLK_NCU			71
 
+/* T10, T20, T21 and T30 */
+#define CLK_CGU_I2S		72
+
 #endif

@@ -269,6 +269,28 @@
 			};
 		};
 
+		aic: audio-controller@10020000 {
+			compatible = "ingenic,t31-aic";
+			reg = <0x10020000 0x70>;
+			#sound-dai-cells = <0>;
+			interrupt-parent = <&intc>;
+			interrupts = <1>;
+			clocks = <&cgu CLK_CGU_I2S_SPK>, <&cgu CLK_CGU_I2S_MIC>,
+				 <&cgu CLK_AIC>;
+			clock-names = "cgu_i2s_spk", "cgu_i2s_mic", "aic";
+			dmas = <&pdma 7 0xffffffff>, <&pdma 6 0xffffffff>,
+			       <&pdma 5 0xffffffff>;
+			dma-names = "rx", "tx", "loop";
+			status = "disabled";
+		};
+
+		codec: audio-codec@10021000 {
+			compatible = "ingenic,t31-codec";
+			reg = <0x10021000 0x140>;
+			#sound-dai-cells = <1>;
+			status = "disabled";
+		};
+
 		uart0: serial@10030000 {
 			compatible = "ingenic,t31-uart", "ingenic,t23-uart", "ingenic,x1000-uart";
 			reg = <0x10030000 0x100>;
