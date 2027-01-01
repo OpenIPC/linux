@@ -98,6 +98,7 @@ $(call multi_depend, $(multi-dtb-y), .dtb, -dtbs)
 # ---------------------------------------------------------------------------
 
 DTC ?= $(objtree)/scripts/dtc/dtc
+DTC_FLAGS += $(if $(CONFIG_OF_DTOVERLAY),-@)
 DTC_FLAGS += -Wno-unique_unit_address
 
 # Disable noisy checks by default
