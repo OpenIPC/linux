@@ -5,6 +5,8 @@ _Linux kernels for OpenIPC firmware_
 
 [![Telegram][chat]][telegram_en]
 
+Before you change a kernel or add a branch, read [CLAUDE.md](CLAUDE.md): it lists what every kernel here must have.
+
 ### Repository branches by manufacturer and processor
 Branch | Devices
 | :-: | - |
