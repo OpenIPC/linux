@@ -17,6 +17,11 @@
 	status = "okay";
 };
 
+/* its pins are free for the board, as in the images with the vendor's kernel */
+&uart0 {
+	status = "disabled";
+};
+
 &msc0 {
 	cd-gpios = <&gpb 20 GPIO_ACTIVE_LOW>;
 };
