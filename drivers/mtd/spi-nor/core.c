@@ -3353,6 +3353,155 @@ int spi_nor_set_4byte_addr_mode(struct spi_nor *nor, bool enable)
 	return 0;
 }
 
+static int spi_nor_wp_reg(struct spi_nor *nor, u8 opcode, u8 *buf, size_t len,
+			  bool read)
+{
+	int ret;
+
+	if (!read) {
+		ret = spi_nor_write_enable(nor);
+		if (ret)
+			return ret;
+	}
+
+	if (nor->spimem) {
+		struct spi_mem_op op =
+			SPI_MEM_OP(SPI_MEM_OP_CMD(opcode, 1),
+				   SPI_MEM_OP_NO_ADDR,
+				   SPI_MEM_OP_NO_DUMMY,
+				   SPI_MEM_OP_DATA_IN(len, buf, 1));
+
+		if (!len)
+			op.data.dir = SPI_MEM_NO_DATA;
+		else if (!read)
+			op.data.dir = SPI_MEM_DATA_OUT;
+		ret = spi_mem_exec_op(nor->spimem, &op);
+	} else if (read) {
+		ret = spi_nor_controller_ops_read_reg(nor, opcode, buf, len);
+	} else {
+		ret = spi_nor_controller_ops_write_reg(nor, opcode, buf, len);
+	}
+
+	if (ret || read)
+		return ret;
+
+	return spi_nor_wait_till_ready(nor);
+}
+
+static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, bool wps, u8 *sr)
+{
+	u8 *buf = nor->bouncebuf;
+	int ret;
+
+	sr[1] = 0;
+	sr[2] = 0;
+	ret = spi_nor_read_sr(nor, buf);
+	if (ret)
+		return ret;
+	sr[0] = buf[0];
+
+	if (sr2) {
+		ret = spi_nor_read_cr(nor, buf);
+		if (ret)
+			return ret;
+		sr[1] = buf[0];
+	}
+	if (!wps)
+		return 0;
+
+	ret = spi_nor_wp_reg(nor, 0x15, buf, 1, true);
+	sr[2] = buf[0];
+	return ret;
+}
+
+/*
+ * A vendor's boot loader can leave the flash write protected: erases and
+ * writes report success and change nothing. Clear the protection of every
+ * part, known to the kernel or not, as OpenIPC's U-Boot and other kernels do.
+ * The quad enable bit stays, be it in SR1 or in SR2.
+ */
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	const u8 *id = nor->id;
+	bool xmc = id[0] == 0x20 && (id[1] == 0x40 || id[1] == 0x41 ||
+				     id[1] == 0x50);
+	bool sr2_mfr = xmc || id[0] == 0xef || id[0] == 0xc8 ||
+		       id[0] == 0x5e || id[0] == 0x68 || id[0] == 0x85 ||
+		       id[0] == 0x0b || id[0] == 0xa1 || id[0] == 0xe0 ||
+		       id[0] == 0xba || id[0] == 0x54 || id[0] == 0xd8 ||
+		       id[0] == 0xf8 || id[0] == 0xe5;
+	bool sr2 = sr2_mfr && !(nor->flags & SNOR_F_NO_READ_CR);
+	bool wps = xmc || id[0] == 0xef;
+	bool sp = id[0] == 0x01 || id[0] == 0x34;
+	bool bit6 = sr2_mfr && !(id[0] == 0xc8 && id[1] == 0x40 &&
+				 (id[2] == 0x19 || id[2] == 0x20));
+	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD |
+		  (bit6 ? BIT(6) : 0);
+	u8 *buf = nor->bouncebuf;
+	bool was;
+	u8 sr[3];
+	int ret;
+
+	if (nor->reg_proto != SNOR_PROTO_1_1_1)
+		return;
+
+	ret = spi_nor_read_wp(nor, sr2, wps, sr);
+	if (ret || sr[0] == 0xff)
+		return;
+	if (sr[1] == 0xff) {
+		sr2 = false;
+		sr2_mfr = false;
+		wps = false;
+		mask &= ~BIT(6);
+		sr[1] = 0;
+		sr[2] = 0;
+	}
+
+	was = (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
+	      (sr[2] & BIT(2));
+	if (was)
+		dev_info(nor->dev, "write-protected (SR %#x CR %#x SR3 %#x), clearing\n",
+			 sr[0], sr[1], sr[2]);
+
+	ret = spi_nor_wp_reg(nor, SPINOR_OP_GBULK, NULL, 0, false);
+
+	if ((sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0)))) {
+		u8 sr1 = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
+
+		if (sr2) {
+			buf[0] = sr1;
+			buf[1] = sr[1] & ~(BIT(6) | BIT(0));
+			ret |= spi_nor_write_sr(nor, buf, 2);
+			if (!spi_nor_read_cr(nor, buf) &&
+			    (buf[0] & (BIT(6) | BIT(0)))) {
+				buf[0] &= ~(BIT(6) | BIT(0));
+				ret |= spi_nor_wp_reg(nor, 0x31, buf, 1, false);
+			}
+		} else if (sr2_mfr) {
+			ret |= spi_nor_write_sr_and_check(nor, sr1);
+		} else {
+			ret |= spi_nor_write_sr1_and_check(nor, sr1);
+		}
+		/* Some GigaDevices take one status byte per command */
+		if (sr2_mfr && !spi_nor_read_sr(nor, buf) && (buf[0] & mask)) {
+			buf[0] = sr1;
+			ret = spi_nor_wp_reg(nor, SPINOR_OP_WRSR, buf, 1, false);
+		}
+	}
+
+	if (sr[2] & BIT(2)) {
+		buf[0] = sr[2] & ~BIT(2);
+		ret |= spi_nor_wp_reg(nor, 0x11, buf, 1, false);
+	}
+
+	ret |= spi_nor_read_wp(nor, sr2, wps, sr);
+	if (ret || (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
+	    (sr[2] & BIT(2)))
+		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
+			 sr[0], sr[1], sr[2]);
+}
+
 static int spi_nor_init(struct spi_nor *nor)
 {
 	int err;
@@ -3379,6 +3528,8 @@ static int spi_nor_init(struct spi_nor *nor)
 	 * protection bits are volatile. The latter is indicated by
 	 * SNOR_F_SWP_IS_VOLATILE.
 	 */
+	if (!IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_KEEP))
+		spi_nor_clear_wp(nor);
 	spi_nor_cache_sr_lock_bits(nor, NULL);
 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
 	    (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE) &&
