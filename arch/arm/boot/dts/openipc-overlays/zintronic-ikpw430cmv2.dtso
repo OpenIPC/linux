@@ -1,0 +1,24 @@
+/dts-v1/;
+/plugin/;
+
+/*
+ * Zintronic IKPW430CMV2 (Hi3516CV610): the SD card is on SDIO0.
+ * mmc0 (eMMC) and sdio0 are the same controller; hi3516cv610-demb.dts
+ * enables it as eMMC.
+ */
+&mmc0 {
+	status = "disabled";
+};
+
+&sdio0 {
+	status = "okay";
+	max-frequency = <25000000>;
+};
+
+/*
+ * sdio1 stays off: it shares the pad of GPIO1_1 (GPIO 9), which drives a tilt
+ * motor coil on this camera.
+ */
+&sdio1 {
+	status = "disabled";
+};
