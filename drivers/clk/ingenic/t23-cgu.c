@@ -28,7 +28,7 @@
 #define CPM_VPUCDR		0x30
 #define CPM_RSACDR		0x4c
 #define CPM_MACCDR		0x54
-#define CPM_SSICDR		0x60
+#define CPM_SSICDR		0x60	/* I2S on T10, T20, T21 and T30 */
 #define CPM_LPCDR		0x64
 #define CPM_MSC0CDR		0x68
 #define CPM_I2SSPKCDR		0x70
@@ -145,16 +145,40 @@ static const struct clk_ops t21_pll_ops = {
 	.disable = t23_pll_disable,
 };
 
+/* A rate of parent * m / n */
+struct t23_i2s_layout {
+	u8 m_shift;
+	u8 mux_shift;
+	u32 m_max;
+	u32 n_max;
+};
+
+static const struct t23_i2s_layout t23_i2s_layout = { 20, 30, 0x1ff, 0xfffff };
+/* The field is as wide as above, but the vendor's kernel leaves it at 1 */
+static const struct t23_i2s_layout t20_i2s_layout = { 13, 30, 1, 0x1fff };
+static const struct t23_i2s_layout t10_i2s_layout = { 13, 31, 1, 0x1fff };
+
+static const struct t23_i2s_layout *i2s_layout = &t23_i2s_layout;
+
+static unsigned int t23_i2s_reg(struct clk_hw *hw)
+{
+	switch (to_ingenic_clk(hw)->idx) {
+	case CLK_CGU_I2S_SPK:
+		return CPM_I2SSPKCDR;
+	case CLK_CGU_I2S_MIC:
+		return CPM_I2SMICCDR;
+	default:
+		return CPM_SSICDR;
+	}
+}
+
 static unsigned long t23_i2s_recalc_rate(struct clk_hw *hw,
 					 unsigned long parent_rate)
 {
-	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
-	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
-	u32 val = readl(cgu_ptr->base + reg);
-	u32 m = (val >> 20) & 0x1ff;
-	u32 n = val & 0xfffff;
+	struct ingenic_cgu *cgu_ptr = to_ingenic_clk(hw)->cgu;
+	u32 val = readl(cgu_ptr->base + t23_i2s_reg(hw));
+	u32 m = (val >> i2s_layout->m_shift) & 0x1ff;
+	u32 n = val & i2s_layout->n_max;
 
 	if (!n || !parent_rate)
 		return 0;
@@ -164,30 +188,29 @@ static unsigned long t23_i2s_recalc_rate(struct clk_hw *hw,
 
 static u8 t23_i2s_get_parent(struct clk_hw *hw)
 {
-	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
-	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
-	u32 val = readl(cgu_ptr->base + reg);
+	struct ingenic_cgu *cgu_ptr = to_ingenic_clk(hw)->cgu;
+	unsigned int reg = t23_i2s_reg(hw);
+	u32 parent;
 
-	return (val >> 30) & 1;
+	/* Microphone and speaker have one switch, in the speaker's register */
+	if (reg == CPM_I2SMICCDR)
+		reg = CPM_I2SSPKCDR;
+	parent = readl(cgu_ptr->base + reg) >> i2s_layout->mux_shift;
+
+	return min(parent, clk_hw_get_num_parents(hw) - 1);
 }
 
 static int t23_i2s_set_parent(struct clk_hw *hw, u8 index)
 {
-	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
-	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
+	struct ingenic_cgu *cgu_ptr = to_ingenic_clk(hw)->cgu;
+	unsigned int reg = t23_i2s_reg(hw);
 	unsigned long flags;
 	u32 val;
 
-	if (index > 1)
-		return -EINVAL;
-
 	spin_lock_irqsave(&cgu_ptr->lock, flags);
-	val = readl(cgu_ptr->base + reg) & ~GENMASK(31, 30);
-	val |= (u32)index << 30;
+	val = readl(cgu_ptr->base + reg);
+	val &= ~GENMASK(31, i2s_layout->mux_shift);
+	val |= (u32)index << i2s_layout->mux_shift;
 	writel(val, cgu_ptr->base + reg);
 	spin_unlock_irqrestore(&cgu_ptr->lock, flags);
 
@@ -198,8 +221,7 @@ static int t23_i2s_enable(struct clk_hw *hw)
 {
 	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
 	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
+	unsigned int reg = t23_i2s_reg(hw);
 	unsigned long flags;
 	u32 val;
 
@@ -216,8 +238,7 @@ static void t23_i2s_disable(struct clk_hw *hw)
 {
 	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
 	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
+	unsigned int reg = t23_i2s_reg(hw);
 	unsigned long flags;
 	u32 val;
 
@@ -232,8 +253,7 @@ static int t23_i2s_is_enabled(struct clk_hw *hw)
 {
 	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
 	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
+	unsigned int reg = t23_i2s_reg(hw);
 
 	return !!(readl(cgu_ptr->base + reg) & BIT(29));
 }
@@ -251,8 +271,7 @@ static int t23_i2s_set_rate(struct clk_hw *hw, unsigned long req_rate,
 {
 	struct ingenic_clk *ingenic_clk = to_ingenic_clk(hw);
 	struct ingenic_cgu *cgu_ptr = ingenic_clk->cgu;
-	unsigned int reg = (ingenic_clk->idx == CLK_CGU_I2S_SPK) ?
-			   CPM_I2SSPKCDR : CPM_I2SMICCDR;
+	unsigned int reg = t23_i2s_reg(hw);
 	unsigned long flags;
 	u64 m, n, m_mul, tmp_val, diff, min_diff = ~0ULL;
 	u32 best_m = 1, best_n = 1;
@@ -261,12 +280,12 @@ static int t23_i2s_set_rate(struct clk_hw *hw, unsigned long req_rate,
 	if (!parent_rate || !req_rate)
 		return -EINVAL;
 
-	for (m = 1; m <= 0x1ff; m++) {
+	for (m = 1; m <= i2s_layout->m_max; m++) {
 		m_mul = (u64)parent_rate * m;
 		n = div64_u64(m_mul + (req_rate / 2), req_rate);
 		if (!n)
 			n = 1;
-		if (n > 0xfffff)
+		if (n > i2s_layout->n_max)
 			continue;
 		tmp_val = div64_u64(m_mul, n);
 		if (tmp_val == req_rate) {
@@ -285,7 +304,7 @@ static int t23_i2s_set_rate(struct clk_hw *hw, unsigned long req_rate,
 
 	spin_lock_irqsave(&cgu_ptr->lock, flags);
 	val = readl(cgu_ptr->base + reg) & 0xe0000000;
-	val |= (best_m << 20) | (best_n & 0xfffff);
+	val |= (best_m << i2s_layout->m_shift) | best_n;
 	writel(val, cgu_ptr->base + reg);
 	spin_unlock_irqrestore(&cgu_ptr->lock, flags);
 
@@ -295,6 +314,16 @@ static int t23_i2s_set_rate(struct clk_hw *hw, unsigned long req_rate,
 static const struct clk_ops t23_i2s_ops = {
 	.get_parent = t23_i2s_get_parent,
 	.set_parent = t23_i2s_set_parent,
+	.recalc_rate = t23_i2s_recalc_rate,
+	.determine_rate = t23_i2s_determine_rate,
+	.set_rate = t23_i2s_set_rate,
+	.enable = t23_i2s_enable,
+	.disable = t23_i2s_disable,
+	.is_enabled = t23_i2s_is_enabled,
+};
+
+static const struct clk_ops t23_i2s_mic_ops = {
+	.get_parent = t23_i2s_get_parent,
 	.recalc_rate = t23_i2s_recalc_rate,
 	.determine_rate = t23_i2s_determine_rate,
 	.set_rate = t23_i2s_set_rate,
@@ -591,7 +620,7 @@ static const struct ingenic_cgu_clk_info t23_cgu_clocks[] = {
 	[CLK_CGU_I2S_MIC] = {
 		"cgu_i2s_mic", CGU_CLK_CUSTOM,
 		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
-		.custom = { &t23_i2s_ops },
+		.custom = { &t23_i2s_mic_ops },
 	},
 	[CLK_CGU_MSC1] = {
 		"cgu_msc1", CGU_CLK_MUX | CGU_CLK_DIV,
@@ -703,9 +732,19 @@ static const struct t_cgu_change t31_cgu_changes[] __initconst = {
 		.mux = { CPM_SFCCDR, 30, 2 },
 		.div = { CPM_SFCCDR, 0, 1, 8, 28, 27, 26 },
 	} },
+	{ CLK_CGU_I2S_SPK, {
+		"cgu_i2s_spk", CGU_CLK_CUSTOM,
+		.parents = { CLK_SCLKA, CLK_MPLL, CLK_VPLL, -1 },
+		.custom = { &t23_i2s_ops },
+	} },
+	{ CLK_CGU_I2S_MIC, {
+		"cgu_i2s_mic", CGU_CLK_CUSTOM,
+		.parents = { CLK_SCLKA, CLK_MPLL, CLK_VPLL, -1 },
+		.custom = { &t23_i2s_mic_ops },
+	} },
 };
 
-/* T10, T20, T21 and T30, from the T31 */
+/* T10, T20, T21 and T30, from the T31. One I2S clock for both directions. */
 static const struct t_cgu_change t30_common_changes[] __initconst = {
 	{ CLK_UART2 },
 	{ CLK_SSI_SLV },
@@ -713,6 +752,11 @@ static const struct t_cgu_change t30_common_changes[] __initconst = {
 	{ CLK_CGU_RSA },
 	{ CLK_CGU_I2S_SPK },
 	{ CLK_CGU_I2S_MIC },
+	{ CLK_CGU_I2S, {
+		"cgu_i2s", CGU_CLK_CUSTOM,
+		.parents = { CLK_SCLKA, CLK_MPLL, CLK_VPLL, -1 },
+		.custom = { &t23_i2s_ops },
+	} },
 };
 
 static const struct t_cgu_change t21_cgu_changes[] __initconst = {
@@ -736,6 +780,11 @@ static const struct t_cgu_change t21_cgu_changes[] __initconst = {
 };
 
 static const struct t_cgu_change t30_cgu_changes[] __initconst = {
+	{ CLK_CGU_I2S, {
+		"cgu_i2s", CGU_CLK_CUSTOM,
+		.parents = { CLK_SCLKA, CLK_MPLL, CLK_VPLL, CLK_EPLL },
+		.custom = { &t23_i2s_ops },
+	} },
 	{ CLK_APLL, {
 		"apll", CGU_CLK_CUSTOM,
 		.parents = { CLK_EXT, -1, -1, -1 },
@@ -835,6 +884,11 @@ static const struct t_cgu_change t10_cgu_changes[] __initconst = {
 	{ CLK_LCD },
 	{ CLK_CSI },
 	{ CLK_CGU_LPC },
+	{ CLK_CGU_I2S, {
+		"cgu_i2s", CGU_CLK_CUSTOM,
+		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
+		.custom = { &t23_i2s_ops },
+	} },
 	{ CLK_CGU_VPU, {
 		"cgu_vpu", CGU_CLK_MUX | CGU_CLK_DIV,
 		.parents = { CLK_SCLKA, CLK_MPLL, -1, -1 },
@@ -861,7 +915,7 @@ static const struct t_cgu_change t10_cgu_changes[] __initconst = {
 	} },
 };
 
-static struct ingenic_cgu_clk_info t31_cgu_clocks[CLK_NCU + 1];
+static struct ingenic_cgu_clk_info t31_cgu_clocks[CLK_CGU_I2S + 1];
 
 static void __init ingenic_t_cgu_init(struct device_node *np,
 				      const struct ingenic_cgu_clk_info *clocks,
@@ -950,8 +1004,11 @@ static void __init t20_cgu_init(struct device_node *np)
 	t31_cgu_clocks_init();
 	t_cgu_change(t30_common_changes, ARRAY_SIZE(t30_common_changes));
 	t_cgu_change(t20_cgu_changes, ARRAY_SIZE(t20_cgu_changes));
-	if (of_device_is_compatible(np, "ingenic,t10-cgu"))
+	i2s_layout = &t20_i2s_layout;
+	if (of_device_is_compatible(np, "ingenic,t10-cgu")) {
 		t_cgu_change(t10_cgu_changes, ARRAY_SIZE(t10_cgu_changes));
+		i2s_layout = &t10_i2s_layout;
+	}
 	ingenic_t_cgu_init(np, t31_cgu_clocks, ARRAY_SIZE(t31_cgu_clocks));
 }
 CLK_OF_DECLARE_DRIVER(t20_cgu, "ingenic,t20-cgu", t20_cgu_init);
