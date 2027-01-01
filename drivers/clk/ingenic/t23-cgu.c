@@ -383,14 +383,15 @@ static const struct ingenic_cgu_clk_info t23_cgu_clocks[] = {
 		.parents = { CLK_H2CLK, -1, -1, -1 },
 		.gate = { CPM_CLKGR, 3 },
 	},
+	/* The controllers also have a common gate, which nothing else opens */
 	[CLK_MSC0] = {
 		"msc0", CGU_CLK_GATE,
-		.parents = { CLK_H2CLK, -1, -1, -1 },
+		.parents = { CLK_MSC, -1, -1, -1 },
 		.gate = { CPM_CLKGR, 4 },
 	},
 	[CLK_MSC1] = {
 		"msc1", CGU_CLK_GATE,
-		.parents = { CLK_H2CLK, -1, -1, -1 },
+		.parents = { CLK_MSC, -1, -1, -1 },
 		.gate = { CPM_CLKGR, 5 },
 	},
 	[CLK_SSI0] = {
@@ -730,17 +731,6 @@ static const struct t_cgu_change t21_cgu_changes[] __initconst = {
 		"vpll", CGU_CLK_CUSTOM,
 		.parents = { CLK_EXT, -1, -1, -1 },
 		.custom = { &t21_pll_ops },
-	} },
-	/* The controllers also have a common gate, which nothing else opens */
-	{ CLK_MSC0, {
-		"msc0", CGU_CLK_GATE,
-		.parents = { CLK_MSC, -1, -1, -1 },
-		.gate = { CPM_CLKGR, 4 },
-	} },
-	{ CLK_MSC1, {
-		"msc1", CGU_CLK_GATE,
-		.parents = { CLK_MSC, -1, -1, -1 },
-		.gate = { CPM_CLKGR, 5 },
 	} },
 	{ CLK_DMIC },
 	{ CLK_CSI },
