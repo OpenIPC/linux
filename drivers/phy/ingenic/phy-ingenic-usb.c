@@ -464,6 +464,38 @@ static void t10_usb_phy_init(struct phy *phy)
 	usleep_range(1000, 1500);
 }
 
+static void t41_usb_phy_init(struct phy *phy)
+{
+	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
+	void __iomem *pcr = priv->base + REG_USBPCR_OFFSET;
+	void __iomem *pcr1 = priv->base + REG_USBPCR1_OFFSET;
+	void __iomem *rdt = priv->base + REG_USBRDT_OFFSET;
+	void __iomem *tuning = priv->tuning_base;
+
+	writel(readl(pcr1) | USBPCR1_DPPD | USBPCR1_DMPD | USBPCR1_PORT_RST,
+	       pcr1);
+	writel((readl(pcr) & ~USBPCR_IDPULLUP_MASK) | USBPCR_USB_MODE, pcr);
+
+	writel(readl(rdt) & ~USBRDT_UTMI_RST, rdt);
+	writel(readl(pcr) | USBPCR_POR, pcr);
+	ingenic_usb_phy_cpm_set_bit(priv, CPM_SRBC_OFFSET, SRBC_USB_SR, true);
+	udelay(5);
+	writel(readl(pcr) & ~USBPCR_POR, pcr);
+	udelay(10);
+	ingenic_usb_phy_cpm_set_bit(priv, CPM_OPCR_OFFSET, OPCR_SPENDN0, true);
+	usleep_range(550, 1000);
+	writel(readl(rdt) | USBRDT_UTMI_RST, rdt);
+	udelay(10);
+	ingenic_usb_phy_cpm_set_bit(priv, CPM_SRBC_OFFSET, SRBC_USB_SR, false);
+
+	if (tuning) {
+		/* Squelch at 125 mV */
+		writeb((readb(tuning + 0x64) & ~0x78) | 0x40, tuning + 0x64);
+		writeb(readb(tuning + 0x78) | 0x20, tuning + 0x78);
+		writeb(readb(tuning + 0x70) & ~0x8, tuning + 0x70);
+	}
+}
+
 static void t23_usb_phy_exit(struct phy *phy)
 {
 	struct ingenic_usb_phy *priv = phy_get_drvdata(phy);
@@ -515,6 +547,12 @@ static const struct ingenic_soc_info t20_soc_info = {
 
 static const struct ingenic_soc_info t31_soc_info = {
 	.usb_phy_init = t31_usb_phy_init,
+	.usb_phy_exit = t23_usb_phy_exit,
+	.needs_cpm = true,
+};
+
+static const struct ingenic_soc_info t41_soc_info = {
+	.usb_phy_init = t41_usb_phy_init,
 	.usb_phy_exit = t23_usb_phy_exit,
 	.needs_cpm = true,
 };
@@ -614,6 +652,7 @@ static const struct of_device_id ingenic_usb_phy_of_matches[] = {
 	{ .compatible = "ingenic,t20-phy", .data = &t20_soc_info },
 	{ .compatible = "ingenic,t23-phy", .data = &t23_soc_info },
 	{ .compatible = "ingenic,t31-phy", .data = &t31_soc_info },
+	{ .compatible = "ingenic,t41-phy", .data = &t41_soc_info },
 	{ .compatible = "ingenic,x2000-phy", .data = &x2000_soc_info },
 	{ /* sentinel */ }
 };
