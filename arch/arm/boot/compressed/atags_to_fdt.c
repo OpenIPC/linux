@@ -119,28 +119,35 @@ static void hex_str(char *out, uint32_t value)
 	*out = '\0';
 }
 
-/* The boot loader passed a DTB too: keep its command line */
+/* The boot loader passed a DTB too: keep its command line and serial number */
 static int merge_boot_dtb(void *boot, void *fdt, int total_space)
 {
-	const char *args;
-	int node, len, ret;
+	const char *args = NULL, *serial;
+	int node, ret;
 
-	node = fdt_path_offset(boot, "/chosen");
-	if (boot == fdt || node < 0)
+	if (boot == fdt || fdt_check_header(boot))
 		return 0;
 
-	args = fdt_getprop(boot, node, "bootargs", &len);
-	if (!args || len <= 1)
+	node = fdt_path_offset(boot, "/chosen");
+	if (node >= 0)
+		args = fdt_getprop(boot, node, "bootargs", NULL);
+	serial = fdt_getprop(boot, 0, "serial-number", NULL);
+	if (!args && !serial)
 		return 0;
 
 	ret = fdt_open_into(fdt, fdt, total_space);
 	if (ret < 0)
 		return ret;
 
-	if (do_extend_cmdline)
-		merge_fdt_bootargs(fdt, args);
-	else
-		setprop_string(fdt, "/chosen", "bootargs", args);
+	if (serial)
+		setprop_string(fdt, "/", "serial-number", serial);
+
+	if (args && *args) {
+		if (do_extend_cmdline)
+			merge_fdt_bootargs(fdt, args);
+		else
+			setprop_string(fdt, "/chosen", "bootargs", args);
+	}
 
 	return fdt_pack(fdt);
 }
