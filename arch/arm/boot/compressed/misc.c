@@ -45,6 +45,11 @@ HAL_IO(uart)
 #else
 DIR_IO(uart)
 #endif
+#if WDT_HAL_MODE
+HAL_IO(wdt)
+#else
+DIR_IO(wdt)
+#endif
 #ifdef CONFIG_DEBUG_ICEDCC
 
 #if defined(CONFIG_CPU_V6) || defined(CONFIG_CPU_V6K) || defined(CONFIG_CPU_V7)
