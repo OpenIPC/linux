@@ -5,7 +5,7 @@
 #include "t41-openipc.dtsi"
 
 / {
-	model = "Ingenic T41 OpenIPC camera";
+	model = "ingenic T41 OpenIPC camera";
 	compatible = "openipc,t41", "ingenic,t41";
 
 	/* the sensor modules name the bus by its number */
