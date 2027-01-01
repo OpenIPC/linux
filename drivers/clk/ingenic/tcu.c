@@ -265,6 +265,15 @@ static const struct ingenic_tcu_clk_info ingenic_tcu_ost_clk_info =
 					 DEF_TIMER("ost", 15, TCU_REG_OST_TCSR);
 #undef DEF_TIMER
 
+static bool __init ingenic_tcu_wdt_runs(struct ingenic_tcu *tcu)
+{
+	unsigned int tcer = 0;
+
+	regmap_read(tcu->map, TCU_REG_WDT_TCER, &tcer);
+
+	return tcer & TCU_WDT_TCER_TCEN;
+}
+
 static int __init ingenic_tcu_register_clock(struct ingenic_tcu *tcu,
 			unsigned int idx, enum tcu_clk_parent parent,
 			const struct ingenic_tcu_clk_info *info,
@@ -282,10 +291,13 @@ static int __init ingenic_tcu_register_clock(struct ingenic_tcu *tcu,
 	tcu_clk->info = info;
 	tcu_clk->tcu = tcu;
 
-	/* Reset channel and clock divider, set default parent */
-	ingenic_tcu_enable_regs(&tcu_clk->hw);
-	regmap_update_bits(tcu->map, info->tcsr_reg, 0xffff, BIT(parent));
-	ingenic_tcu_disable_regs(&tcu_clk->hw);
+	/* A watchdog the bootloader started goes on until its driver has it */
+	if (idx != TCU_CLK_WDT || !ingenic_tcu_wdt_runs(tcu)) {
+		/* Reset channel and clock divider, set default parent */
+		ingenic_tcu_enable_regs(&tcu_clk->hw);
+		regmap_update_bits(tcu->map, info->tcsr_reg, 0xffff, BIT(parent));
+		ingenic_tcu_disable_regs(&tcu_clk->hw);
+	}
 
 	err = clk_hw_register(NULL, &tcu_clk->hw);
 	if (err) {
