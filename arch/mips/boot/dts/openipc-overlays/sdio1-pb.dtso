@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * T31, T40, T41: an SDIO card, as Wi-Fi modules are, soldered to MSC1 on port B.
+ * A board that powers or resets it with a GPIO does so and then binds the
+ * controller again, which looks for the card once more.
+ */
+/dts-v1/;
+/plugin/;
+
+&pinctrl {
+	pins_sdio1_b: sdio1-b {
+		function = "mmc1";
+		groups = "mmc1-4bit-b";
+		bias-disable;
+	};
+};
+
+&msc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_sdio1_b>;
+	bus-width = <4>;
+	max-frequency = <24000000>;
+	cap-sdio-irq;
+	non-removable;
+	no-mmc;
+	no-sd;
+	status = "okay";
+};
