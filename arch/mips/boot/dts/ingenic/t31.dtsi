@@ -374,6 +374,15 @@
 			status = "disabled";
 		};
 
+		ipu: ipu@13080000 {
+			compatible = "ingenic,t31-ipu", "ingenic,t10-ipu";
+			reg = <0x13080000 0x8000>;
+			interrupt-parent = <&intc>;
+			interrupts = <6>;
+			clocks = <&cgu CLK_AHB1>, <&cgu CLK_IPU>;
+			clock-names = "ahb1", "ipu";
+		};
+
 		pdma: dma-controller@13420000 {
 			compatible = "ingenic,t31-dma", "ingenic,t23-dma", "ingenic,x1830-dma";
 			reg = <0x13420000 0x400>, <0x13421000 0x40>;

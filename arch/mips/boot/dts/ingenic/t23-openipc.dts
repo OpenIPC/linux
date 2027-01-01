@@ -182,3 +182,7 @@
 &vpu {
 	status = "okay";
 };
+
+&ipu_osd {
+	status = "okay";
+};

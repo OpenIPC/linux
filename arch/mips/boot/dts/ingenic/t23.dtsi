@@ -431,6 +431,17 @@
 			status = "disabled";
 		};
 
+		/* the same unit for /dev/ipu, instead of the above */
+		ipu_osd: osd@13080000 {
+			compatible = "ingenic,t23-ipu-osd";
+			reg = <0x13080000 0x8000>;
+			interrupt-parent = <&intc>;
+			interrupts = <6>;
+			clocks = <&cgu CLK_IPU>;
+			clock-names = "ipu";
+			status = "disabled";
+		};
+
 		helix: video-codec@13100000 {
 			compatible = "ingenic,t23-helix";
 			reg = <0x13100000 0x100000>;
