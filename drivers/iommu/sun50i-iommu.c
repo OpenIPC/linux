@@ -115,9 +115,6 @@ struct sun50i_iommu {
 struct sun50i_iommu_domain {
 	struct iommu_domain domain;
 
-	/* Number of devices attached to the domain */
-	refcount_t refcnt;
-
 	/* L1 Page Table */
 	u32 *dt;
 	dma_addr_t dt_dma;
@@ -695,8 +692,6 @@ sun50i_iommu_domain_alloc_paging(struct device *dev)
 	if (!sun50i_domain->dt)
 		goto err_free_domain;
 
-	refcount_set(&sun50i_domain->refcnt, 1);
-
 	sun50i_domain->domain.pgsize_bitmap = SZ_4K;
 
 	sun50i_domain->domain.geometry.aperture_start = 0;
@@ -711,15 +706,24 @@ err_free_domain:
 	return NULL;
 }
 
+static void sun50i_iommu_detach_domain(struct sun50i_iommu *iommu,
+				       struct sun50i_iommu_domain *sun50i_domain);
+
 static void sun50i_iommu_domain_free(struct iommu_domain *domain)
 {
 	struct sun50i_iommu_domain *sun50i_domain = to_sun50i_domain(domain);
+
+	/* The last device can go away without a switch to another domain. */
+	if (sun50i_domain->iommu)
+		sun50i_iommu_detach_domain(sun50i_domain->iommu, sun50i_domain);
 
 	iommu_free_pages(sun50i_domain->dt);
 	sun50i_domain->dt = NULL;
 
 	kfree(sun50i_domain);
 }
+
+static struct iommu_domain sun50i_iommu_identity_domain;
 
 static int sun50i_iommu_attach_domain(struct sun50i_iommu *iommu,
 				      struct sun50i_iommu_domain *sun50i_domain)
@@ -767,7 +771,8 @@ static void sun50i_iommu_detach_domain(struct sun50i_iommu *iommu,
 	dma_unmap_single(iommu->dev, virt_to_phys(sun50i_domain->dt),
 			 DT_SIZE, DMA_TO_DEVICE);
 
-	iommu->domain = NULL;
+	sun50i_domain->iommu = NULL;
+	iommu->domain = &sun50i_iommu_identity_domain;
 }
 
 static int sun50i_iommu_identity_attach(struct iommu_domain *identity_domain,
@@ -775,16 +780,14 @@ static int sun50i_iommu_identity_attach(struct iommu_domain *identity_domain,
 					struct iommu_domain *old)
 {
 	struct sun50i_iommu *iommu = dev_iommu_priv_get(dev);
-	struct sun50i_iommu_domain *sun50i_domain;
 
 	dev_dbg(dev, "Detaching from IOMMU domain\n");
 
 	if (iommu->domain == identity_domain)
 		return 0;
 
-	sun50i_domain = to_sun50i_domain(iommu->domain);
-	if (refcount_dec_and_test(&sun50i_domain->refcnt))
-		sun50i_iommu_detach_domain(iommu, sun50i_domain);
+	/* One domain for all masters: the first device of the group ends it. */
+	sun50i_iommu_detach_domain(iommu, to_sun50i_domain(iommu->domain));
 	return 0;
 }
 
@@ -809,8 +812,6 @@ static int sun50i_iommu_attach_device(struct iommu_domain *domain,
 		return -ENODEV;
 
 	dev_dbg(dev, "Attaching to IOMMU domain\n");
-
-	refcount_inc(&sun50i_domain->refcnt);
 
 	if (iommu->domain == domain)
 		return 0;
