@@ -20,3 +20,13 @@
 &dtrng {
 	status = "okay";
 };
+
+&avpu {
+	status = "okay";
+};
+
+/* the clock of the image sensor, on PA15 */
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_cim_mclk>;
+};
