@@ -64,6 +64,20 @@ config INGENIC_T_CAMERA
 
 endchoice
 
+config INGENIC_ISP_V4L2
+	tristate "V4L2 for the ISP driver of T10 and T20"
+	depends on INGENIC_T_CAMERA && MEDIA_SUPPORT && I2C
+	select VIDEO_DEV
+	select MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API
+	select VIDEOBUF2_CORE
+	select VIDEOBUF2_MEMOPS
+	help
+	  The image signal processor of T10 and T20 has a driver outside of
+	  the kernel, which uses V4L2 and videobuf2. Those parts have no
+	  option of their own; this one turns them on. T21, T23, T30 and T31
+	  do not need them.
+
 config MACH_JZ4725B
 	bool
 	select SYS_HAS_CPU_MIPS32_R1
