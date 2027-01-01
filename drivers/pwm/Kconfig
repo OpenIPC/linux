@@ -748,6 +748,17 @@ config PWM_SUN4I
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-sun4i.
 
+config PWM_SUN8I_V831
+	tristate "Allwinner V831/V833 PWM support"
+	depends on MACH_SUN8I || COMPILE_TEST
+	depends on HAS_IOMEM && COMMON_CLK
+	help
+	  Generic PWM framework driver for the ten channel PWM controller of
+	  the Allwinner V831 and V833.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called pwm-sun8i-v831.
+
 config PWM_SUNPLUS
 	tristate "Sunplus PWM support"
 	depends on ARCH_SUNPLUS || COMPILE_TEST
