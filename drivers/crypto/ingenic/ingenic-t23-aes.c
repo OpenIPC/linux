@@ -848,7 +848,7 @@ static struct platform_driver ingenic_aes_driver = {
 	.probe	= ingenic_aes_probe,
 	.remove	= ingenic_aes_remove,
 	.driver	= {
-		.name		= "ingenic-aes",
+		.name		= "ingenic-t23-aes",
 		.of_match_table	= ingenic_aes_of_match,
 	},
 };
