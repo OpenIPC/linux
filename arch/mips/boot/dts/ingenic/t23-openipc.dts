@@ -16,7 +16,7 @@
 	};
 
 	chosen {
-		bootargs = "console=ttyS1,115200n8 root=/dev/mtdblock4 rootfstype=squashfs init=/init";
+		bootargs = "console=ttyS1,115200n8 root=/dev/mtdblock3 rootfstype=squashfs init=/init";
 		stdout-path = "serial1:115200n8";
 	};
 
