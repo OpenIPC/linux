@@ -349,6 +349,18 @@ static struct ingenic_soc_info t23_soc_info = {
 	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
 };
 
+/*
+ * The cameras with these chips have an RMII PHY, and the vendor's kernel runs
+ * it with the interface field at 0, not at the value for RMII. Do the same.
+ */
+static struct ingenic_soc_info t10_soc_info = {
+	.version = ID_T23,
+	.mask = MACPHYC_TXCLK_SEL_MASK | MACPHYC_SOFT_RST_MASK | MACPHYC_PHY_INFT_MASK,
+
+	.set_mode = x1000_mac_set_mode,
+	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
+};
+
 static struct ingenic_soc_info x2000_soc_info = {
 	.version = ID_X2000,
 	.mask = MACPHYC_TX_SEL_MASK | MACPHYC_TX_DELAY_MASK | MACPHYC_RX_SEL_MASK |
@@ -365,7 +377,11 @@ static const struct of_device_id ingenic_mac_of_matches[] = {
 	{ .compatible = "ingenic,x1000-mac", .data = &x1000_soc_info },
 	{ .compatible = "ingenic,x1600-mac", .data = &x1600_soc_info },
 	{ .compatible = "ingenic,x1830-mac", .data = &x1830_soc_info },
+	{ .compatible = "ingenic,t10-mac", .data = &t10_soc_info },
+	{ .compatible = "ingenic,t20-mac", .data = &t10_soc_info },
+	{ .compatible = "ingenic,t21-mac", .data = &t10_soc_info },
 	{ .compatible = "ingenic,t23-mac", .data = &t23_soc_info },
+	{ .compatible = "ingenic,t30-mac", .data = &t10_soc_info },
 	{ .compatible = "ingenic,x2000-mac", .data = &x2000_soc_info },
 	{ }
 };
