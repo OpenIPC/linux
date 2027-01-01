@@ -1194,6 +1194,9 @@ no_r2_instr:
 
 	die_if_kernel("Reserved instruction in kernel code", regs);
 
+	if (IS_ENABLED(CONFIG_CPU_XBURST_MXU) && xburst_cop2_other_cpu(regs))
+		goto out;
+
 	if (unlikely(compute_return_epc(regs) < 0))
 		goto out;
 

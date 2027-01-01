@@ -19,6 +19,7 @@
 #include <linux/prctl.h>
 #include <linux/random.h>
 #include <linux/sched.h>
+#include <linux/slab.h>
 #include <linux/sched/debug.h>
 #include <linux/sched/task_stack.h>
 
@@ -99,8 +100,18 @@ int arch_dup_task_struct(struct task_struct *dst, struct task_struct *src)
 	preempt_enable();
 
 	*dst = *src;
+#ifdef CONFIG_CPU_XBURST_MXU
+	dst->thread.cp2 = NULL;
+#endif
 	return 0;
 }
+
+#ifdef CONFIG_CPU_XBURST_MXU
+void arch_release_task_struct(struct task_struct *tsk)
+{
+	kfree(tsk->thread.cp2);
+}
+#endif
 
 /*
  * Copy architecture-specific thread state
