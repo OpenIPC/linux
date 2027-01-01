@@ -2739,6 +2739,12 @@ spi_nor_select_uniform_erase(struct spi_nor_erase_map *map)
 			break;
 		}
 
+		if (IS_ENABLED(CONFIG_MTD_SPI_NOR_USE_32K_SECTORS) &&
+		    tested_erase->size == SZ_32K) {
+			erase = tested_erase;
+			break;
+		}
+
 		/*
 		 * Otherwise, the current erase size is still a valid candidate.
 		 * Select the biggest valid candidate.
@@ -2983,6 +2989,13 @@ static void spi_nor_no_sfdp_init_params(struct spi_nor *nor)
 		spi_nor_set_erase_type(&map->erase_type[i], 4096u,
 				       SPINOR_OP_BE_4K);
 		i++;
+		if (IS_ENABLED(CONFIG_MTD_SPI_NOR_USE_32K_SECTORS) &&
+		    (info->sector_size ?: SPI_NOR_DEFAULT_SECTOR_SIZE) > SZ_32K) {
+			erase_mask |= BIT(i);
+			spi_nor_set_erase_type(&map->erase_type[i], SZ_32K,
+					       SPINOR_OP_BE_32K);
+			i++;
+		}
 	}
 	erase_mask |= BIT(i);
 	spi_nor_set_erase_type(&map->erase_type[i],
