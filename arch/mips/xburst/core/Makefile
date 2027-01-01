@@ -1,4 +1,4 @@
-obj-y += prom.o mxu-v2-ex.obj
+obj-y += prom.o mxu2.o
 
 obj-$(CONFIG_JZ_CPU_SCACHE)	+= sc-jz.o
 obj-$(CONFIG_TRAPS_USE_TCSM) += tcsm.o
