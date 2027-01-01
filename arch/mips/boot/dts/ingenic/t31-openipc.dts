@@ -5,7 +5,7 @@
 #include "t-openipc.dtsi"
 
 / {
-	model = "Ingenic T31 OpenIPC camera";
+	model = "ingenic T31 OpenIPC camera";
 	compatible = "openipc,t31", "ingenic,t31";
 
 	aliases {
@@ -19,4 +19,13 @@
 
 &dtrng {
 	status = "okay";
+};
+
+&avpu {
+	status = "okay";
+};
+
+/* the image sensor: its clock comes from the camera pin, PA15 */
+&i2c0 {
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
 };

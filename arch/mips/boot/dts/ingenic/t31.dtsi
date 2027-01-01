@@ -8,6 +8,11 @@
 	#size-cells = <1>;
 	compatible = "ingenic,t31";
 
+	aliases {
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -380,6 +385,16 @@
 			interrupts = <6>;
 			clocks = <&cgu CLK_AHB1>, <&cgu CLK_IPU>;
 			clock-names = "ahb1", "ipu";
+		};
+
+		avpu: video-codec@13200000 {
+			compatible = "ingenic,t31-avpu";
+			reg = <0x13200000 0x100000>;
+			interrupt-parent = <&intc>;
+			interrupts = <62>;
+			clocks = <&cgu CLK_AHB1>, <&cgu CLK_AVPU>, <&cgu CLK_CGU_VPU>;
+			clock-names = "ahb1", "avpu", "cgu_vpu";
+			status = "disabled";
 		};
 
 		pdma: dma-controller@13420000 {
