@@ -87,6 +87,8 @@ enum ingenic_machine_type {
 	MACH_INGENIC_X2000H,
 	MACH_INGENIC_X2100,
 	MACH_INGENIC_A1,
+	MACH_INGENIC_T40,
+	MACH_INGENIC_T41,
 	/* T series cameras with one XBurst core: ingenic_is_t_series() */
 	MACH_INGENIC_T10,
 	MACH_INGENIC_T20,

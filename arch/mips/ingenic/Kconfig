@@ -53,6 +53,10 @@ config JZ_T23_JA_A12
 	bool "Ingenic T23 IPC board"
 	select MACH_T23
 
+config INGENIC_T41_CAMERA
+	bool "Ingenic T40 and T41 cameras"
+	select MACH_T41
+
 config INGENIC_T_CAMERA
 	bool "Ingenic T10 to T31 cameras"
 	select MACH_T23
@@ -93,6 +97,19 @@ config MACH_X1830
 	select SYS_SUPPORTS_HIGHMEM
 
 config MACH_A1
+	bool
+	select CPU_XBURST2_SMP if SMP
+	select MIPS_O32_FP64_SUPPORT
+	select MIPS_CPU_SCACHE
+	select MIPS_L1_CACHE_SHIFT_6
+	select SYS_HAS_CPU_MIPS32_R2
+	select SYS_SUPPORTS_HIGHMEM
+	select SYS_SUPPORTS_SMP
+	select WEAK_ORDERING
+	select WEAK_REORDERING_BEYOND_LLSC
+
+# and T40, which differs in the device tree and in small tables
+config MACH_T41
 	bool
 	select CPU_XBURST2_SMP if SMP
 	select MIPS_O32_FP64_SUPPORT

@@ -32,6 +32,10 @@ static __init char *ingenic_get_system_type(unsigned long machtype)
 	switch (machtype) {
 	case MACH_INGENIC_A1:
 		return "A1";
+	case MACH_INGENIC_T40:
+		return "T40";
+	case MACH_INGENIC_T41:
+		return "T41";
 	case MACH_INGENIC_X2100:
 		return "X2100";
 	case MACH_INGENIC_X2000H:
@@ -157,6 +161,29 @@ static __init void ingenic_a1_pick_flash(void *fdt)
 	ingenic_a1_drop_flash(fdt);
 }
 
+/*
+ * The fuses tell if the Ethernet PHY of a T40 or T41 takes 25 or 50 MHz: on
+ * the first three versions of the chip bit 15 of a word of its own, on all
+ * others it is 25 MHz.
+ */
+#define T41_EFUSE_PHY_25M	0x1354022c
+#define T41_EFUSE_VERSION	0x13540250
+
+static __init void ingenic_t41_set_phy_clock(void *fdt)
+{
+	u32 version = readl((void __iomem *)CKSEG1ADDR(T41_EFUSE_VERSION)) >> 16;
+	u32 fuse = readl((void __iomem *)CKSEG1ADDR(T41_EFUSE_PHY_25M));
+	u32 rate = 25000000;
+	int mac = fdt_path_offset(fdt, "ethernet0");
+
+	if ((version == 0x0000 || version == 0x1111 || version == 0x3333) &&
+	    !(fuse & BIT(15)))
+		rate = 50000000;
+
+	if (mac >= 0)
+		fdt_setprop_inplace_u32(fdt, mac, "assigned-clock-rates", rate);
+}
+
 #ifdef CONFIG_OF_DTOVERLAY
 void __init of_dtoverlay_fixup_board(void *fdt)
 {
@@ -189,6 +216,10 @@ static __init const void *ingenic_fixup_fdt(const void *fdt, const void *match_d
 	case MACH_INGENIC_A1:
 		ingenic_a1_pick_flash((void *)fdt);
 		break;
+	case MACH_INGENIC_T40:
+	case MACH_INGENIC_T41:
+		ingenic_t41_set_phy_clock((void *)fdt);
+		break;
 	default:
 		break;
 	}
@@ -216,6 +247,8 @@ static const struct of_device_id ingenic_of_match[] __initconst = {
 	{ .compatible = "ingenic,t23", .data = (void *)MACH_INGENIC_T23 },
 	{ .compatible = "ingenic,t30", .data = (void *)MACH_INGENIC_T30 },
 	{ .compatible = "ingenic,t31", .data = (void *)MACH_INGENIC_T31 },
+	{ .compatible = "ingenic,t40", .data = (void *)MACH_INGENIC_T40 },
+	{ .compatible = "ingenic,t41", .data = (void *)MACH_INGENIC_T41 },
 	{ .compatible = "ingenic,x2000", .data = (void *)MACH_INGENIC_X2000 },
 	{ .compatible = "ingenic,x2000e", .data = (void *)MACH_INGENIC_X2000E },
 	{ .compatible = "ingenic,x2000h", .data = (void *)MACH_INGENIC_X2000H },

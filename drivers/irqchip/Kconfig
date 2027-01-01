@@ -419,7 +419,7 @@ config INGENIC_IRQ
 
 config INGENIC_XBURST2_IRQ
 	bool
-	default MACH_A1
+	default MACH_A1 || MACH_T41
 	select IRQ_DOMAIN
 
 config INGENIC_TCU_IRQ

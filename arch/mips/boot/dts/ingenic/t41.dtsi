@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: GPL-2.0
+#include <dt-bindings/clock/ingenic,t41-cgu.h>
+#include <dt-bindings/clock/ingenic,tcu.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	compatible = "ingenic,t41";
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "ingenic,xburst2";
+			reg = <0>;
+			clocks = <&cgu T41_CLK_CPU>;
+			clock-names = "cpu";
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "ingenic,xburst2";
+			reg = <1>;
+			clocks = <&cgu T41_CLK_CPU>;
+			clock-names = "cpu";
+		};
+	};
+
+	cpuintc: interrupt-controller {
+		#address-cells = <0>;
+		#interrupt-cells = <1>;
+		interrupt-controller;
+		compatible = "mti,cpu-interrupt-controller";
+	};
+
+	ccu: cpu-control@12200000 {
+		compatible = "ingenic,xburst2-ccu";
+		reg = <0x12200000 0x2000>;
+	};
+
+	intc: interrupt-controller@12300000 {
+		compatible = "ingenic,t41-intc", "ingenic,a1-intc";
+		reg = <0x12300000 0x200>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		interrupt-parent = <&cpuintc>;
+		interrupts = <2>;
+	};
+
+	exclk: ext {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+
+	rtclk: rtc {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+	};
+
+	cgu: clock-controller@10000000 {
+		compatible = "ingenic,t41-cgu", "syscon";
+		reg = <0x10000000 0x100>;
+		#clock-cells = <1>;
+		clocks = <&exclk>, <&rtclk>;
+		clock-names = "ext", "rtc";
+	};
+
+	mac_phy_ctrl: mac-phy-ctrl@100000e8 {
+		compatible = "syscon";
+		reg = <0x100000e8 0x4>;
+	};
+
+	ost: timer@12000000 {
+		compatible = "ingenic,t41-ost", "ingenic,a1-ost";
+		reg = <0x12000000 0x100>, <0x12100000 0x200>;
+		clocks = <&cgu T41_CLK_OST>;
+		clock-names = "ost";
+		interrupt-parent = <&cpuintc>;
+		interrupts = <4>;
+	};
+
+	tcu: timer@10002000 {
+		compatible = "ingenic,t41-tcu", "ingenic,x1000-tcu", "simple-mfd";
+		reg = <0x10002000 0x1000>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x0 0x10002000 0x1000>;
+		#clock-cells = <1>;
+		clocks = <&cgu T41_CLK_RTCLK>, <&cgu T41_CLK_EXCLK>,
+			 <&cgu T41_CLK_PCLK>, <&cgu T41_CLK_TCU>;
+		clock-names = "rtc", "ext", "pclk", "tcu";
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		interrupt-parent = <&intc>;
+		interrupts = <27 26 25>;
+
+		wdt: watchdog@0 {
+			compatible = "ingenic,t41-watchdog", "ingenic,jz4780-watchdog";
+			reg = <0x0 0x10>;
+			clocks = <&tcu TCU_CLK_WDT>;
+			clock-names = "wdt";
+		};
+	};
+
+	pinctrl: pinctrl@10010000 {
+		compatible = "ingenic,t41-pinctrl";
+		reg = <0x10010000 0x8000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		gpa: gpio@0 {
+			compatible = "ingenic,t41-gpio", "ingenic,a1-gpio";
+			reg = <0>;
+			gpio-controller;
+			gpio-ranges = <&pinctrl 0 0 32>;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&intc>;
+			interrupts = <17>;
+		};
+
+		gpb: gpio@1 {
+			compatible = "ingenic,t41-gpio", "ingenic,a1-gpio";
+			reg = <1>;
+			gpio-controller;
+			gpio-ranges = <&pinctrl 0 32 32>;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&intc>;
+			interrupts = <16>;
+		};
+
+		gpc: gpio@2 {
+			compatible = "ingenic,t41-gpio", "ingenic,a1-gpio";
+			reg = <2>;
+			gpio-controller;
+			gpio-ranges = <&pinctrl 0 64 32>;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&intc>;
+			interrupts = <15>;
+		};
+
+		gpd: gpio@3 {
+			compatible = "ingenic,t41-gpio", "ingenic,a1-gpio";
+			reg = <3>;
+			gpio-controller;
+			gpio-ranges = <&pinctrl 0 96 32>;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&intc>;
+			interrupts = <14>;
+		};
+	};
+
+	uart0: serial@10030000 {
+		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
+		reg = <0x10030000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <51>;
+		clocks = <&exclk>, <&cgu T41_CLK_UART0>;
+		clock-names = "baud", "module";
+		status = "disabled";
+	};
+
+	uart1: serial@10031000 {
+		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
+		reg = <0x10031000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <50>;
+		clocks = <&exclk>, <&cgu T41_CLK_UART1>;
+		clock-names = "baud", "module";
+		status = "disabled";
+	};
+
+	uart2: serial@10032000 {
+		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
+		reg = <0x10032000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <49>;
+		clocks = <&exclk>, <&cgu T41_CLK_UART2>;
+		clock-names = "baud", "module";
+		status = "disabled";
+	};
+
+	uart3: serial@10033000 {
+		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
+		reg = <0x10033000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <48>;
+		clocks = <&exclk>, <&cgu T41_CLK_UART3>;
+		clock-names = "baud", "module";
+		status = "disabled";
+	};
+
+	uart4: serial@10034000 {
+		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
+		reg = <0x10034000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <57>;
+		clocks = <&exclk>, <&cgu T41_CLK_UART4>;
+		clock-names = "baud", "module";
+		status = "disabled";
+	};
+
+	uart5: serial@10035000 {
+		compatible = "ingenic,t41-uart", "ingenic,x1000-uart";
+		reg = <0x10035000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <56>;
+		clocks = <&exclk>, <&cgu T41_CLK_UART5>;
+		clock-names = "baud", "module";
+		status = "disabled";
+	};
+
+	ssi0: spi@10043000 {
+		compatible = "ingenic,t41-spi", "ingenic,a1-spi";
+		reg = <0x10043000 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <9>;
+		clocks = <&cgu T41_CLK_SSI0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		assigned-clocks = <&cgu T41_CLK_SSIPLL>;
+		assigned-clock-rates = <48000000>;
+		dmas = <&pdma 0x17 0xffffffff>, <&pdma 0x16 0xffffffff>;
+		dma-names = "rx", "tx";
+		status = "disabled";
+	};
+
+	ssi1: spi@10044000 {
+		compatible = "ingenic,t41-spi", "ingenic,a1-spi";
+		reg = <0x10044000 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <8>;
+		clocks = <&cgu T41_CLK_SSI1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		assigned-clocks = <&cgu T41_CLK_SSIPLL>;
+		assigned-clock-rates = <48000000>;
+		dmas = <&pdma 0x19 0xffffffff>, <&pdma 0x18 0xffffffff>;
+		dma-names = "rx", "tx";
+		status = "disabled";
+	};
+
+	i2c0: i2c@10050000 {
+		compatible = "ingenic,t41-i2c", "ingenic,x1000-i2c";
+		reg = <0x10050000 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <60>;
+		clocks = <&cgu T41_CLK_I2C0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	i2c1: i2c@10051000 {
+		compatible = "ingenic,t41-i2c", "ingenic,x1000-i2c";
+		reg = <0x10051000 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <59>;
+		clocks = <&cgu T41_CLK_I2C1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	i2c2: i2c@10052000 {
+		compatible = "ingenic,t41-i2c", "ingenic,x1000-i2c";
+		reg = <0x10052000 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <58>;
+		clocks = <&cgu T41_CLK_I2C2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	otg_phy: usb-phy@1000003c {
+		compatible = "ingenic,t41-phy";
+		reg = <0x1000003c 0x10>, <0x10060000 0x1000>;
+		reg-names = "cpm", "tuning";
+		ingenic,cpm = <&cgu>;
+		clocks = <&cgu T41_CLK_USBPHY>;
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	dtrng: rng@10072000 {
+		compatible = "ingenic,t41-dtrng", "ingenic,a1-dtrng";
+		reg = <0x10072000 0x100>;
+		interrupt-parent = <&intc>;
+		interrupts = <34>;
+		clocks = <&cgu T41_CLK_DTRNG>;
+		status = "disabled";
+	};
+
+	msc0: mmc@13060000 {
+		compatible = "ingenic,t41-sdhci", "ingenic,a1-sdhci";
+		reg = <0x13060000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <37>;
+		clocks = <&cgu T41_CLK_MSC0>, <&cgu T41_CLK_MPLL>, <&cgu T41_CLK_EXCLK>;
+		clock-names = "mmc", "pll", "ext";
+		ingenic,cgu = <&cgu 0x68>;
+		status = "disabled";
+	};
+
+	msc1: mmc@13070000 {
+		compatible = "ingenic,t41-sdhci", "ingenic,a1-sdhci";
+		reg = <0x13070000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <36>;
+		clocks = <&cgu T41_CLK_MSC1>, <&cgu T41_CLK_MPLL>, <&cgu T41_CLK_EXCLK>;
+		clock-names = "mmc", "pll", "ext";
+		ingenic,cgu = <&cgu 0x6c>;
+		status = "disabled";
+	};
+
+	pdma: dma-controller@13420000 {
+		compatible = "ingenic,t41-dma", "ingenic,a1-dma";
+		reg = <0x13420000 0x400>, <0x13421000 0x40>;
+		interrupt-parent = <&intc>;
+		interrupts = <10>;
+		clocks = <&cgu T41_CLK_PDMA>;
+		#dma-cells = <2>;
+		ingenic,reserved-channels = <0x3>;
+	};
+
+	aes: crypto@13430000 {
+		compatible = "ingenic,t41-aes", "ingenic,a1-aes";
+		reg = <0x13430000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <23>;
+		clocks = <&cgu T41_CLK_AES>;
+		status = "disabled";
+	};
+
+	sfc0: spi@13440000 {
+		compatible = "ingenic,t41-sfc", "ingenic,a1-sfc";
+		reg = <0x13440000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <7>;
+		clocks = <&cgu T41_CLK_SFC0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	sfc1: spi@13450000 {
+		compatible = "ingenic,t41-sfc", "ingenic,a1-sfc";
+		reg = <0x13450000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <19>;
+		clocks = <&cgu T41_CLK_SFC1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	pwm: pwm@13460000 {
+		compatible = "ingenic,t41-pwm", "ingenic,a1-pwm";
+		reg = <0x13460000 0x400>;
+		interrupt-parent = <&intc>;
+		interrupts = <63>;
+		clocks = <&cgu T41_CLK_PWM>;
+		#pwm-cells = <3>;
+		assigned-clocks = <&cgu T41_CLK_PWM>;
+		assigned-clock-rates = <50000000>;
+		status = "disabled";
+	};
+
+	hash: crypto@13480000 {
+		compatible = "ingenic,t41-hash", "ingenic,a1-hash";
+		reg = <0x13480000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <22>;
+		clocks = <&cgu T41_CLK_HASH>;
+		status = "disabled";
+	};
+
+	mac: ethernet@134b0000 {
+		compatible = "ingenic,t41-mac", "ingenic,t23-mac", "snps,dwmac";
+		reg = <0x134b0000 0x2000>;
+		interrupt-parent = <&intc>;
+		interrupts = <55>;
+		clocks = <&cgu T41_CLK_GMAC>, <&cgu T41_CLK_MACPHY>;
+		clock-names = "stmmaceth", "macphy";
+		interrupt-names = "macirq";
+		/* 25 MHz on some chips: the kernel looks it up in the fuses */
+		assigned-clocks = <&cgu T41_CLK_MACPHY>;
+		assigned-clock-rates = <50000000>;
+		mode-reg = <&mac_phy_ctrl>;
+		phy-mode = "rmii";
+		status = "disabled";
+	};
+
+	otg: usb@13500000 {
+		compatible = "ingenic,t41-otg", "ingenic,t23-otg", "snps,dwc2";
+		reg = <0x13500000 0x40000>;
+		interrupt-parent = <&intc>;
+		interrupts = <21>;
+		clocks = <&cgu T41_CLK_OTG>;
+		clock-names = "otg";
+		phys = <&otg_phy>;
+		phy-names = "usb2-phy";
+		dr_mode = "host";
+		status = "disabled";
+	};
+
+	efuse: efuse@13540200 {
+		compatible = "ingenic,t41-efuse", "ingenic,a1-efuse";
+		reg = <0x13540200 0x54>;
+		clocks = <&cgu T41_CLK_EFUSE>;
+	};
+};

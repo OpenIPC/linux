@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+
+#include "t41.dtsi"
+#include "t41-openipc.dtsi"
+
+/ {
+	model = "Ingenic T41 OpenIPC camera";
+	compatible = "openipc,t41", "ingenic,t41";
+};
+
+&msc0 {
+	cd-gpios = <&gpb 26 GPIO_ACTIVE_LOW>;
+};
+
+&pinctrl {
+	pins_uart1: uart1 {
+		function = "uart1";
+		groups = "uart1-data";
+		bias-disable;
+	};
+
+	pins_i2c0: i2c0 {
+		function = "i2c0";
+		groups = "i2c0-data";
+		bias-disable;
+	};
+};
