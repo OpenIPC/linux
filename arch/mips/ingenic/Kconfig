@@ -64,6 +64,15 @@ config INGENIC_T_CAMERA
 
 endchoice
 
+config CPU_XBURST_MXU
+	bool "MXU2 and MXU3 vector instructions in user programs"
+	depends on INGENIC_T_CAMERA || INGENIC_T41_CAMERA
+	default y
+	help
+	  Lets programs use the vector unit of the XBurst cores. The media
+	  libraries of T10 to T41 need it. Costs about 600 bytes for each
+	  task that uses it on T10 to T31, 4 KiB on T40 and T41.
+
 config MACH_JZ4725B
 	bool
 	select SYS_HAS_CPU_MIPS32_R1

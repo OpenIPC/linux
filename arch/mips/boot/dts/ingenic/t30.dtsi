@@ -353,7 +353,6 @@
 			interrupts = <18>;
 			clocks = <&cgu CLK_SADC>;
 			clock-names = "sadc";
-			status = "disabled";
 		};
 
 		ost: timer@12000000 {

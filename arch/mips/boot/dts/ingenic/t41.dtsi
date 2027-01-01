@@ -303,6 +303,15 @@
 		status = "disabled";
 	};
 
+	sadc: adc@10070000 {
+		compatible = "ingenic,t41-sadc";
+		reg = <0x10070000 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <18>;
+		clocks = <&cgu T41_CLK_SADC>;
+		clock-names = "sadc";
+	};
+
 	msc0: mmc@13060000 {
 		compatible = "ingenic,t41-sdhci", "ingenic,a1-sdhci";
 		reg = <0x13060000 0x10000>;
