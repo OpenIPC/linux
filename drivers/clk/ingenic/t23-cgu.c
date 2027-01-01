@@ -731,6 +731,17 @@ static const struct t_cgu_change t21_cgu_changes[] __initconst = {
 		.parents = { CLK_EXT, -1, -1, -1 },
 		.custom = { &t21_pll_ops },
 	} },
+	/* The controllers also have a common gate, which nothing else opens */
+	{ CLK_MSC0, {
+		"msc0", CGU_CLK_GATE,
+		.parents = { CLK_MSC, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 4 },
+	} },
+	{ CLK_MSC1, {
+		"msc1", CGU_CLK_GATE,
+		.parents = { CLK_MSC, -1, -1, -1 },
+		.gate = { CPM_CLKGR, 5 },
+	} },
 	{ CLK_DMIC },
 	{ CLK_CSI },
 };
