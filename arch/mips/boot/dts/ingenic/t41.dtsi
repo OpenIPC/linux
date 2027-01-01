@@ -334,6 +334,15 @@
 		clock-names = "ipu";
 	};
 
+	drawbox: drawbox@130d0000 {
+		compatible = "ingenic,t41-drawbox", "ingenic,t40-drawbox";
+		reg = <0x130d0000 0x10000>;
+		interrupt-parent = <&intc>;
+		interrupts = <42>;
+		clocks = <&cgu T41_CLK_DRAWBOX>;
+		clock-names = "drawbox";
+	};
+
 	jpeg: video-codec@13280000 {
 		compatible = "ingenic,t41-jpeg";
 		reg = <0x13280000 0x40000>, <0x13200000 0x1000>;

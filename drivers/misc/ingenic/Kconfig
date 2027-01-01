@@ -30,4 +30,13 @@ config INGENIC_IPU_OSD
 	  Draws the texts, pictures and rectangles of the media libraries'
 	  OSD on a frame, and converts frames to BGRA, HSV and NV21.
 
+config INGENIC_DBOX
+	bool "2D unit that draws boxes (/dev/dbox)"
+	depends on INGENIC_T41_CAMERA
+	default y
+	select INGENIC_BLIT
+	help
+	  Draws the lines and frames of the media libraries' OSD on T40 and
+	  T41.
+
 endif
