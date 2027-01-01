@@ -157,7 +157,7 @@ static void isp_ae_step(struct gm_isp210 *isp, u32 mean, bool auto_exposure,
 	u32 max_lines = isp->sensor_lines->maximum;
 	u32 max_gain = isp->sensor_gain->maximum;
 	u32 digital = isp->digital_gain;
-	u32 ratio, half_cycle;
+	u32 ratio, half_cycle, whole;
 	u64 wanted;
 	int ret;
 
@@ -169,13 +169,17 @@ static void isp_ae_step(struct gm_isp210 *isp, u32 mean, bool auto_exposure,
 		u32 rest = auto_gain ? 16 * ISP_DIGITAL_UNITY : isp_sensor_gain(gain) * digital;
 
 		lines = clamp_t(u64, div_u64(wanted, rest), 1, max_lines);
-		/* mains light flickers twice a cycle; gain makes up for the rounding */
+		/*
+		 * Mains light flickers twice a cycle, so expose for whole
+		 * half-cycles, or nearly, where gain can make up for it.
+		 */
 		half_cycle = isp->mains->cur.val == V4L2_CID_POWER_LINE_FREQUENCY_50HZ ?
 			     isp->line_rate / 100 : isp->line_rate / 120;
-		if (auto_gain &&
+		whole = rounddown(lines + half_cycle / 32, half_cycle);
+		if (auto_gain && whole && whole < lines &&
 		    isp->mains->cur.val != V4L2_CID_POWER_LINE_FREQUENCY_DISABLED &&
-		    lines >= half_cycle && lines < max_lines)
-			lines = rounddown(lines, half_cycle);
+		    (u64)whole * isp_sensor_gain(max_gain) * 2 * ISP_DIGITAL_UNITY >= wanted)
+			lines = whole;
 	}
 	if (auto_gain) {
 		for (gain = max_gain; gain; gain--)
