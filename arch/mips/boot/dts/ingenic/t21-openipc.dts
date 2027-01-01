@@ -20,3 +20,8 @@
 &msc0 {
 	cd-gpios = <&gpb 20 GPIO_ACTIVE_LOW>;
 };
+
+/* the image sensor: its clock comes from the camera pin */
+&i2c0 {
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
+};
