@@ -248,21 +248,30 @@ static void isp_ae_update(struct gm_isp210 *isp, const u8 *windows)
 static irqreturn_t isp_ae_irq(int irq, void *data)
 {
 	struct gm_isp210 *isp = data;
-	unsigned int bank, value;
+	const u8 *newest = NULL;
+	u32 value, done = 0;
+	unsigned int i;
 
 	regmap_read(isp->regs, ISP_INTERRUPT, &value);
 	if (!(value & ISP_AE_INTERRUPT))
 		return IRQ_NONE;
 	regmap_write(isp->regs, ISP_INTERRUPT, ISP_AE_INTERRUPT);
 	regmap_read(isp->regs, ISP_READY, &value);
-	for (bank = 0; bank < 2; bank++) {
-		if ((value & ISP_AE_READY(bank)) != ISP_AE_READY(bank))
+	for (i = 0; i < 2; i++) {
+		const u8 *bank = isp->ae + i * ISP_AE_BYTES;
+
+		if ((value & ISP_AE_READY(i)) != ISP_AE_READY(i))
 			continue;
-		/* a frame number comes first */
-		isp_ae_update(isp, isp->ae + bank * ISP_AE_BYTES + 4);
-		/* the ISP doesn't write to it before this */
-		regmap_write(isp->regs, ISP_READY, ISP_AE_READY(bank));
+		done |= ISP_AE_READY(i);
+		/* both, when this runs late; they start with a frame number */
+		if (!newest || (s16)(get_unaligned_le16(bank) -
+				     get_unaligned_le16(newest)) > 0)
+			newest = bank;
 	}
+	if (newest)
+		isp_ae_update(isp, newest + 4);
+	/* the ISP doesn't write to them before this */
+	regmap_write(isp->regs, ISP_READY, done);
 	return IRQ_HANDLED;
 }
 
