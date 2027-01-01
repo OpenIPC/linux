@@ -742,8 +742,8 @@ static int motor_probe(struct platform_device *pdev)
 	spin_lock_init(&mdev->lock);
 	init_completion(&mdev->completion);
 
-	hrtimer_init(&mdev->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	mdev->timer.function = motor_timer_callback;
+	hrtimer_setup(&mdev->timer, motor_timer_callback, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 	mdev->step_interval = ktime_set(0, div_u64(1000000000ULL, mdev->pan_speed));
 
 	for (i = 0; i < 2; i++) {

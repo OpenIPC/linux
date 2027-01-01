@@ -1086,10 +1086,9 @@ static int jz4740_mmc_probe(struct platform_device* pdev)
 
 	if (host->version >= JZ_MMC_T23) {
 		host->clk_gate = devm_clk_get_optional_enabled(&pdev->dev, "gate");
-		if (IS_ERR(host->clk_gate)) {
-			ret = PTR_ERR(host->clk_gate);
-			goto err_free_host;
-		}
+		if (IS_ERR(host->clk_gate))
+			return dev_err_probe(&pdev->dev, PTR_ERR(host->clk_gate),
+					     "Failed to get gate clock\n");
 	}
 
 	host->base = devm_platform_get_and_ioremap_resource(pdev, 0, &host->mem_res);

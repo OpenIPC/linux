@@ -349,4 +349,4 @@ module_platform_driver(helix_driver);
 MODULE_DESCRIPTION("Ingenic T23 Helix Video Encoder");
 MODULE_AUTHOR("Difan Zhang");
 MODULE_LICENSE("GPL");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");

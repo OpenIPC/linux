@@ -400,4 +400,4 @@ MODULE_AUTHOR("Ingenic Semiconductor");
 MODULE_AUTHOR("Difan Zhang");
 MODULE_DESCRIPTION("Ingenic T23 Video Processor Subsystem Driver");
 MODULE_LICENSE("GPL");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");

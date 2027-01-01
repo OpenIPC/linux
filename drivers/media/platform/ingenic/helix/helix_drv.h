@@ -138,6 +138,11 @@ struct helix_ctx {
 	u32			gop_count;
 };
 
+static inline struct helix_ctx *file_to_helix_ctx(struct file *file)
+{
+	return container_of(file_to_v4l2_fh(file), struct helix_ctx, fh);
+}
+
 /* CP0 Config7 VPU enable/disable hardware controls */
 static inline void helix_cp0_config7_enable(void)
 {
@@ -190,8 +195,8 @@ extern const struct v4l2_ioctl_ops helix_v4l2_ioctl_ops;
 extern const struct v4l2_file_operations helix_v4l2_fops;
 extern const struct v4l2_m2m_ops helix_m2m_ops;
 
-int helix_v4l2_init_ctx(struct helix_ctx *ctx);
-void helix_v4l2_cleanup_ctx(struct helix_ctx *ctx);
+int helix_v4l2_init_ctx(struct helix_ctx *ctx, struct file *file);
+void helix_v4l2_cleanup_ctx(struct helix_ctx *ctx, struct file *file);
 
 int helix_get_dma(struct helix_dev *hdev, bool need_scratch);
 int helix_ensure_input_dma(struct helix_dev *hdev, size_t input_size);

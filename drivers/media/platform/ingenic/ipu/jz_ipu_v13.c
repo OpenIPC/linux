@@ -68,9 +68,9 @@ struct ipu_ctx {
 	atomic_t abort;
 };
 
-static struct ipu_ctx *fh_to_ctx(void *fh)
+static struct ipu_ctx *file_to_ctx(struct file *file)
 {
-	return container_of(fh, struct ipu_ctx, fh);
+	return container_of(file_to_v4l2_fh(file), struct ipu_ctx, fh);
 }
 
 static int ipu_s_ctrl(struct v4l2_ctrl *ctrl)
@@ -246,13 +246,13 @@ static int ipu_enum_fmt(struct file *file, void *priv,
 
 static int ipu_get_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	f->fmt.pix = *ipu_format(fh_to_ctx(priv), f->type);
+	f->fmt.pix = *ipu_format(file_to_ctx(file), f->type);
 	return 0;
 }
 
 static int ipu_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct ipu_ctx *ctx = fh_to_ctx(priv);
+	struct ipu_ctx *ctx = file_to_ctx(file);
 	u32 fourcc = f->fmt.pix.pixelformat;
 	u32 colorspace = f->fmt.pix.colorspace;
 	u32 xfer_func = f->fmt.pix.xfer_func;
@@ -310,7 +310,7 @@ static int ipu_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 
 static int ipu_set_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct ipu_ctx *ctx = fh_to_ctx(priv);
+	struct ipu_ctx *ctx = file_to_ctx(file);
 	struct v4l2_m2m_ctx *m2m = ctx->fh.m2m_ctx;
 
 	if (vb2_is_busy(v4l2_m2m_get_src_vq(m2m)) ||
@@ -340,7 +340,7 @@ static int ipu_set_fmt(struct file *file, void *priv, struct v4l2_format *f)
 static int ipu_g_selection(struct file *file, void *priv,
 			   struct v4l2_selection *s)
 {
-	struct ipu_ctx *ctx = fh_to_ctx(priv);
+	struct ipu_ctx *ctx = file_to_ctx(file);
 
 	if (s->type == V4L2_BUF_TYPE_VIDEO_OUTPUT) {
 		switch (s->target) {
@@ -385,7 +385,7 @@ static int ipu_g_selection(struct file *file, void *priv,
 static int ipu_s_selection(struct file *file, void *priv,
 			   struct v4l2_selection *s)
 {
-	struct ipu_ctx *ctx = fh_to_ctx(priv);
+	struct ipu_ctx *ctx = file_to_ctx(file);
 	struct v4l2_m2m_ctx *m2m = ctx->fh.m2m_ctx;
 
 	/* A running job reads the geometry without the device lock. */
@@ -525,8 +525,6 @@ static const struct vb2_ops ipu_queue_ops = {
 	.buf_queue = ipu_buf_queue,
 	.start_streaming = ipu_start_streaming,
 	.stop_streaming = ipu_stop_streaming,
-	.wait_prepare = vb2_ops_wait_prepare,
-	.wait_finish = vb2_ops_wait_finish,
 };
 
 static int ipu_queue_init(void *priv, struct vb2_queue *src,
@@ -716,7 +714,7 @@ finish:
 				      state == VB2_BUF_STATE_DONE ?
 				      ctx->dst.sizeimage : 0);
 	if (src && dst) {
-		v4l2_m2m_buf_copy_metadata(src, dst, true);
+		v4l2_m2m_buf_copy_metadata(src, dst);
 		src->sequence = ctx->src_sequence++;
 		dst->sequence = ctx->dst_sequence++;
 	}
@@ -818,7 +816,6 @@ static int ipu_open(struct file *file)
 
 	v4l2_fh_init(&ctx->fh, ipu->video);
 	ctx->fh.ctrl_handler = &ctx->ctrl_handler;
-	file->private_data = &ctx->fh;
 	ctx->fh.m2m_ctx = v4l2_m2m_ctx_init(ipu->m2m, ctx, ipu_queue_init);
 	if (IS_ERR(ctx->fh.m2m_ctx)) {
 		ret = PTR_ERR(ctx->fh.m2m_ctx);
@@ -830,7 +827,7 @@ static int ipu_open(struct file *file)
 	v4l2_ctrl_handler_setup(&ctx->ctrl_handler);
 	kref_get(&ipu->ref);
 	list_add_tail(&ctx->list, &ipu->contexts);
-	v4l2_fh_add(&ctx->fh);
+	v4l2_fh_add(&ctx->fh, file);
 	ret = 0;
 unlock:
 	mutex_unlock(&ipu->lock);
@@ -839,7 +836,7 @@ unlock:
 
 static int ipu_release(struct file *file)
 {
-	struct ipu_ctx *ctx = fh_to_ctx(file->private_data);
+	struct ipu_ctx *ctx = file_to_ctx(file);
 	struct ipu_dev *ipu = ctx->ipu;
 
 	mutex_lock(&ipu->lock);
@@ -848,7 +845,7 @@ static int ipu_release(struct file *file)
 	v4l2_m2m_ctx_release(ctx->fh.m2m_ctx);
 	v4l2_ctrl_handler_free(&ctx->ctrl_handler);
 	list_del(&ctx->list);
-	v4l2_fh_del(&ctx->fh);
+	v4l2_fh_del(&ctx->fh, file);
 	v4l2_fh_exit(&ctx->fh);
 	mutex_unlock(&ipu->lock);
 	kfree(ctx);
@@ -1072,4 +1069,4 @@ module_platform_driver(ipu_driver);
 MODULE_DESCRIPTION("Ingenic T23 IPU V4L2 mem2mem converter");
 MODULE_AUTHOR("Difan Zhang");
 MODULE_LICENSE("GPL");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");

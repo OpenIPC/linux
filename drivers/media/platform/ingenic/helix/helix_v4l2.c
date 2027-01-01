@@ -308,8 +308,6 @@ static const struct vb2_ops helix_qops = {
 	.buf_queue	= helix_buf_queue,
 	.start_streaming = helix_start_streaming,
 	.stop_streaming = helix_stop_streaming,
-	.wait_prepare	= vb2_ops_wait_prepare,
-	.wait_finish	= vb2_ops_wait_finish,
 };
 
 static int helix_queue_init(void *priv, struct vb2_queue *src_vq,
@@ -822,7 +820,7 @@ const struct v4l2_m2m_ops helix_m2m_ops = {
 static int vidioc_querycap(struct file *file, void *priv,
 			   struct v4l2_capability *cap)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	struct helix_dev *hdev = ctx->hdev;
 
 	strscpy(cap->driver, HELIX_NAME, sizeof(cap->driver));
@@ -871,7 +869,7 @@ static int vidioc_enum_fmt_vid_cap(struct file *file, void *priv,
 
 static int vidioc_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	struct vb2_queue *vq;
 
 	vq = v4l2_m2m_get_vq(ctx->m2m_ctx, f->type);
@@ -950,7 +948,7 @@ static const struct v4l2_ctrl_ops helix_ctrl_ops = {
 static int vidioc_g_parm(struct file *file, void *priv,
 			 struct v4l2_streamparm *a)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 
 	if (a->type != V4L2_BUF_TYPE_VIDEO_OUTPUT)
 		return -EINVAL;
@@ -965,7 +963,7 @@ static int vidioc_g_parm(struct file *file, void *priv,
 static int vidioc_s_parm(struct file *file, void *priv,
 			 struct v4l2_streamparm *a)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	struct v4l2_fract *tpf = &a->parm.output.timeperframe;
 
 	if (a->type != V4L2_BUF_TYPE_VIDEO_OUTPUT)
@@ -1006,7 +1004,7 @@ static int vidioc_enum_framesizes(struct file *file, void *priv,
 static int vidioc_g_selection(struct file *file, void *priv,
 			      struct v4l2_selection *s)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 
 	if (s->type != V4L2_BUF_TYPE_VIDEO_OUTPUT)
 		return -EINVAL;
@@ -1050,7 +1048,7 @@ static u32 helix_calc_dst_sizeimage(u32 fourcc, u32 width, u32 height,
 static int vidioc_s_selection(struct file *file, void *priv,
 			      struct v4l2_selection *s)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 
 	if (s->type != V4L2_BUF_TYPE_VIDEO_OUTPUT)
 		return -EINVAL;
@@ -1100,7 +1098,7 @@ static void helix_sanitize_colorspace(u32 fourcc, u32 *colorspace,
 
 static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	const struct helix_fmt *fmt;
 	u32 req_size = f->fmt.pix.sizeimage;
 	u32 colorspace = f->fmt.pix.colorspace;
@@ -1160,7 +1158,7 @@ static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 
 static int vidioc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	struct vb2_queue *vq;
 	int ret;
 
@@ -1202,7 +1200,7 @@ static int vidioc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 static int helix_encoder_cmd(struct file *file, void *priv,
 			     struct v4l2_encoder_cmd *ec)
 {
-	struct helix_ctx *ctx = priv;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	int ret;
 
 	ret = v4l2_m2m_ioctl_try_encoder_cmd(file, priv, ec);
@@ -1302,9 +1300,8 @@ static int helix_v4l2_open(struct file *file)
 
 	BUILD_BUG_ON(offsetof(struct helix_ctx, fh) != 0);
 	ctx->hdev = hdev;
-	file->private_data = &ctx->fh;
 
-	ret = helix_v4l2_init_ctx(ctx);
+	ret = helix_v4l2_init_ctx(ctx, file);
 	if (ret) {
 		kfree(ctx);
 		mutex_unlock(&hdev->dev_mutex);
@@ -1317,7 +1314,7 @@ static int helix_v4l2_open(struct file *file)
 		mutex_unlock(&hdev->hw_lock);
 		if (ret) {
 			helix_cp0_config7_disable();
-			helix_v4l2_cleanup_ctx(ctx);
+			helix_v4l2_cleanup_ctx(ctx, file);
 			kfree(ctx);
 			mutex_unlock(&hdev->dev_mutex);
 			return ret;
@@ -1331,7 +1328,7 @@ static int helix_v4l2_open(struct file *file)
 
 static int helix_v4l2_release(struct file *file)
 {
-	struct helix_ctx *ctx = file->private_data;
+	struct helix_ctx *ctx = file_to_helix_ctx(file);
 	struct helix_dev *hdev = ctx->hdev;
 
 	WRITE_ONCE(ctx->stopping, true);
@@ -1343,7 +1340,7 @@ static int helix_v4l2_release(struct file *file)
 		helix_cp0_config7_disable();
 	mutex_unlock(&hdev->dev_mutex);
 
-	helix_v4l2_cleanup_ctx(ctx);
+	helix_v4l2_cleanup_ctx(ctx, file);
 	kfree(ctx);
 
 	return 0;
@@ -1358,18 +1355,18 @@ const struct v4l2_file_operations helix_v4l2_fops = {
 	.mmap		= v4l2_m2m_fop_mmap,
 };
 
-int helix_v4l2_init_ctx(struct helix_ctx *ctx)
+int helix_v4l2_init_ctx(struct helix_ctx *ctx, struct file *file)
 {
 	struct helix_dev *hdev = ctx->hdev;
 	int ret;
 
 	v4l2_fh_init(&ctx->fh, &hdev->vfd);
-	v4l2_fh_add(&ctx->fh);
+	v4l2_fh_add(&ctx->fh, file);
 
 	ctx->m2m_ctx = v4l2_m2m_ctx_init(hdev->m2m_dev, ctx, helix_queue_init);
 	if (IS_ERR(ctx->m2m_ctx)) {
 		ret = PTR_ERR(ctx->m2m_ctx);
-		v4l2_fh_del(&ctx->fh);
+		v4l2_fh_del(&ctx->fh, file);
 		v4l2_fh_exit(&ctx->fh);
 		return ret;
 	}
@@ -1447,7 +1444,7 @@ int helix_v4l2_init_ctx(struct helix_ctx *ctx)
 		ret = ctx->hdl.error;
 		v4l2_ctrl_handler_free(&ctx->hdl);
 		v4l2_m2m_ctx_release(ctx->m2m_ctx);
-		v4l2_fh_del(&ctx->fh);
+		v4l2_fh_del(&ctx->fh, file);
 		v4l2_fh_exit(&ctx->fh);
 		return ret;
 	}
@@ -1489,13 +1486,13 @@ int helix_v4l2_init_ctx(struct helix_ctx *ctx)
 	return 0;
 }
 
-void helix_v4l2_cleanup_ctx(struct helix_ctx *ctx)
+void helix_v4l2_cleanup_ctx(struct helix_ctx *ctx, struct file *file)
 {
 	mutex_lock(&ctx->hdev->hw_lock);
 	helix_release_h264_dma(ctx);
 	mutex_unlock(&ctx->hdev->hw_lock);
 	v4l2_ctrl_handler_free(&ctx->hdl);
 	v4l2_m2m_ctx_release(ctx->m2m_ctx);
-	v4l2_fh_del(&ctx->fh);
+	v4l2_fh_del(&ctx->fh, file);
 	v4l2_fh_exit(&ctx->fh);
 }

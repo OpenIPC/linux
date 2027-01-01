@@ -426,8 +426,6 @@ static const struct vb2_ops t23_osd_vb2_ops = {
 	.buf_queue = t23_osd_buf_queue,
 	.start_streaming = t23_osd_start_streaming,
 	.stop_streaming = t23_osd_stop_streaming,
-	.wait_prepare = vb2_ops_wait_prepare,
-	.wait_finish = vb2_ops_wait_finish,
 };
 
 static int t23_osd_querycap(struct file *file, void *fh,

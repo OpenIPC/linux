@@ -1950,8 +1950,6 @@ static const struct vb2_ops t23_vb2_ops = {
 	.buf_queue = t23_buf_queue,
 	.start_streaming = t23_start_streaming,
 	.stop_streaming = t23_stop_streaming,
-	.wait_prepare = vb2_ops_wait_prepare,
-	.wait_finish = vb2_ops_wait_finish,
 };
 
 static int t23_sub_querycap(struct file *file, void *priv,

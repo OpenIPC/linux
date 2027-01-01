@@ -373,7 +373,7 @@ static int t23_playback_volume_get(struct snd_kcontrol *kcontrol,
 				   struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 
 	mutex_lock(&codec->lock);
@@ -386,7 +386,7 @@ static int t23_playback_volume_put(struct snd_kcontrol *kcontrol,
 				   struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 	long volume = ucontrol->value.integer.value[0];
 	int ret = 0;
@@ -412,7 +412,7 @@ static int t23_playback_switch_get(struct snd_kcontrol *kcontrol,
 				   struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 
 	mutex_lock(&codec->lock);
@@ -425,7 +425,7 @@ static int t23_playback_switch_put(struct snd_kcontrol *kcontrol,
 				   struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 	unsigned int val = !!ucontrol->value.integer.value[0];
 	int ret = 0;
@@ -453,7 +453,7 @@ static int t23_capture_volume_get(struct snd_kcontrol *kcontrol,
 				  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 
 	mutex_lock(&codec->lock);
@@ -466,7 +466,7 @@ static int t23_capture_volume_put(struct snd_kcontrol *kcontrol,
 				  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 	long volume = ucontrol->value.integer.value[0];
 	int ret = 0;
@@ -496,7 +496,7 @@ static int t23_capture_switch_get(struct snd_kcontrol *kcontrol,
 				  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 
 	mutex_lock(&codec->lock);
@@ -509,7 +509,7 @@ static int t23_capture_switch_put(struct snd_kcontrol *kcontrol,
 				  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 	unsigned int val = !!ucontrol->value.integer.value[0];
 	int ret = 0;
@@ -531,7 +531,7 @@ static int t23_hpf_switch_get(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 
 	mutex_lock(&codec->lock);
@@ -544,7 +544,7 @@ static int t23_hpf_switch_put(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-		snd_soc_kcontrol_component(kcontrol);
+		snd_kcontrol_chip(kcontrol);
 	struct t23_codec *codec = snd_soc_component_get_drvdata(component);
 	unsigned int val = !!ucontrol->value.integer.value[0];
 	int ret = 0;
@@ -607,7 +607,7 @@ static int t23_codec_set_bias_level(struct snd_soc_component *component,
 	case SND_SOC_BIAS_PREPARE:
 		break;
 	case SND_SOC_BIAS_STANDBY:
-		if (snd_soc_component_get_bias_level(component) == SND_SOC_BIAS_OFF)
+		if (snd_soc_dapm_get_bias_level(snd_soc_component_to_dapm(component)) == SND_SOC_BIAS_OFF)
 			return t23_codec_hw_init(codec);
 		break;
 	case SND_SOC_BIAS_OFF:
