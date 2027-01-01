@@ -43,6 +43,7 @@
 #include <asm/stacktrace.h>
 
 #include <mxu.h>
+#include <asm/cop2.h>
 
 #ifdef CONFIG_HOTPLUG_CPU
 void arch_cpu_idle_dead(void)
@@ -61,15 +62,18 @@ void start_thread(struct pt_regs * regs, unsigned long pc, unsigned long sp)
 	unsigned long status;
 
 	/* New thread loses kernel privileges. */
-	status = regs->cp0_status & ~(ST0_CU0|ST0_CU1|ST0_FR|KU_MASK);
+	status = regs->cp0_status & ~(ST0_CU0|ST0_CU1|ST0_CU2|ST0_FR|KU_MASK);
 	status |= KU_USER;
 	regs->cp0_status = status;
+	barrier();
 	clear_used_math();
 	clear_fpu_owner();
 	if (cpu_has_dsp)
 		__init_dsp();
 	if (cpu_has_mxu)
 		__init_mxu();
+	/* After CU2 is clear: a switch would save the old registers again. */
+	cop2_flush();
 	regs->cp0_epc = pc;
 	regs->regs[29] = sp;
 }
@@ -102,6 +106,8 @@ int copy_thread(unsigned long clone_flags, unsigned long usp,
 
 	if (cpu_has_mxu)
 		save_mxu(p);
+
+	cop2_fork(p);
 
 	preempt_enable();
 
@@ -141,7 +147,13 @@ int copy_thread(unsigned long clone_flags, unsigned long usp,
 	 * New tasks lose permission to use the fpu. This accelerates context
 	 * switching for most programs since they don't use the fpu.
 	 */
-	childregs->cp0_status &= ~(ST0_CU2|ST0_CU1);
+	childregs->cp0_status &= ~ST0_CU1;
+	/*
+	 * With cop2 the child keeps CU2, and its first switch in loads the
+	 * registers cop2_fork() has copied.
+	 */
+	if (!cop2_present)
+		childregs->cp0_status &= ~ST0_CU2;
 
 #ifdef CONFIG_MIPS_MT_SMTC
 	/*
