@@ -726,7 +726,6 @@ static enum dma_status jz4780_dma_tx_status(struct dma_chan *chan,
 	dma_cookie_t cookie, struct dma_tx_state *txstate)
 {
 	struct jz4780_dma_chan *jzchan = to_jz4780_dma_chan(chan);
-	struct jz4780_dma_dev *jzdma = jz4780_dma_chan_parent(jzchan);
 	struct virt_dma_desc *vdesc;
 	enum dma_status status;
 	unsigned long flags;
