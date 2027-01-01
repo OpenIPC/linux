@@ -20,12 +20,14 @@
 &i2c1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pins_i2c1>;
+	clock-frequency = <100000>;
 	status = "okay";
 };
 
 &i2c3 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pins_i2c3>;
+	clock-frequency = <100000>;
 	status = "okay";
 };
 
