@@ -25,6 +25,7 @@
 #include <linux/tracehook.h>
 
 #include <asm/abi.h>
+#include <asm/cop2.h>
 #include <asm/asm.h>
 #include <linux/bitops.h>
 #include <asm/cacheflush.h>
@@ -63,8 +64,39 @@ struct rt_sigframe {
 };
 
 /*
+ * Set in sc_used_math when the cop2 registers follow the frame. Bit 0 is the
+ * FPU's.
+ */
+#define SC_USED_COP2	0x8
+
+/*
  * Helper routines
  */
+static int setup_cop2(struct pt_regs *regs, struct sigcontext __user *sc,
+		      void __user *buf)
+{
+	unsigned int used;
+	int err;
+
+	if (!cop2_sigframe_size(regs))
+		return 0;
+
+	err = __get_user(used, &sc->sc_used_math);
+	err |= __put_user(used | SC_USED_COP2, &sc->sc_used_math);
+	err |= cop2_save_sigframe(regs, buf);
+	return err;
+}
+
+static int restore_cop2(struct pt_regs *regs, struct sigcontext __user *sc,
+			void __user *buf)
+{
+	unsigned int used;
+
+	if (__get_user(used, &sc->sc_used_math))
+		return -EFAULT;
+	return cop2_restore_sigframe(regs, used & SC_USED_COP2 ? buf : NULL);
+}
+
 static int protected_save_fp_context(struct sigcontext __user *sc)
 {
 	int err;
@@ -219,6 +251,7 @@ int restore_sigcontext(struct pt_regs *regs, struct sigcontext __user *sc)
 		err |= __get_user(regs->regs[i], &sc->sc_regs[i]);
 
 	err |= __get_user(used_math, &sc->sc_used_math);
+	used_math &= ~SC_USED_COP2;
 	conditional_used_math(used_math);
 
 	if (used_math) {
@@ -322,6 +355,9 @@ asmlinkage void sys_sigreturn(nabi_no_regargs struct pt_regs regs)
 
 	set_current_blocked(&blocked);
 
+	if (restore_cop2(&regs, &frame->sf_sc, frame + 1))
+		goto badframe;
+
 	sig = restore_sigcontext(&regs, &frame->sf_sc);
 	if (sig < 0)
 		goto badframe;
@@ -357,6 +393,9 @@ asmlinkage void sys_rt_sigreturn(nabi_no_regargs struct pt_regs regs)
 
 	set_current_blocked(&set);
 
+	if (restore_cop2(&regs, &frame->rs_uc.uc_mcontext, frame + 1))
+		goto badframe;
+
 	sig = restore_sigcontext(&regs, &frame->rs_uc.uc_mcontext);
 	if (sig < 0)
 		goto badframe;
@@ -385,13 +424,15 @@ static int setup_frame(void *sig_return, struct k_sigaction *ka,
 		       struct pt_regs *regs, int signr, sigset_t *set)
 {
 	struct sigframe __user *frame;
+	size_t size = sizeof(*frame) + cop2_sigframe_size(regs);
 	int err = 0;
 
-	frame = get_sigframe(ka, regs, sizeof(*frame));
-	if (!access_ok(VERIFY_WRITE, frame, sizeof (*frame)))
+	frame = get_sigframe(ka, regs, size);
+	if (!access_ok(VERIFY_WRITE, frame, size))
 		goto give_sigsegv;
 
 	err |= setup_sigcontext(regs, &frame->sf_sc);
+	err |= setup_cop2(regs, &frame->sf_sc, frame + 1);
 	err |= __copy_to_user(&frame->sf_mask, set, sizeof(*set));
 	if (err)
 		goto give_sigsegv;
@@ -429,10 +470,11 @@ static int setup_rt_frame(void *sig_return, struct k_sigaction *ka,
 			  siginfo_t *info)
 {
 	struct rt_sigframe __user *frame;
+	size_t size = sizeof(*frame) + cop2_sigframe_size(regs);
 	int err = 0;
 
-	frame = get_sigframe(ka, regs, sizeof(*frame));
-	if (!access_ok(VERIFY_WRITE, frame, sizeof (*frame)))
+	frame = get_sigframe(ka, regs, size);
+	if (!access_ok(VERIFY_WRITE, frame, size))
 		goto give_sigsegv;
 
 	/* Create siginfo.  */
@@ -443,6 +485,7 @@ static int setup_rt_frame(void *sig_return, struct k_sigaction *ka,
 	err |= __put_user(NULL, &frame->rs_uc.uc_link);
 	err |= __save_altstack(&frame->rs_uc.uc_stack, regs->regs[29]);
 	err |= setup_sigcontext(regs, &frame->rs_uc.uc_mcontext);
+	err |= setup_cop2(regs, &frame->rs_uc.uc_mcontext, frame + 1);
 	err |= __copy_to_user(&frame->rs_uc.uc_sigmask, set, sizeof(*set));
 
 	if (err)

@@ -22,6 +22,7 @@
 #include <linux/notifier.h>
 #include <linux/sched.h>
 #include <linux/string.h>
+#include <linux/uaccess.h>
 #include <asm/addrspace.h>
 #include <asm/cop2.h>
 #include <asm/hazards.h>
@@ -43,6 +44,13 @@
 #define LA1Q_ALL	MXU2_ALL("0x70200014")	/* la1q $vr<n>, n * 16($1) */
 #define CFCMXU_CSR	".word	0x4bc10ffd\n"	/* cfcmxu $1, $31 */
 #define CTCMXU_CSR	".word	0x4bc10ffc\n"	/* ctcmxu $1, $31 */
+
+/*
+ * The exception causes in the control register, in the place FCSR has them.
+ * Writing one back with its enable bit set raises the exception again, in the
+ * kernel this time, so they are not restored.
+ */
+#define MXU2_CSR_CAUSE	0x0003f000
 
 /* Both are called with Status.CU2 set. */
 void xburst_cop2_save(struct xburst_cop2_state *cp2)
@@ -71,7 +79,101 @@ void xburst_cop2_restore(struct xburst_cop2_state *cp2)
 	"	move	$1, %1\n"
 	LA1Q_ALL
 	"	.set	pop\n"
-	: : "r" (cp2->mxu_csr), "r" (cp2->vr) : "memory");
+	: : "r" (cp2->mxu_csr & ~MXU2_CSR_CAUSE), "r" (cp2->vr) : "memory");
+}
+
+/*
+ * A task has CU2 in its saved Status from its first MXU2 instruction on. Until
+ * then its thread.cp2 is zeros.
+ */
+static bool mxu2_used(struct pt_regs *regs)
+{
+	return regs->cp0_status & ST0_CU2;
+}
+
+/* The registers of the current task are in the unit, not in thread.cp2. */
+static void mxu2_read(struct xburst_cop2_state *cp2)
+{
+	unsigned long flags;
+	unsigned int old;
+
+	local_irq_save(flags);
+	old = read_c0_status();
+	write_c0_status(old | ST0_CU2);
+	back_to_back_c0_hazard();
+	xburst_cop2_save(cp2);
+	write_c0_status(old);
+	back_to_back_c0_hazard();
+	local_irq_restore(flags);
+}
+
+/* Give the unit to the current task. False if the core has none. */
+static bool mxu2_load(struct pt_regs *regs)
+{
+	unsigned long flags;
+	unsigned int old;
+	bool present;
+
+	local_irq_save(flags);
+	old = read_c0_status();
+	write_c0_status(old | ST0_CU2);
+	back_to_back_c0_hazard();
+	/* The bit does not hold a 1 in a core without the unit (T23N). */
+	present = read_c0_status() & ST0_CU2;
+	if (present) {
+		xburst_cop2_restore(&current->thread.cp2);
+		regs->cp0_status |= ST0_CU2;
+	}
+	write_c0_status(old);
+	back_to_back_c0_hazard();
+	local_irq_restore(flags);
+
+	return present;
+}
+
+void xburst_cop2_fork(struct task_struct *child)
+{
+	if (mxu2_used(current_pt_regs()))
+		mxu2_read(&child->thread.cp2);
+}
+
+void xburst_cop2_flush(void)
+{
+	memset(&current->thread.cp2, 0, sizeof(current->thread.cp2));
+}
+
+/* A program that does not use MXU2 gets the signal frame it always had. */
+size_t xburst_cop2_sigframe_size(struct pt_regs *regs)
+{
+	return mxu2_used(regs) ? sizeof(struct xburst_cop2_state) : 0;
+}
+
+int xburst_cop2_save_sigframe(struct pt_regs *regs, void __user *buf)
+{
+	struct xburst_cop2_state *cp2 = &current->thread.cp2;
+
+	mxu2_read(cp2);
+	return __copy_to_user(buf, cp2, sizeof(*cp2)) ? -EFAULT : 0;
+}
+
+/* buf is NULL if the interrupted code had not used MXU2. */
+int xburst_cop2_restore_sigframe(struct pt_regs *regs, const void __user *buf)
+{
+	struct xburst_cop2_state *cp2 = &current->thread.cp2;
+
+	/* First, or a switch would save the handler's registers over these. */
+	regs->cp0_status &= ~ST0_CU2;
+	barrier();
+
+	if (!buf) {
+		xburst_cop2_flush();
+		return 0;
+	}
+	if (copy_from_user(cp2, buf, sizeof(*cp2))) {
+		xburst_cop2_flush();
+		return -EFAULT;
+	}
+	return mxu2_load(regs) ? 0 : -EINVAL;
 }
 
 int soc_support_mxuv2(void)
@@ -82,29 +184,11 @@ int soc_support_mxuv2(void)
 static int mxu2_call(struct notifier_block *nb, unsigned long action,
 		     void *data)
 {
-	unsigned long flags;
-	unsigned int old;
-	bool present;
-
 	if (action != CU2_EXCEPTION)
 		return NOTIFY_DONE;
 
-	local_irq_save(flags);
-	old = read_c0_status();
-	write_c0_status(old | ST0_CU2);
-	back_to_back_c0_hazard();
-	/* The bit does not hold a 1 in a core without the unit (T23N). */
-	present = read_c0_status() & ST0_CU2;
-	if (present) {
-		xburst_cop2_restore(&current->thread.cp2);
-		KSTK_STATUS(current) |= ST0_CU2;
-	}
-	write_c0_status(old);
-	back_to_back_c0_hazard();
-	local_irq_restore(flags);
-
-	/* If not present, the default notifier sends SIGILL. */
-	return present ? NOTIFY_STOP : NOTIFY_DONE;
+	/* If there is no unit, the default notifier sends SIGILL. */
+	return mxu2_load(data) ? NOTIFY_STOP : NOTIFY_DONE;
 }
 
 static int __init mxu2_init(void)
@@ -113,6 +197,8 @@ static int __init mxu2_init(void)
 }
 early_initcall(mxu2_init);
 
+/* The fuses of the JZ4775 and JZ4780 are elsewhere. */
+#if !defined(CONFIG_SOC_4775) && !defined(CONFIG_SOC_4780)
 static u32 __init efuse_checksum(void)
 {
 	/* MD5 but for these */
@@ -171,3 +257,4 @@ static int __init xburst_grade_init(void)
 	return 0;
 }
 device_initcall(xburst_grade_init);
+#endif
