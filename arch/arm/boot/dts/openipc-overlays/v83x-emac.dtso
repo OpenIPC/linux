@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * V831/V833: 100 Mbit Ethernet, RMII PHY on PD1-PD8, PD20, PD21 with its
+ * reset on PD19 and the 25 MHz clock from the SoC
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+
+&emac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rmii_pd_pins>;
+	phy-mode = "rmii";
+	phy-handle = <&rmii_phy>;
+	allwinner,tx-delay-ps = <700>;
+	allwinner,rx-delay-ps = <3100>;
+	status = "okay";
+};
+
+&mdio {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	reset-gpios = <&pio 3 19 GPIO_ACTIVE_LOW>;
+	reset-delay-us = <10000>;
+	reset-post-delay-us = <150000>;
+
+	/* no address: it differs between boards, the bus is scanned */
+	rmii_phy: ethernet-phy {
+		compatible = "ethernet-phy-ieee802.3-c22";
+	};
+};
+
+&syscon {
+	status = "okay";
+};

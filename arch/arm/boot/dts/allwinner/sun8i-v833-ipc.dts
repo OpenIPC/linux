@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * V833 (128 MiB of DDR3 in the package) IP camera: SPI NOR, microSD,
+ * 100 Mbit Ethernet
+ */
+
+#include "sun8i-v831-ipc.dts"
+
+/ {
+	model = "Allwinner V833 IP camera";
+	compatible = "allwinner,sun8i-v833-ipc", "allwinner,sun8i-v833",
+		     "allwinner,sun8i-v831";
+
+	aliases {
+		ethernet0 = &emac;
+	};
+
+	memory@40000000 {
+		reg = <0x40000000 0x08000000>;
+	};
+};
+
+&cpu_opp_table {
+	opp-912000000 {
+		opp-hz = /bits/ 64 <912000000>;
+		opp-microvolt = <900000>;
+		clock-latency-ns = <2000000>;
+	};
+
+	opp-1008000000 {
+		opp-hz = /bits/ 64 <1008000000>;
+		opp-microvolt = <900000>;
+		clock-latency-ns = <2000000>;
+	};
+};
+
+&emac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rmii_pd_pins>;
+	phy-mode = "rmii";
+	phy-handle = <&rmii_phy>;
+	allwinner,tx-delay-ps = <700>;
+	allwinner,rx-delay-ps = <3100>;
+	status = "okay";
+};
+
+&mdio {
+	reset-gpios = <&pio 3 19 GPIO_ACTIVE_LOW>; /* PD19 */
+	reset-delay-us = <10000>;
+	reset-post-delay-us = <150000>;
+
+	/* no address: it differs between boards, the bus is scanned */
+	rmii_phy: ethernet-phy {
+		compatible = "ethernet-phy-ieee802.3-c22";
+	};
+};
+
+/delete-node/ &reg_wifi;
+
+&syscon {
+	status = "okay";
+};
