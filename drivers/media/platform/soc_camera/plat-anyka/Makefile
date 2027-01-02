@@ -18,6 +18,7 @@ obj-$(CONFIG_LINUX_AKSENSOR)   += wrap_sensor.o aksensor.o
 obj-$(CONFIG_SENSOR_GC1084)   += sensor_gc1084.o
 obj-$(CONFIG_SENSOR_AR0130_ISP2)	+= sensor_ar0130.o
 obj-$(CONFIG_SENSOR_BF3703)	+= sensor_bf3703.o
+obj-$(CONFIG_SENSOR_CV2003)	+= sensor_cv2003.o
 obj-$(CONFIG_SENSOR_F22_F23_F28_F35_F37)	+= sensor_f22_f23_f28_f35_f37.o
 obj-$(CONFIG_SENSOR_GC1024)	+= sensor_gc1024.o
 obj-$(CONFIG_SENSOR_GC1034)	+= sensor_gc1034.o

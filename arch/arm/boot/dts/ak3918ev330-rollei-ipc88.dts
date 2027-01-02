@@ -1,0 +1,64 @@
+/*
+ * Rollei IPC-88 indoor pan/tilt camera (PCB JSOA301_V2.0): AK3918EV330
+ * (package AK3918EN080 V330L), 64 MiB, CV2003 on two MIPI lanes, ATBM603x
+ * on USB, microSD, 8 MiB SPI NOR, no Ethernet. The generic EV330 board with
+ * the places this camera's wiring differs from the EVB it inherits, as the
+ * stock firmware drives them and as they were checked on the camera.
+ */
+
+#include "ak3918ev330-demb.dts"
+
+/ {
+	model = "Rollei IPC-88 (AK3918EV330)";
+	compatible = "rollei,ipc88", "anyka,ak3918ev330";
+};
+
+/*
+ * The generic board parks the DVP pads (8 9 64-75) on the camera function
+ * until a sensor is found. Here GPIO 65 is the Wi-Fi power switch and 8, 9
+ * and 66-69 are motor coils, so only the MIPI pads are taken.
+ */
+&isp {
+	pinctrl-0 = <&mipi0_2lane_pins>;
+};
+
+&gpio {
+	/* Power of the USB Wi-Fi module, active high in the stock firmware. */
+	wifi_power {
+		gpio-hog;
+		gpios = <65 0>;
+		output-high;
+		line-name = "wifi-power";
+	};
+};
+
+/* One data line; the EVB's D1-D3 pads include GPIO 81, an IR-cut coil. */
+&mci0_pins {
+	anyka,pins = <31 32 33>;
+	anyka,function = <1>;
+	anyka,pull = <0x00000010>;
+};
+
+&mmc0 {
+	bus-width = <1>;
+};
+
+/* No SDIO device: Wi-Fi is on USB. The EVB's pads include GPIO 42 (IR-cut). */
+&mmc1 {
+	status = "disabled";
+};
+
+/* No PHY on this board; the stock kernel's probe fails with no PHY ID. */
+&ethernet {
+	status = "disabled";
+};
+
+/* The speaker amplifier is on GPIO 82, active low. */
+&speak_en_pins {
+	anyka,pins = <82>;
+};
+
+&adc_dac {
+	speak-gpios = <&gpio 82 1>;
+	speak-gpios-en = <0>;
+};

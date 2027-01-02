@@ -3530,6 +3530,39 @@ out:
 }
 EXPORT_SYMBOL_GPL(ak_isp_apply_tuning_style);
 
+int ak_isp_restart_sensor(void)
+{
+	AK_ISP_AE_RUN_INFO ae;
+	AK_ISP_SENSOR_CB *cb;
+	int ret;
+
+	if (!priv)
+		return -ENODEV;
+	mutex_lock(&priv->lock);
+	if (!priv->capture_users || !priv->prepared) {
+		ret = -ENODEV;
+		goto out;
+	}
+	cb = priv->sensor_cb;
+	ret = ak_isp_tuning_restart_sensor(&priv->tuning, 0, cb);
+	if (ret)
+		goto out;
+	/* The AE only writes what it changes: at its limit, never again. */
+	memset(&ae, 0, sizeof(ae));
+	if (ak_isp_vp_get_ae_run_info(&ae))
+		goto out;
+	if (ae.current_exp_time > 0 && cb->sensor_updata_exp_time_func)
+		cb->sensor_updata_exp_time_func(ae.current_exp_time);
+	if (ae.current_a_gain > 0 && cb->sensor_update_a_gain_func)
+		cb->sensor_update_a_gain_func(ae.current_a_gain);
+	if (ae.current_d_gain > 0 && cb->sensor_update_d_gain_func)
+		cb->sensor_update_d_gain_func(ae.current_d_gain);
+out:
+	mutex_unlock(&priv->lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(ak_isp_restart_sensor);
+
 int ak_isp_get_awb_auto(int *enabled)
 {
 	AK_ISP_WB_TYPE_ATTR type;

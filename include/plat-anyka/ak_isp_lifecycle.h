@@ -11,6 +11,11 @@ void ak_isp_release(void);
 void ak_isp_sync_style(void);
 /* Caller holds capture mutex and quiesces IRQ/3A; failure requires reopen. */
 int ak_isp_apply_tuning_style(unsigned int style);
+/*
+ * Load the sensor's registers, exposure and gain again after it was reset.
+ * Caller holds capture mutex and quiesces 3A.
+ */
+int ak_isp_restart_sensor(void);
 int ak_isp_get_awb_auto(int *enabled);
 int ak_isp_set_awb_auto(int enabled);
 /*

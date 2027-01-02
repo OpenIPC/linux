@@ -222,7 +222,13 @@ struct ion_heap *ion_carveout_heap_create(struct ion_platform_heap *heap_data)
 		     -1);
 	carveout_heap->heap.ops = &carveout_heap_ops;
 	carveout_heap->heap.type = ION_HEAP_TYPE_CARVEOUT;
-	carveout_heap->heap.flags = ION_HEAP_FLAG_DEFER_FREE;
+	/*
+	 * Free synchronously. The deferred free runs at SCHED_IDLE, and while
+	 * it clears a buffer that one is neither on the free list nor back in
+	 * the pool, so draining the list does not help an allocation. One
+	 * process usually takes the whole carveout: with a busy CPU, its next
+	 * start then fails with -ENOMEM although nobody holds the memory.
+	 */
 
 	return &carveout_heap->heap;
 }
