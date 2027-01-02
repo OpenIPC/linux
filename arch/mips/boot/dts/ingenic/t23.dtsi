@@ -35,6 +35,15 @@
 		clock-output-names = "ext";
 	};
 
+	/* what the watchdog counts: RTCLK stays on the crystal, OPCR.ERCS is 0 */
+	ext_div512: ext-div512-clk {
+		compatible = "fixed-factor-clock";
+		#clock-cells = <0>;
+		clocks = <&ext>;
+		clock-div = <512>;
+		clock-mult = <1>;
+	};
+
 	rtc_clk: rtc-clk {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -95,7 +104,7 @@
 			#size-cells = <1>;
 			ranges = <0x0 0x10002000 0x1000>;
 			#clock-cells = <1>;
-			clocks = <&rtc_clk>, <&ext>,
+			clocks = <&ext_div512>, <&ext>,
 				 <&cgu CLK_PCLK>, <&cgu CLK_TCU>;
 			clock-names = "rtc", "ext", "pclk", "tcu";
 			interrupt-controller;
