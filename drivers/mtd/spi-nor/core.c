@@ -3435,15 +3435,22 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	bool sp = id[0] == 0x01 || id[0] == 0x34;
 	bool bit6 = sr2_mfr && !(id[0] == 0xc8 && id[1] == 0x40 &&
 				 (id[2] == 0x19 || id[2] == 0x20));
+	/* Micron: BP3 is bit 6, and bit 5 says from which end to count. */
+	bool bp3_bit6 = id[0] == 0x2c ||
+			(id[0] == 0x20 && (id[1] == 0xba || id[1] == 0xbb));
 	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+		  bp3_bit6 ? SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3_BIT6 | SR_SRWD :
 		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD |
 		  (bit6 ? BIT(6) : 0);
 	u8 *buf = nor->bouncebuf;
 	bool was;
 	u8 sr[3];
-	int ret;
+	int ret, unlock;
 
 	if (nor->reg_proto != SNOR_PROTO_1_1_1)
+		return;
+	/* Infineon's S28 takes its status by address only: leave it alone. */
+	if (id[0] == 0x34 && (id[1] == 0x5a || id[1] == 0x5b))
 		return;
 
 	ret = spi_nor_read_wp(nor, sr2, wps, sr);
@@ -3464,7 +3471,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		dev_info(nor->dev, "write-protected (SR %#x CR %#x SR3 %#x), clearing\n",
 			 sr[0], sr[1], sr[2]);
 
-	ret = spi_nor_wp_reg(nor, SPINOR_OP_GBULK, NULL, 0, false);
+	unlock = spi_nor_wp_reg(nor, SPINOR_OP_GBULK, NULL, 0, false);
 
 	if ((sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0)))) {
 		u8 sr1 = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
@@ -3495,8 +3502,24 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		ret |= spi_nor_wp_reg(nor, 0x11, buf, 1, false);
 	}
 
-	ret |= spi_nor_read_wp(nor, sr2, wps, sr);
-	if (ret || (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
+	/* A part that does not know the last command is still write-enabled. */
+	ret |= unlock | spi_nor_write_disable(nor);
+	if (ret)
+		dev_warn(nor->dev, "a command to clear the write protection failed\n");
+
+	ret = spi_nor_read_wp(nor, sr2, wps, sr);
+	if (!ret && (sr[0] & SR_WEL)) {
+		ret = spi_nor_write_disable(nor);
+		if (!ret)
+			ret = spi_nor_read_wp(nor, sr2, wps, sr);
+		if (!ret && (sr[0] & SR_WEL))
+			dev_warn(nor->dev, "the flash stays write-enabled\n");
+	}
+	if (ret) {
+		dev_warn(nor->dev, "the write protection cannot be read back\n");
+		return;
+	}
+	if ((sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
 	    (sr[2] & BIT(2)))
 		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
 			 sr[0], sr[1], sr[2]);
@@ -3505,6 +3528,13 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 static int spi_nor_init(struct spi_nor *nor)
 {
 	int err;
+
+	/*
+	 * Clears non-volatile bits, too, and speaks 1-1-1 only. What registers a
+	 * part without a JEDEC ID has is not known.
+	 */
+	if (!IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_KEEP) && nor->id)
+		spi_nor_clear_wp(nor);
 
 	err = spi_nor_set_octal_dtr(nor, true);
 	if (err) {
@@ -3528,8 +3558,6 @@ static int spi_nor_init(struct spi_nor *nor)
 	 * protection bits are volatile. The latter is indicated by
 	 * SNOR_F_SWP_IS_VOLATILE.
 	 */
-	if (!IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_KEEP))
-		spi_nor_clear_wp(nor);
 	spi_nor_cache_sr_lock_bits(nor, NULL);
 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
 	    (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE) &&
