@@ -3495,7 +3495,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	u8 *buf = nor->bouncebuf;
 	bool was;
 	u8 sr[3];
-	int ret;
+	int ret, unlock;
 
 	if (nor->reg_proto != SNOR_PROTO_1_1_1)
 		return;
@@ -3518,7 +3518,7 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		dev_info(nor->dev, "write-protected (SR %#x CR %#x SR3 %#x), clearing\n",
 			 sr[0], sr[1], sr[2]);
 
-	ret = spi_nor_wp_reg(nor, SPINOR_OP_GBULK, NULL, 0, false);
+	unlock = spi_nor_wp_reg(nor, SPINOR_OP_GBULK, NULL, 0, false);
 
 	if ((sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0)))) {
 		u8 sr1 = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
@@ -3549,6 +3549,8 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 		ret |= spi_nor_wp_reg(nor, 0x11, buf, 1, false);
 	}
 
+	/* A part that does not know the last command is still write-enabled. */
+	ret |= unlock | spi_nor_write_disable(nor);
 	ret |= spi_nor_read_wp(nor, sr2, wps, sr);
 	if (ret || (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
 	    (sr[2] & BIT(2)))
@@ -3559,6 +3561,13 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 static int spi_nor_init(struct spi_nor *nor)
 {
 	int err;
+
+	/*
+	 * Clears non-volatile bits, too, and speaks 1-1-1 only. What registers a
+	 * part without a JEDEC ID has is not known.
+	 */
+	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_CLEAR_WP) && nor->id)
+		spi_nor_clear_wp(nor);
 
 	err = spi_nor_set_octal_dtr(nor, true);
 	if (err) {
@@ -3580,12 +3589,8 @@ static int spi_nor_init(struct spi_nor *nor)
 	 * (1) do nothing, (2) always unlock the entire flash array or (3)
 	 * unlock the entire flash array only when the software write
 	 * protection bits are volatile. The latter is indicated by
-	 * SNOR_F_SWP_IS_VOLATILE. On top of (2) and (3) spi_nor_clear_wp()
-	 * clears non-volatile bits. A part without a JEDEC ID is left alone:
-	 * what its registers are is not known.
+	 * SNOR_F_SWP_IS_VOLATILE.
 	 */
-	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_CLEAR_WP) && nor->id)
-		spi_nor_clear_wp(nor);
 	spi_nor_cache_sr_lock_bits(nor, NULL);
 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
 	    (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE) &&
