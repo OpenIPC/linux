@@ -318,19 +318,22 @@ fail:
 static int ingenic_aes_finish(struct ingenic_aes_dev *dev,
 			      struct ingenic_aes_slot *sl)
 {
-	int ret = 0;
-
 	if (!wait_for_completion_timeout(&dev->dma_done, msecs_to_jiffies(500))) {
 		dev_err(dev->dev, "DMA timeout: ASCR %08x ASSR %08x\n",
 			readl(dev->base + AES_ASCR), readl(dev->base + AES_ASSR));
-		/* An engine that did not finish might still write; never reuse it. */
+		/*
+		 * An engine that did not finish might still write, also after
+		 * the reset, which nothing confirms. Never use it again, and
+		 * leave the buffers mapped and untouched.
+		 */
 		dev->dead = true;
-		ret = -ETIMEDOUT;
+		ingenic_aes_reset(dev);
+		return -ETIMEDOUT;
 	}
 	ingenic_aes_reset(dev);
 	dma_unmap_single(dev->dev, sl->dst, sl->len, DMA_FROM_DEVICE);
 	dma_unmap_single(dev->dev, sl->src, sl->len, DMA_TO_DEVICE);
-	return ret;
+	return 0;
 }
 
 static irqreturn_t ingenic_aes_irq(int irq, void *data)
@@ -456,6 +459,9 @@ static int ingenic_aes_fallback(struct ingenic_aes_ctx *ctx,
 static void ingenic_aes_scrub(struct ingenic_aes_dev *dev)
 {
 	int i;
+
+	if (dev->dead)
+		return;
 
 	for (i = 0; i < ARRAY_SIZE(dev->slot); i++) {
 		memzero_explicit(dev->slot[i].in, dev->used);
