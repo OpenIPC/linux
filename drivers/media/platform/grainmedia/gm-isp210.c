@@ -29,6 +29,10 @@
 
 #define PMU_POWER		0x0c
 #define PMU_ISP_OFF		BIT(12)
+#define PMU_CLOCKS		0x28
+#define PMU_CAPTURE_CLOCK	GENMASK(21, 20)	/* 0: the sensor's */
+#define PMU_GATES		0x38
+#define PMU_CAPTURE_CLOCK_OFF	BIT(25)
 #define ISP_FUNCTION		0x000
 #define ISP_CAPTURE		BIT(31)
 #define ISP_GAMMA		BIT(5)
@@ -695,6 +699,34 @@ static int isp_wait_input(struct gm_isp210 *isp)
 	return 0;
 }
 
+/*
+ * The capture unit takes the picture on the sensor's clock, and can only have it
+ * once that runs. A switch while the ISP sends a frame can leave the ISP unable
+ * to finish one in time until its next reset, so make it between two frames.
+ */
+static int isp_switch_capture_clock(struct gm_isp210 *isp)
+{
+	unsigned int value;
+	int ret;
+
+	ret = regmap_write(isp->regs, ISP_STATUS, ISP_FRAME_END);
+	if (!ret)
+		ret = regmap_read_poll_timeout(isp->regs, ISP_STATUS, value,
+					       value & ISP_FRAME_END, 200,
+					       ISP_INPUT_TIMEOUT_US);
+	if (ret)
+		return ret;
+	regmap_write(isp->regs, ISP_FUNCTION, ISP_GAMMA | ISP_AEWB);
+	/* the last lines are still on their way */
+	usleep_range(2000, 3000);
+	regmap_set_bits(isp->pmu, PMU_GATES, PMU_CAPTURE_CLOCK_OFF);
+	regmap_update_bits(isp->pmu, PMU_CLOCKS, PMU_CAPTURE_CLOCK, 0);
+	regmap_clear_bits(isp->pmu, PMU_GATES, PMU_CAPTURE_CLOCK_OFF);
+	regmap_write(isp->regs, ISP_FUNCTION,
+		     ISP_CAPTURE | ISP_GAMMA | ISP_AEWB);
+	return 0;
+}
+
 static int isp_enable_streams(struct v4l2_subdev *sd,
 			      struct v4l2_subdev_state *state,
 			      u32 pad, u64 streams_mask)
@@ -753,6 +785,8 @@ static int isp_enable_streams(struct v4l2_subdev *sd,
 	enable_irq(isp->irq);
 	if (!ret)
 		ret = isp_wait_input(isp);
+	if (!ret)
+		ret = isp_switch_capture_clock(isp);
 	if (ret) {
 		isp_ae_stop(isp);
 		stop_ret = regmap_write(isp->regs, ISP_FUNCTION, 0);
