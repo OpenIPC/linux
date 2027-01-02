@@ -9,6 +9,7 @@
 #include <linux/math.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/overflow.h>
 #include <linux/platform_device.h>
 #include <linux/property.h>
 
@@ -70,12 +71,22 @@ static void i2d_stop(struct blit *b)
 	blit_set(b, I2D_CTRL, CTRL_SAFE_RESET);
 }
 
+/* Where a plane ends, and the next one starts */
+static bool i2d_plane_end(u32 addr, u32 stride, u32 rows, u32 *end)
+{
+	u32 size;
+
+	return !check_mul_overflow(stride, rows, &size) &&
+	       !check_add_overflow(addr, size, end);
+}
+
 static int i2d_start(struct blit *b, const void *param)
 {
 	const struct i2d_param *p = param;
 	bool has_strides = b->param_size == sizeof(*p);
 	u32 h_align = has_strides ? p->h_align : 16;
 	u32 src_stride = p->w, dst_stride, src_uv_stride, dst_uv_stride;
+	u32 src_uv, dst_uv;
 	u32 mode, rows, turns = p->rotate == 1 ? p->angle / 90 : 0;
 	unsigned int bytes = 1;
 	bool yuv = false;
@@ -113,6 +124,9 @@ static int i2d_start(struct blit *b, const void *param)
 		dst_uv_stride = p->dst_uv_stride ?: dst_uv_stride;
 	}
 	rows = turns & 1 ? p->w : roundup(p->h, h_align);
+	if (!i2d_plane_end(p->src, src_stride, roundup(p->h, h_align), &src_uv) ||
+	    !i2d_plane_end(p->dst, dst_stride, rows, &dst_uv))
+		return -EINVAL;
 
 	blit_set(b, I2D_CTRL, CTRL_SAFE_RESET);
 	blit_write(b, I2D_SIZE, p->w << 16 | p->h);
@@ -120,9 +134,9 @@ static int i2d_start(struct blit *b, const void *param)
 		   (p->mirror == 1 ? MODE_MIRROR : 0) |
 		   (p->flip == 1 ? MODE_FLIP : 0));
 	blit_write(b, I2D_SRC_Y, p->src);
-	blit_write(b, I2D_SRC_UV, p->src + src_stride * roundup(p->h, h_align));
+	blit_write(b, I2D_SRC_UV, src_uv);
 	blit_write(b, I2D_DST_Y, p->dst);
-	blit_write(b, I2D_DST_UV, p->dst + dst_stride * rows);
+	blit_write(b, I2D_DST_UV, dst_uv);
 	blit_write(b, I2D_SRC_Y_STRIDE, src_stride);
 	blit_write(b, I2D_SRC_UV_STRIDE, src_uv_stride);
 	blit_write(b, I2D_DST_Y_STRIDE, dst_stride);
