@@ -130,6 +130,28 @@
 			};
 		};
 
+		image-warp@2300000 {
+			compatible = "allwinner,sun8i-v831-eise";
+			reg = <0x02300000 0x1000>;
+			interrupts = <GIC_SPI 26 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_EISE>, <&ccu CLK_MBUS_EISE>,
+				 <&ccu CLK_EISE>;
+			clock-names = "bus", "mbus", "mod";
+			resets = <&ccu RST_BUS_EISE>;
+			iommus = <&iommu 1>;
+		};
+
+		npu@2400000 {
+			compatible = "allwinner,sun8i-v831-npu";
+			reg = <0x02400000 0x20000>;
+			interrupts = <GIC_SPI 20 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_NNA>, <&ccu CLK_NNA>;
+			clock-names = "bus", "mod";
+			resets = <&ccu RST_BUS_NNA>, <&ccu RST_NNA>;
+			reset-names = "bus", "mod";
+			iommus = <&iommu 2>;
+		};
+
 		syscon: syscon@3000000 {
 			compatible = "allwinner,sun8i-v831-system-control",
 				     "allwinner,sun50i-a64-system-control";
