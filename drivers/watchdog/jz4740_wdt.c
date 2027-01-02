@@ -87,7 +87,11 @@ static int jz4740_wdt_start(struct watchdog_device *wdt_dev)
 	if (ret)
 		return ret;
 
-	regmap_read(drvdata->map, TCU_REG_WDT_TCER, &tcer);
+	ret = regmap_read(drvdata->map, TCU_REG_WDT_TCER, &tcer);
+	if (ret) {
+		clk_disable_unprepare(drvdata->clk);
+		return ret;
+	}
 
 	jz4740_wdt_set_timeout(wdt_dev, wdt_dev->timeout);
 
@@ -189,7 +193,10 @@ static int jz4740_wdt_probe(struct platform_device *pdev)
 	}
 
 	/* The bootloader may have started it */
-	regmap_read(drvdata->map, TCU_REG_WDT_TCER, &tcer);
+	ret = regmap_read(drvdata->map, TCU_REG_WDT_TCER, &tcer);
+	if (ret)
+		return ret;
+
 	if (early_enable || (tcer & TCU_WDT_TCER_TCEN)) {
 		ret = jz4740_wdt_start(jz4740_wdt);
 		if (ret)
