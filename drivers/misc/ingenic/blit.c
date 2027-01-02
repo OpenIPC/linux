@@ -7,6 +7,7 @@
  * Copyright (C) 2015-2022 Ingenic Semiconductor Co., Ltd.
  */
 
+#include <linux/capability.h>
 #include <linux/clk.h>
 #include <linux/fs.h>
 #include <linux/ingenic-camera.h>
@@ -162,9 +163,18 @@ static long blit_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	return -ENOTTY;
 }
 
+/* Like /dev/mem: the units read and write any address a program gives them. */
+static int blit_open(struct inode *inode, struct file *file)
+{
+	if (!capable(CAP_SYS_RAWIO))
+		return -EPERM;
+
+	return nonseekable_open(inode, file);
+}
+
 static const struct file_operations blit_fops = {
 	.owner = THIS_MODULE,
-	.open = nonseekable_open,
+	.open = blit_open,
 	.unlocked_ioctl = blit_ioctl,
 };
 

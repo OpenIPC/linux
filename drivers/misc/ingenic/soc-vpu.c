@@ -11,6 +11,7 @@
  */
 
 #include <linux/bitfield.h>
+#include <linux/capability.h>
 #include <linux/clk.h>
 #include <linux/completion.h>
 #include <linux/delay.h>
@@ -849,8 +850,12 @@ map:
 				  vma->vm_page_prot);
 }
 
+/* Like /dev/mem: the unit reads and writes any address a program gives it. */
 static int vpu_open(struct inode *inode, struct file *file)
 {
+	if (!capable(CAP_SYS_RAWIO))
+		return -EPERM;
+
 	guard(mutex)(&vpu.lock);
 	vpu.users++;
 
