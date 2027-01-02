@@ -67,6 +67,17 @@
 		#size-cells = <1>;
 		ranges;
 
+		g2d: g2d@1480000 {
+			compatible = "allwinner,sun8i-v831-g2d";
+			reg = <0x01480000 0x40000>;
+			interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_G2D>, <&ccu CLK_MBUS_G2D>,
+				 <&ccu CLK_G2D>;
+			clock-names = "bus", "mbus", "mod";
+			resets = <&ccu RST_BUS_G2D>;
+			iommus = <&iommu 6>;
+		};
+
 		crypto: crypto@1904000 {
 			compatible = "allwinner,sun8i-v831-crypto",
 				     "allwinner,sun50i-h6-crypto";
