@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* YI y211ga (1080p Home): its two status LEDs, orange lit from boot */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+
+&{/} {
+	leds {
+		compatible = "gpio-leds";
+
+		led-blue {
+			label = "blue";
+			gpios = <&pio 7 13 GPIO_ACTIVE_LOW>; /* PH13 */
+			default-state = "off";
+		};
+
+		led-orange {
+			label = "orange";
+			gpios = <&pio 4 17 GPIO_ACTIVE_LOW>; /* PE17 */
+			default-state = "on";
+		};
+	};
+};
