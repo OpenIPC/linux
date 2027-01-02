@@ -1,408 +1,383 @@
 /*
- * SmartSens SC2232 (chip ID 0x2232; DVP, 1920x1080) on the ISP2 sensor
- * framework. Not the SC2232H (ID 0xcb07..), which sensor_sc2232h_sc2135e.c
- * handles.
+ * SmartSens SC2232 (chip ID 0x2232; DVP, 1920x1080 at up to 15 fps) on the
+ * ISP2 sensor framework. Not the SC2232H (ID 0xcb07), which
+ * sensor_sc2232h_sc2135e.c handles.
  *
- * Ported from the disassembled vendor module sensor_sc2232.ko shipped on
- * V380 AK3918EV200 cameras (Linux 3.4.35); no source is available. Same
- * chip ID check, power sequence, gain/exposure maths, per-gain analogue
- * and DPC settings, and deferred frame length (VTS) switching. The register
- * init list comes from the ISP tuning file (block 0x1c of isp_sc2232.conf)
- * and ends with streaming on.
+ * Written from published GPL sources, not from a vendor binary:
+ *  - chip ID, exposure, analogue gain and the settings that follow them:
+ *    Ingenic's sc2232.c (OpenIPC/openingenic, kernel/sensors/t20, t21 and t30);
+ *  - the input clock and the line rate: Allwinner's sc2232_mipi.c;
+ *  - the callbacks, the gain unit and the pins: Anyka's SDK driver for the
+ *    SC2235 (sensor_sc2235.c).
+ * The register init list comes with the ISP tuning, /etc/sensor/sc2235p.conf
+ * (ipctool's name for this chip ID), and ends with streaming on.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
  */
-#include <linux/ktime.h>
+#include <linux/errno.h>
+#include <linux/kernel.h>
+
 #include "ak_sensor_common.h"
 
-#define SENSOR_PWDN_LEVEL	0
-#define SENSOR_RESET_LEVEL	0
-#define SENSOR_I2C_ADDR		0x60
-#define SENSOR_ID		0x2232	/* registers 0x3107:0x3108 */
-#define SENSOR_MCLK		24
-#define SENSOR_REGADDR_BYTE	2
-#define SENSOR_DATA_BYTE	1
-#define SENSOR_OUTPUT_WIDTH	1920
-#define SENSOR_OUTPUT_HEIGHT	1080
-#define SENSOR_VALID_OFFSET_X	0
-#define SENSOR_VALID_OFFSET_Y	0
-#define SENSOR_BUS_TYPE		BUS_TYPE_RAW
+#define SC2232_I2C_ADDR		0x60	/* 8-bit form */
+#define SC2232_ID		0x2232
+#define SC2232_MCLK_MHZ		27
+#define SC2232_WIDTH		1920
+#define SC2232_HEIGHT		1080
 
-/* The init list runs HTS 2200 x VTS 1500 at 15 fps. */
-#define SENSOR_BASE_FPS		15
-#define VSYNC_ACTIVE_MS		36
-#define EXP_EFFECT_FRAMES	1
+#define SC2232_REG_ID_H		0x3107
+#define SC2232_REG_ID_L		0x3108
+#define SC2232_REG_VTS_H	0x320e
+#define SC2232_REG_VTS_L	0x320f
+#define SC2232_REG_TIMING	0x3301	/* depends on the gain */
+#define SC2232_REG_SHORT_EXP	0x3314	/* bit 4: short exposure */
+#define SC2232_REG_HOLD		0x3812	/* 0x00 holds, 0x30 releases */
+#define SC2232_REG_EXP_H	0x3e00	/* bits 15:12 */
+#define SC2232_REG_EXP_M	0x3e01	/* bits 11:4 */
+#define SC2232_REG_EXP_L	0x3e02	/* bits 3:0, in 7:4 */
+#define SC2232_REG_AGAIN	0x3e08	/* coarse in 4:2, 1:0 set */
+#define SC2232_REG_AGAIN_FINE	0x3e09	/* 0x10 is 1x */
+#define SC2232_REG_DPC		0x5781	/* defect correction */
+#define SC2232_REG_DPC2		0x5785
 
-/* Seconds a pending frame rate change waits for an AE update. */
-#define FPS_TIMER_SEC		2
+/*
+ * The init list has the PLL settings of Allwinner's 1080p20 mode, which make
+ * 49.5 MHz from 27 MHz, and its line of 2200 clocks: 22500 lines a second. The
+ * list's frame is 1500 lines, the 15 fps the tuning gives.
+ */
+#define SC2232_LINES_PER_SEC	(1500 * 15)
+#define SC2232_MAX_FPS		15
+#define SC2232_MIN_FPS		5
+#define SC2232_EXP_MIN		4	/* half lines, as the margin */
+#define SC2232_EXP_MARGIN	4
 
-static struct {
-	int fps;		/* frame rate programmed into the sensor */
-	int to_fps;		/* frame rate requested by set_fps */
-	int to_vts;		/* frame length for to_fps */
-	int r3e00;		/* exposure registers last written */
-	int r3e01;
-	int r3e02;
-	int again_level;	/* coarse gain octave, 0..3 */
-	int coarse_gain;	/* 0x3e08[4:2] last written, -1: unknown */
-	int again_10x;		/* DPC set for gain >= 10x, -1: unknown */
-	bool fps_timer_run;
-	time64_t fps_timer_sec;
-} sc2232 = {
-	.fps		= SENSOR_BASE_FPS,
-	.to_fps		= SENSOR_BASE_FPS,
-	.coarse_gain	= -1,
-	.again_10x	= -1,
-};
+/* The short exposure setting goes on below the first, off above the second. */
+#define SC2232_SHORT_ON		160
+#define SC2232_SHORT_OFF	320
+#define SC2232_SHORT_BIT	0x10
 
-static int sc2232_sensor_read_register(int reg)
+#define SC2232_GAIN_1X		256	/* the ISP's unit */
+#define SC2232_DPC_GAIN		(10 * SC2232_GAIN_1X)	/* as the SC2235 */
+#define SC2232_AGAIN_MAX	(15 * SC2232_GAIN_1X)	/* above it, flicker */
+
+static int sc2232_fps = SC2232_MAX_FPS;		/* what the sensor runs at */
+static int sc2232_new_fps = SC2232_MAX_FPS;	/* what was asked for */
+static unsigned int sc2232_exposure;		/* the ISP's, 0: none yet */
+static int sc2232_short = -1;			/* -1: not set since init */
+static int sc2232_level = -1;			/* -1: not set since init */
+static int sc2232_dpc = -1;			/* -1: not set since init */
+static int sc2232_init_timing;			/* the init list's values */
+static int sc2232_init_short_exp;
+
+static int sc2232_read_reg(int reg)
 {
-	struct ak_sensor_i2c_data i2cdata;
+	struct ak_sensor_i2c_data data = {
+		.u8DevAddr = SC2232_I2C_ADDR,
+		.u32RegAddr = reg,
+		.u32RegAddrByteNum = 2,
+		.u32DataByteNum = 1,
+	};
 
-	i2cdata.u8DevAddr		= SENSOR_I2C_ADDR;
-	i2cdata.u32RegAddr		= reg;
-	i2cdata.u32RegAddrByteNum	= SENSOR_REGADDR_BYTE;
-	i2cdata.u32Data			= 0;
-	i2cdata.u32DataByteNum		= SENSOR_DATA_BYTE;
-
-	return ak_sensor_read_register(&i2cdata);
+	return ak_sensor_read_register(&data);
 }
 
-static int sc2232_sensor_write_register(int reg, int data)
+static int sc2232_write_reg(int reg, int value)
 {
-	struct ak_sensor_i2c_data i2cdata;
+	struct ak_sensor_i2c_data data = {
+		.u8DevAddr = SC2232_I2C_ADDR,
+		.u32RegAddr = reg,
+		.u32RegAddrByteNum = 2,
+		.u32Data = value,
+		.u32DataByteNum = 1,
+	};
 
-	i2cdata.u8DevAddr		= SENSOR_I2C_ADDR;
-	i2cdata.u32RegAddr		= reg;
-	i2cdata.u32RegAddrByteNum	= SENSOR_REGADDR_BYTE;
-	i2cdata.u32Data			= data;
-	i2cdata.u32DataByteNum		= SENSOR_DATA_BYTE;
+	return ak_sensor_write_register(&data);
+}
 
-	return ak_sensor_write_register(&i2cdata);
+static int sc2232_frame_lines(int fps)
+{
+	return SC2232_LINES_PER_SEC / fps;
+}
+
+static void sc2232_write_exposure(int fps)
+{
+	unsigned int max = 2 * sc2232_frame_lines(fps) - SC2232_EXP_MARGIN;
+	unsigned int exp = clamp_t(unsigned int, sc2232_exposure,
+				   SC2232_EXP_MIN, max);
+	int is_short = sc2232_short;
+
+	sc2232_write_reg(SC2232_REG_EXP_H, (exp >> 12) & 0x0f);
+	sc2232_write_reg(SC2232_REG_EXP_M, (exp >> 4) & 0xff);
+	sc2232_write_reg(SC2232_REG_EXP_L, (exp & 0x0f) << 4);
+
+	if (exp < SC2232_SHORT_ON)
+		is_short = 1;
+	else if (exp > SC2232_SHORT_OFF)
+		is_short = 0;
+	if (is_short == sc2232_short)
+		return;
+
+	sc2232_write_reg(SC2232_REG_SHORT_EXP, is_short ?
+			 sc2232_init_short_exp | SC2232_SHORT_BIT :
+			 sc2232_init_short_exp & ~SC2232_SHORT_BIT);
+	sc2232_short = is_short;
 }
 
 /*
- * Analogue settings that follow the gain octave (0x3301) and, at 1x
- * coarse gain, the exposure (0x3314), inside a group hold.
+ * An exposure must fit its frame, so it shrinks before the frame does and
+ * grows after it.
  */
-static void sc2232_ext(int level)
+static void sc2232_apply_fps(void)
 {
-	static const u8 r3301[] = { 0x06, 0x14, 0x18, 0x13 };
+	int fps = sc2232_new_fps;
+	int lines;
 
-	sc2232_sensor_write_register(0x3812, 0x00);
-
-	if (level >= 0 && level < (int)ARRAY_SIZE(r3301))
-		sc2232_sensor_write_register(0x3301, r3301[level]);
-	else
-		pr_err("%s gain_level error\n", __func__);
-
-	if (sc2232.r3e00 == 0) {
-		if (sc2232.r3e01 <= 4)
-			sc2232_sensor_write_register(0x3314, 0x12);
-		else if (sc2232.r3e01 > 10)
-			sc2232_sensor_write_register(0x3314, 0x02);
-	}
-
-	sc2232_sensor_write_register(0x3812, 0x30);
-}
-
-/* Program the frame length of a pending set_fps request. */
-static void sc2232_set_fps_async(void)
-{
-	if (sc2232.to_fps == sc2232.fps)
+	if (fps == sc2232_fps)
 		return;
 
-	sc2232_sensor_write_register(0x320e, (sc2232.to_vts >> 8) & 0xff);
-	sc2232_sensor_write_register(0x320f, sc2232.to_vts & 0xff);
-	sc2232.fps = sc2232.to_fps;
+	if (sc2232_exposure && fps > sc2232_fps)
+		sc2232_write_exposure(fps);
+
+	lines = sc2232_frame_lines(fps);
+	sc2232_write_reg(SC2232_REG_VTS_H, lines >> 8);
+	sc2232_write_reg(SC2232_REG_VTS_L, lines & 0xff);
+
+	if (sc2232_exposure && fps < sc2232_fps)
+		sc2232_write_exposure(fps);
+
+	sc2232_fps = fps;
 }
 
 static int sc2232_init(const AK_ISP_SENSOR_INIT_PARA *para)
 {
-	AK_ISP_SENSOR_REG_INFO *preg_info = para->reg_info;
 	int i;
 
-	for (i = 0; i < para->num; i++, preg_info++)
-		sc2232_sensor_write_register(preg_info->reg_addr,
-					     preg_info->value);
+	for (i = 0; i < para->num; i++)
+		sc2232_write_reg(para->reg_info[i].reg_addr,
+				 para->reg_info[i].value);
 
-	/* The vendor module repeats these after the list. */
-	sc2232_sensor_write_register(0x3306, 0x48);
-	sc2232_sensor_write_register(0x3632, 0x08);
-	sc2232_sensor_write_register(0x5780, 0xff);
+	/* Both depend on the line timing, which is the list's. */
+	sc2232_init_timing = sc2232_read_reg(SC2232_REG_TIMING) & 0xff;
+	sc2232_init_short_exp = sc2232_read_reg(SC2232_REG_SHORT_EXP) & 0xff;
 
-	sc2232.fps = SENSOR_BASE_FPS;
-	/* The list reprogrammed gain and DPC; rewrite them on next update. */
-	sc2232.coarse_gain = -1;
-	sc2232.again_10x = -1;
+	/* The list sets the frame for the highest rate. */
+	sc2232_fps = SC2232_MAX_FPS;
+	sc2232_new_fps = SC2232_MAX_FPS;
+	sc2232_exposure = 0;
+	sc2232_short = -1;
+	sc2232_level = -1;
+	sc2232_dpc = -1;
 
 	return 0;
 }
 
 static int sc2232_read_id(void)
 {
-	return SENSOR_ID;
+	return SC2232_ID;
 }
 
 static int sc2232_probe_id(void)
 {
-	int id = (sc2232_sensor_read_register(0x3107) << 8) & 0xff00;
+	int id = (sc2232_read_reg(SC2232_REG_ID_H) & 0xff) << 8;
 
-	id |= sc2232_sensor_read_register(0x3108) & 0xff;
-	pr_debug("%s id:0x%x\n", __func__, id);
+	id |= sc2232_read_reg(SC2232_REG_ID_L) & 0xff;
 
-	return id == SENSOR_ID ? SENSOR_ID : 0;
+	return id == SC2232_ID ? SC2232_ID : 0;
 }
 
-static int sc2232_get_resolution(int *width, int *height)
+/* Doublings of 1x in @gain, 0 to 3. */
+static int sc2232_gain_level(unsigned int gain)
 {
-	*width = SENSOR_OUTPUT_WIDTH;
-	*height = SENSOR_OUTPUT_HEIGHT;
+	int level = 0;
+
+	while (level < 3 && gain >= (2U * SC2232_GAIN_1X) << level)
+		level++;
+
+	return level;
+}
+
+/* Sensor settings that go with the analogue gain. */
+static void sc2232_apply_level(int level)
+{
+	static const u8 timing[] = { 0, 0x14, 0x18, 0x15 };
+
+	if (level == sc2232_level)
+		return;
+
+	sc2232_write_reg(SC2232_REG_HOLD, 0x00);
+	sc2232_write_reg(SC2232_REG_TIMING,
+			 level ? timing[level] : sc2232_init_timing);
+	sc2232_write_reg(SC2232_REG_HOLD, 0x30);
+	sc2232_level = level;
+}
+
+/* Stronger defect correction from 10x up. */
+static void sc2232_apply_dpc(int high)
+{
+	if (high == sc2232_dpc)
+		return;
+
+	sc2232_write_reg(SC2232_REG_DPC, high ? 0x02 : 0x04);
+	sc2232_write_reg(SC2232_REG_DPC2, high ? 0x08 : 0x18);
+	sc2232_dpc = high;
+}
+
+/* @a_gain: 256 is 1x. Coarse 1x, 2x, 4x or 8x, then sixteenths. */
+static int sc2232_update_a_gain(const unsigned int a_gain)
+{
+	unsigned int gain = clamp_t(unsigned int, a_gain, SC2232_GAIN_1X,
+				    SC2232_AGAIN_MAX);
+	int level = sc2232_gain_level(gain);
+
+	sc2232_write_reg(SC2232_REG_AGAIN_FINE, gain >> (4 + level));
+	sc2232_write_reg(SC2232_REG_AGAIN, (((1 << level) - 1) << 2) | 0x03);
+	sc2232_apply_level(level);
+	sc2232_apply_dpc(gain >= SC2232_DPC_GAIN);
+
 	return 0;
 }
 
-static int sc2232_get_mclk(void)
+/*
+ * Left at the init list's 1x, as the SDK's SC2235 driver does. The tuning
+ * asks for up to 2x, and with it the AE makes up for an exposure limit.
+ */
+static int sc2232_update_d_gain(const unsigned int d_gain)
 {
-	return SENSOR_MCLK;
+	return 0;
+}
+
+/* @exp_time in half lines. Returns the frames until it shows. */
+static int sc2232_update_exp_time(unsigned int exp_time)
+{
+	sc2232_exposure = max(exp_time, 1U);
+	sc2232_write_exposure(sc2232_fps);
+
+	return 1;
+}
+
+/* Every frame, from the same work as the gain and exposure updates. */
+static int sc2232_timer(void)
+{
+	sc2232_apply_fps();
+
+	return 0;
+}
+
+static int sc2232_set_fps(const int fps)
+{
+	if (fps < SC2232_MIN_FPS || fps > SC2232_MAX_FPS)
+		return -EINVAL;
+
+	sc2232_new_fps = fps;
+
+	return 0;
 }
 
 static int sc2232_get_fps(void)
 {
-	return sc2232.fps;
+	return sc2232_fps;
+}
+
+static int sc2232_get_mclk(void)
+{
+	return SC2232_MCLK_MHZ;
+}
+
+static int sc2232_get_resolution(int *width, int *height)
+{
+	*width = SC2232_WIDTH;
+	*height = SC2232_HEIGHT;
+
+	return 0;
 }
 
 static int sc2232_get_valid_coordinate(int *x, int *y)
 {
-	*x = SENSOR_VALID_OFFSET_X;
-	*y = SENSOR_VALID_OFFSET_Y;
+	*x = 0;
+	*y = 0;
+
 	return 0;
 }
 
 static enum sensor_bus_type sc2232_get_bus_type(void)
 {
-	return SENSOR_BUS_TYPE;
+	return BUS_TYPE_RAW;
 }
 
-/*
- * The vendor module answers only VSYNC_ACTIVE_MS and CUR_FPS. It is a DVP
- * sensor, so report that too; the IO level is left to the default.
- */
 static int sc2232_get_parameter(int param, void *value)
 {
-	switch ((enum sensor_get_param)param) {
-	case GET_VSYNC_ACTIVE_MS:
-		*(int *)value = VSYNC_ACTIVE_MS;
+	int *out = value;
+
+	switch (param) {
+	case GET_INTERFACE:
+		*out = DVP_INTERFACE;
+		return 0;
+	case GET_SENSOR_IO_LEVEL:
+		*out = SENSOR_IO_LEVEL_1V8;
 		return 0;
 	case GET_CUR_FPS:
-		*(int *)value = sc2232.fps;
+		*out = sc2232_fps;
 		return 0;
-	case GET_INTERFACE:
-		*(int *)value = DVP_INTERFACE;
+	case GET_VSYNC_ACTIVE_MS:
+		*out = DIV_ROUND_UP(SC2232_HEIGHT * 1000, SC2232_LINES_PER_SEC);
 		return 0;
 	default:
 		return -1;
 	}
 }
 
+/* PWDN and RESET are both active low. */
 static int sc2232_set_power_on(const int pwdn_pin, const int reset_pin)
 {
-	ak_sensor_set_pin_as_gpio(pwdn_pin);
-	ak_sensor_set_pin_dir(pwdn_pin, 1);
-	ak_sensor_set_pin_level(pwdn_pin, !SENSOR_PWDN_LEVEL);
-	ak_sensor_mdelay(10);
-
 	ak_sensor_set_pin_as_gpio(reset_pin);
 	ak_sensor_set_pin_dir(reset_pin, 1);
-	ak_sensor_set_pin_level(reset_pin, SENSOR_RESET_LEVEL);
+	ak_sensor_set_pin_level(reset_pin, 0);
+	ak_sensor_set_pin_as_gpio(pwdn_pin);
+	ak_sensor_set_pin_dir(pwdn_pin, 1);
+	ak_sensor_set_pin_level(pwdn_pin, 1);
 	ak_sensor_mdelay(30);
-	ak_sensor_set_pin_level(reset_pin, !SENSOR_RESET_LEVEL);
+	ak_sensor_set_pin_level(reset_pin, 1);
 	ak_sensor_mdelay(20);
 
-	sc2232.fps = SENSOR_BASE_FPS;
 	return 0;
 }
 
 static int sc2232_set_power_off(const int pwdn_pin, const int reset_pin)
 {
-	ak_sensor_set_pin_level(pwdn_pin, SENSOR_PWDN_LEVEL);
+	ak_sensor_set_pin_level(pwdn_pin, 0);
 	ak_sensor_set_pin_dir(reset_pin, 0);
-	return 0;
-}
-
-/*
- * Only the vendor's three rates. The frame length is written later, with
- * the next gain or exposure update or from the timer.
- */
-static int sc2232_set_fps(const int fps)
-{
-	int vts;
-
-	switch (fps) {
-	case 15:
-		vts = 1500;
-		break;
-	case 12:
-		vts = 1800;	/* as the vendor: really 12.5 fps */
-		break;
-	case 10:
-		vts = 2250;
-		break;
-	default:
-		pr_err("%s set fps=%d fail\n", __func__, fps);
-		return -EINVAL;
-	}
-
-	sc2232.to_fps = fps;
-	sc2232.to_vts = vts;
-	return 0;
-}
-
-static int sc2232_set_standby_in(const int pwdn_pin, const int reset_pin)
-{
-	return 0;
-}
-
-static int sc2232_set_standby_out(const int pwdn_pin, const int reset_pin)
-{
-	return 0;
-}
-
-static int sc2232_cmos_updata_d_gain(const unsigned int d_gain)
-{
-	return 0;
-}
-
-/*
- * a_gain is 8.8 fixed point. Coarse gain 0x3e08[4:2] = 0/1/3/7 for 1x, 2x,
- * 4x, 8x; fine gain 0x3e09 = 0x10..0x1f in 1/16 steps of the octave.
- * 0x5781/0x5785 retune the DPC at 10x.
- */
-static int sc2232_cmos_updata_a_gain(const unsigned int a_gain)
-{
-	unsigned int gain = a_gain << 2;	/* 1x = 0x400 */
-	int coarse, fine, again_10x;
-
-	sc2232_set_fps_async();
-
-	/*
-	 * The vendor table ends below 16x; past it the vendor module writes
-	 * a garbage fine gain at 1x coarse. Saturate instead.
-	 */
-	if (a_gain >= 0x1000)
-		gain = 0x3fff;
-
-	again_10x = gain >= 0x2800;
-
-	if (gain < 0x800) {
-		fine = gain - 0x400;
-		coarse = 0;
-		sc2232.again_level = 0;
-	} else if (gain < 0x1000) {
-		fine = (gain >> 1) - 0x400;
-		coarse = 1;
-		sc2232.again_level = 1;
-	} else if (gain < 0x2000) {
-		fine = (gain >> 2) - 0x400;
-		coarse = 3;
-		sc2232.again_level = 2;
-	} else {
-		fine = (gain >> 3) - 0x400;
-		coarse = 7;
-		sc2232.again_level = 3;
-	}
-
-	sc2232_ext(sc2232.again_level);
-
-	fine = fine < 0 ? 0 : fine / 65;
-	sc2232_sensor_write_register(0x3e09, fine | 0x10);
-
-	if (coarse != sc2232.coarse_gain) {
-		int r3e08 = sc2232_sensor_read_register(0x3e08) & 0xe3;
-
-		sc2232_sensor_write_register(0x3e08, r3e08 | (coarse << 2));
-		sc2232.coarse_gain = coarse;
-	}
-
-	if (again_10x != sc2232.again_10x) {
-		if (again_10x) {
-			sc2232_sensor_write_register(0x5781, 0x02);
-			sc2232_sensor_write_register(0x5785, 0x08);
-		} else {
-			sc2232_sensor_write_register(0x5781, 0x04);
-			sc2232_sensor_write_register(0x5785, 0x18);
-		}
-		sc2232.again_10x = again_10x;
-	}
 
 	return 0;
 }
 
-/* Exposure in lines: 0x3e00[3:0]:0x3e01[7:0]:0x3e02[7:4]. */
-static int sc2232_cmos_updata_exp_time(unsigned int exp_time)
+static int sc2232_set_standby(const int pwdn_pin, const int reset_pin)
 {
-	int r3e00, r3e01, r3e02;
-
-	sc2232_set_fps_async();
-	/* As the vendor: 0x3314 follows the previous exposure. */
-	sc2232_ext(sc2232.again_level);
-
-	r3e01 = (exp_time >> 4) & 0xff;
-	r3e02 = ((exp_time << 4) & 0xf0) |
-		(sc2232_sensor_read_register(0x3e02) & 0x0f);
-	sc2232_sensor_write_register(0x3e01, r3e01);
-	sc2232_sensor_write_register(0x3e02, r3e02);
-
-	r3e00 = (exp_time >> 12) & 0x0f;
-	sc2232_sensor_write_register(0x3e00, r3e00 |
-		(sc2232_sensor_read_register(0x3e00) & 0xf0));
-
-	sc2232.r3e00 = r3e00;
-	sc2232.r3e01 = r3e01;
-	sc2232.r3e02 = r3e02;
-
-	return EXP_EFFECT_FRAMES;
-}
-
-/* Apply a pending frame rate change that no AE update has picked up. */
-static int sc2232_cmos_update_a_gain_timer(void)
-{
-	if (sc2232.to_fps != sc2232.fps && !sc2232.fps_timer_run) {
-		sc2232.fps_timer_run = true;
-		sc2232.fps_timer_sec = ktime_get_seconds();
-	}
-
-	if (sc2232.fps_timer_run) {
-		time64_t now = ktime_get_seconds();
-
-		if (now >= sc2232.fps_timer_sec + FPS_TIMER_SEC) {
-			sc2232_set_fps_async();
-			sc2232.fps_timer_sec = now;
-			sc2232.fps_timer_run = false;
-		}
-	}
-
 	return 0;
 }
 
 static AK_ISP_SENSOR_CB sc2232_callback = {
-	.sensor_init_func			= sc2232_init,
-	.sensor_read_reg_func			= sc2232_sensor_read_register,
-	.sensor_write_reg_func			= sc2232_sensor_write_register,
-	.sensor_read_id_func			= sc2232_read_id,
-	.sensor_update_a_gain_func		= sc2232_cmos_updata_a_gain,
-	.sensor_update_d_gain_func		= sc2232_cmos_updata_d_gain,
-	.sensor_updata_exp_time_func		= sc2232_cmos_updata_exp_time,
-	.sensor_timer_func			= sc2232_cmos_update_a_gain_timer,
-	.sensor_probe_id_func			= sc2232_probe_id,
-	.sensor_get_resolution_func		= sc2232_get_resolution,
-	.sensor_get_mclk_func			= sc2232_get_mclk,
-	.sensor_get_fps_func			= sc2232_get_fps,
-	.sensor_get_valid_coordinate_func	= sc2232_get_valid_coordinate,
-	.sensor_get_bus_type_func		= sc2232_get_bus_type,
-	.sensor_get_parameter_func		= sc2232_get_parameter,
-	.sensor_set_power_on_func		= sc2232_set_power_on,
-	.sensor_set_power_off_func		= sc2232_set_power_off,
-	.sensor_set_fps_func			= sc2232_set_fps,
-	.sensor_set_standby_in_func		= sc2232_set_standby_in,
-	.sensor_set_standby_out_func		= sc2232_set_standby_out,
+	.sensor_init_func		= sc2232_init,
+	.sensor_read_reg_func		= sc2232_read_reg,
+	.sensor_write_reg_func		= sc2232_write_reg,
+	.sensor_read_id_func		= sc2232_read_id,
+	.sensor_update_a_gain_func	= sc2232_update_a_gain,
+	.sensor_update_d_gain_func	= sc2232_update_d_gain,
+	.sensor_updata_exp_time_func	= sc2232_update_exp_time,
+	.sensor_timer_func		= sc2232_timer,
+	.sensor_probe_id_func		= sc2232_probe_id,
+	.sensor_get_resolution_func	= sc2232_get_resolution,
+	.sensor_get_mclk_func		= sc2232_get_mclk,
+	.sensor_get_fps_func		= sc2232_get_fps,
+	.sensor_get_valid_coordinate_func = sc2232_get_valid_coordinate,
+	.sensor_get_bus_type_func	= sc2232_get_bus_type,
+	.sensor_get_parameter_func	= sc2232_get_parameter,
+	.sensor_set_power_on_func	= sc2232_set_power_on,
+	.sensor_set_power_off_func	= sc2232_set_power_off,
+	.sensor_set_fps_func		= sc2232_set_fps,
+	.sensor_set_standby_in_func	= sc2232_set_standby,
+	.sensor_set_standby_out_func	= sc2232_set_standby,
 };
 
 AK_SENSOR_MODULE_NAMED(sc2232_callback, sc2235p)

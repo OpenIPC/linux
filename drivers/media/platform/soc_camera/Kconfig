@@ -126,7 +126,9 @@ config SENSOR_GC1084
 	bool "GalaxyCore GC1084 sensor support (DVP)"
 	depends on AK_ISP_CHAR
 	help
-	  GC1084 on a DVP bus, 1280x720 at 30fps.
+	  GalaxyCore GC1084 (DVP, 1280x720 at up to 30 fps) on the ISP2
+	  sensor framework. Detected at run time by chip ID 0x1084; the ISP
+	  loads /etc/sensor/gc1084.conf.
 
 	  If unsure, say N.
 
@@ -164,10 +166,9 @@ config SENSOR_GC1024
 	bool "GalaxyCore GC1024 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  GalaxyCore GC1024 (DVP, 1280x720) on the ISP2 sensor framework,
-	  ported from the vendor AK3918EV200 module. Detected at run time
-	  by chip ID 0x1004, which ipctool reports as GC1004; the ISP loads
-	  /etc/sensor/gc1004.conf.
+	  GalaxyCore GC1024 (DVP, 1280x720 at up to 25 fps) on the ISP2
+	  sensor framework. Detected at run time by chip ID 0x1004, which
+	  ipctool reports as GC1004; the ISP loads /etc/sensor/gc1004.conf.
 
 	  If unsure, say N.
 
@@ -175,9 +176,9 @@ config SENSOR_GC1034
 	bool "GalaxyCore GC1034 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  GalaxyCore GC1034 (DVP, 1280x720) on the ISP2 sensor framework,
-	  ported from the vendor AK3918EV200 module. Detected at run time
-	  by chip ID 0x1034; the ISP loads /etc/sensor/gc1034.conf.
+	  GalaxyCore GC1034 (DVP, 1280x720 at up to 25 fps) on the ISP2
+	  sensor framework. Detected at run time by chip ID 0x1034; the ISP
+	  loads /etc/sensor/gc1034.conf.
 
 	  If unsure, say N.
 
@@ -205,10 +206,9 @@ config SENSOR_H62
 	bool "SOI JX-H62 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  SOI JX-H62 (DVP, 1280x720) on the ISP2 sensor framework, from the
-	  AnyCloud39EV300 SDK and the vendor AK3918EV200 module. Detected
-	  at run time by chip ID 0xa062 (ipctool: JXH62); the ISP loads
-	  /etc/sensor/jxh62.conf.
+	  SOI JX-H62 (DVP, 1280x720 at up to 30 fps) on the ISP2 sensor
+	  framework. Detected at run time by chip ID 0xa062 (ipctool:
+	  JXH62); the ISP loads /etc/sensor/jxh62.conf.
 
 	  If unsure, say N.
 
@@ -228,9 +228,8 @@ config SENSOR_H63P
 	bool "SOI JX-H63P sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  SOI JX-H63P (DVP, 1280x720, chip ID 0x0848) on the ISP2 sensor
-	  framework, matching the vendor sensor_h63p.ko module shipped on
-	  AK3918EV200 cameras. The register init list is loaded from
+	  SOI JX-H63P (DVP, 1280x720 at up to 30 fps) on the ISP2 sensor
+	  framework. Detected at run time by chip ID 0x0848; the ISP loads
 	  /etc/sensor/jxh63p.conf.
 
 	  If unsure, say N.
@@ -271,10 +270,10 @@ config SENSOR_SC1135
 	bool "SmartSens SC1135 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  SmartSens SC1135 (DVP, 1280x960) on the ISP2 sensor framework,
-	  from the AnyCloud39EV300 SDK and the vendor AK3918EV200 module.
-	  Its ID check is weak (registers that read zero), so it is probed
-	  after every other sensor. The ISP loads /etc/sensor/sc1135.conf.
+	  SmartSens SC1135 (DVP, 1280x960 at up to 30 fps) on the ISP2
+	  sensor framework. Its ID check is weak (registers that read zero),
+	  so it is probed after every other sensor. The ISP loads
+	  /etc/sensor/sc1135.conf.
 
 	  If unsure, say N.
 
@@ -282,10 +281,9 @@ config SENSOR_SC1145
 	bool "SmartSens SC1145 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  SmartSens SC1145 (DVP, 1280x720) on the ISP2 sensor framework,
-	  from the AnyCloud39EV300 SDK and the vendor AK3918EV200 module.
-	  Detected at run time by chip ID 0x1145; the ISP loads
-	  /etc/sensor/sc1145.conf.
+	  SmartSens SC1145 (DVP, 1280x720 at up to 30 fps) on the ISP2
+	  sensor framework. Detected at run time by chip ID 0x1145; the ISP
+	  loads /etc/sensor/sc1145.conf.
 
 	  If unsure, say N.
 
@@ -316,9 +314,9 @@ config SENSOR_SC1345
 	bool "SmartSens SC1345 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  SmartSens SC1345 (DVP, 1280x720) on the ISP2 sensor framework,
-	  ported from the vendor AK3918EV200 module. Detected at run time
-	  against the other selected sensors by ID.
+	  SmartSens SC1345 (DVP, 1280x720 at up to 30 fps) on the ISP2
+	  sensor framework. Detected at run time by chip ID 0xda23; the ISP
+	  loads /etc/sensor/sc1345.conf.
 
 	  If unsure, say N.
 
@@ -326,9 +324,8 @@ config SENSOR_SC2232
 	bool "SmartSens SC2232 sensor support"
 	depends on AK_ISP_CHAR
 	help
-	  SmartSens SC2232 (chip ID 0x2232; DVP, 1920x1080 at 15 fps) on
-	  the ISP2 sensor framework, ported from the vendor AK3918EV200
-	  module, which calls it SC2232; ipctool reports this ID as SC2235P.
+	  SmartSens SC2232 (chip ID 0x2232; DVP, 1920x1080 at up to 15 fps)
+	  on the ISP2 sensor framework. ipctool reports this ID as SC2235P.
 	  Not the SC2232H, which SENSOR_SC2232H_SC2135E covers. The ISP loads
 	  /etc/sensor/sc2235p.conf.
 
