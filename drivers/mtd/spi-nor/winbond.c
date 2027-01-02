@@ -54,6 +54,9 @@ w25q256_post_bfpt_fixups(struct spi_nor *nor,
 			 const struct sfdp_parameter_header *bfpt_header,
 			 const struct sfdp_bfpt *bfpt)
 {
+	struct spi_nor_erase_type *erase = nor->params->erase_map.erase_type;
+	int i;
+
 	/*
 	 * W25Q256JV supports 4B opcodes but W25Q256FV does not.
 	 * Unfortunately, Winbond has re-used the same JEDEC ID for both
@@ -62,9 +65,16 @@ w25q256_post_bfpt_fixups(struct spi_nor *nor,
 	 * To differentiate between W25Q256JV and W25Q256FV check SFDP header
 	 * version: only JV has JESD216A compliant structure (version 5).
 	 */
-	if (bfpt_header->major == SFDP_JESD216_MAJOR &&
-	    bfpt_header->minor == SFDP_JESD216A_MINOR)
-		nor->flags |= SNOR_F_4B_OPCODES;
+	if (bfpt_header->major != SFDP_JESD216_MAJOR ||
+	    bfpt_header->minor != SFDP_JESD216A_MINOR)
+		return 0;
+
+	nor->flags |= SNOR_F_4B_OPCODES;
+
+	/* Its 32 KiB erase has no opcode with a 4-byte address. */
+	for (i = 0; i < SNOR_ERASE_TYPE_MAX; i++)
+		if (erase[i].size == SZ_32K)
+			spi_nor_mask_erase_type(&erase[i]);
 
 	return 0;
 }
