@@ -23,13 +23,13 @@ static const struct flash_info zbit_nor_parts[] = {
 		.id = SNOR_ID(0x5e, 0x40, 0x17),
 		.name = "zb25vq64",
 		.size = SZ_8M,
-		.no_sfdp_flags = SECT_4K | SPI_NOR_DUAL_READ |
+		.no_sfdp_flags = SECT_4K | SECT_32K | SPI_NOR_DUAL_READ |
 				 SPI_NOR_QUAD_READ | SPI_NOR_HAS_LOCK,
 	}, {
 		.id = SNOR_ID(0x5e, 0x40, 0x18),
 		.name = "zb25vq128",
 		.size = SZ_16M,
-		.no_sfdp_flags = SECT_4K | SPI_NOR_DUAL_READ |
+		.no_sfdp_flags = SECT_4K | SECT_32K | SPI_NOR_DUAL_READ |
 				 SPI_NOR_QUAD_READ | SPI_NOR_HAS_LOCK,
 	},
 };

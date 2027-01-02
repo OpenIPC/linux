@@ -27,7 +27,8 @@ config MTD_SPI_NOR_USE_32K_SECTORS
 	bool "Use 32 KiB erase blocks"
 	depends on !MTD_SPI_NOR_USE_4K_SECTORS
 	help
-	  Erase in blocks of 32 KiB where the flash can, else in its largest.
+	  Erase in blocks of 32 KiB where the flash is known to have them, by
+	  its SFDP or by the table of parts, else in its largest.
 	  The vendor's drivers for the Ingenic T series do so, and a JFFS2
 	  written with one erase size must not be mounted with another.
 

@@ -2989,13 +2989,12 @@ static void spi_nor_no_sfdp_init_params(struct spi_nor *nor)
 		spi_nor_set_erase_type(&map->erase_type[i], 4096u,
 				       SPINOR_OP_BE_4K);
 		i++;
-		if (IS_ENABLED(CONFIG_MTD_SPI_NOR_USE_32K_SECTORS) &&
-		    (info->sector_size ?: SPI_NOR_DEFAULT_SECTOR_SIZE) > SZ_32K) {
-			erase_mask |= BIT(i);
-			spi_nor_set_erase_type(&map->erase_type[i], SZ_32K,
-					       SPINOR_OP_BE_32K);
-			i++;
-		}
+	}
+	if (no_sfdp_flags & SECT_32K) {
+		erase_mask |= BIT(i);
+		spi_nor_set_erase_type(&map->erase_type[i], SZ_32K,
+				       SPINOR_OP_BE_32K);
+		i++;
 	}
 	erase_mask |= BIT(i);
 	spi_nor_set_erase_type(&map->erase_type[i],
@@ -3137,6 +3136,44 @@ static void spi_nor_sfdp_init_params_deprecated(struct spi_nor *nor)
 }
 
 /**
+ * spi_nor_sfdp_find_32k_erase() - ask the SFDP about the 32 KiB erase.
+ * @nor:	pointer to a 'struct spi_nor'.
+ *
+ * Old and new parts share a JEDEC ID, and some of the old ones do not erase
+ * 32 KiB with opcode 52h. The new ones have SFDP. Take nothing but the erase
+ * type from it, the rest stays as the table of parts has it.
+ */
+static void spi_nor_sfdp_find_32k_erase(struct spi_nor *nor)
+{
+	struct spi_nor_erase_map *map = &nor->params->erase_map;
+	enum spi_nor_cmd_ext cmd_ext_type = nor->cmd_ext_type;
+	struct spi_nor_flash_parameter params;
+	u32 flags = nor->flags;
+	bool found = false;
+	int i;
+
+	memcpy(&params, nor->params, sizeof(params));
+
+	if (!spi_nor_parse_sfdp(nor))
+		for (i = 0; i < SNOR_ERASE_TYPE_MAX; i++)
+			if (map->uniform_region.erase_mask & BIT(i) &&
+			    map->erase_type[i].size == SZ_32K &&
+			    map->erase_type[i].opcode == SPINOR_OP_BE_32K)
+				found = true;
+
+	memcpy(nor->params, &params, sizeof(params));
+	nor->flags = flags;
+	nor->cmd_ext_type = cmd_ext_type;
+
+	/* The table gave 4 KiB and the sector, keep them in ascending order. */
+	if (!found || map->erase_type[1].size <= SZ_32K)
+		return;
+	map->erase_type[2] = map->erase_type[1];
+	spi_nor_set_erase_type(&map->erase_type[1], SZ_32K, SPINOR_OP_BE_32K);
+	map->uniform_region.erase_mask |= BIT(2);
+}
+
+/**
  * spi_nor_init_params_deprecated() - Deprecated way of initializing flash
  * parameters and settings.
  * @nor:	pointer to a 'struct spi_nor'.
@@ -3156,6 +3193,9 @@ static void spi_nor_init_params_deprecated(struct spi_nor *nor)
 					SPI_NOR_OCTAL_READ |
 					SPI_NOR_OCTAL_DTR_READ))
 		spi_nor_sfdp_init_params_deprecated(nor);
+	else if (IS_ENABLED(CONFIG_MTD_SPI_NOR_USE_32K_SECTORS) &&
+		 (nor->info->no_sfdp_flags & (SECT_4K | SECT_32K)) == SECT_4K)
+		spi_nor_sfdp_find_32k_erase(nor);
 }
 
 /**
