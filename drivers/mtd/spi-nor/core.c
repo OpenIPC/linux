@@ -3580,9 +3580,11 @@ static int spi_nor_init(struct spi_nor *nor)
 	 * (1) do nothing, (2) always unlock the entire flash array or (3)
 	 * unlock the entire flash array only when the software write
 	 * protection bits are volatile. The latter is indicated by
-	 * SNOR_F_SWP_IS_VOLATILE.
+	 * SNOR_F_SWP_IS_VOLATILE. On top of (2) and (3) spi_nor_clear_wp()
+	 * clears non-volatile bits. A part without a JEDEC ID is left alone:
+	 * what its registers are is not known.
 	 */
-	if (!IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_KEEP))
+	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_CLEAR_WP) && nor->id)
 		spi_nor_clear_wp(nor);
 	spi_nor_cache_sr_lock_bits(nor, NULL);
 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
