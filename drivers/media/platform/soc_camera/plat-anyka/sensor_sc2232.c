@@ -39,7 +39,8 @@
 #define SC2232_REG_EXP_L	0x3e02	/* bits 3:0, in 7:4 */
 #define SC2232_REG_AGAIN	0x3e08	/* coarse in 4:2, 1:0 set */
 #define SC2232_REG_AGAIN_FINE	0x3e09	/* 0x10 is 1x */
-#define SC2232_REG_DPC		0x5781
+#define SC2232_REG_DPC		0x5781	/* defect correction */
+#define SC2232_REG_DPC2		0x5785
 
 /*
  * The init list has the PLL settings of Allwinner's 1080p20 mode, which make
@@ -58,6 +59,7 @@
 #define SC2232_SHORT_BIT	0x10
 
 #define SC2232_GAIN_1X		256	/* the ISP's unit */
+#define SC2232_DPC_GAIN		(10 * SC2232_GAIN_1X)	/* as the SC2235 */
 #define SC2232_AGAIN_MAX	(15 * SC2232_GAIN_1X)	/* above it, flicker */
 
 static int sc2232_fps = SC2232_MAX_FPS;		/* what the sensor runs at */
@@ -65,6 +67,7 @@ static int sc2232_new_fps = SC2232_MAX_FPS;	/* what was asked for */
 static unsigned int sc2232_exposure;		/* the ISP's, 0: none yet */
 static int sc2232_short = -1;			/* -1: not set since init */
 static int sc2232_level = -1;			/* -1: not set since init */
+static int sc2232_dpc = -1;			/* -1: not set since init */
 static int sc2232_init_timing;			/* the init list's values */
 static int sc2232_init_short_exp;
 
@@ -165,6 +168,7 @@ static int sc2232_init(const AK_ISP_SENSOR_INIT_PARA *para)
 	sc2232_exposure = 0;
 	sc2232_short = -1;
 	sc2232_level = -1;
+	sc2232_dpc = -1;
 
 	return 0;
 }
@@ -205,9 +209,19 @@ static void sc2232_apply_level(int level)
 	sc2232_write_reg(SC2232_REG_HOLD, 0x00);
 	sc2232_write_reg(SC2232_REG_TIMING,
 			 level ? timing[level] : sc2232_init_timing);
-	sc2232_write_reg(SC2232_REG_DPC, level == 3 ? 0x02 : 0x04);
 	sc2232_write_reg(SC2232_REG_HOLD, 0x30);
 	sc2232_level = level;
+}
+
+/* Stronger defect correction from 10x up. */
+static void sc2232_apply_dpc(int high)
+{
+	if (high == sc2232_dpc)
+		return;
+
+	sc2232_write_reg(SC2232_REG_DPC, high ? 0x02 : 0x04);
+	sc2232_write_reg(SC2232_REG_DPC2, high ? 0x08 : 0x18);
+	sc2232_dpc = high;
 }
 
 /* @a_gain: 256 is 1x. Coarse 1x, 2x, 4x or 8x, then sixteenths. */
@@ -220,6 +234,7 @@ static int sc2232_update_a_gain(const unsigned int a_gain)
 	sc2232_write_reg(SC2232_REG_AGAIN_FINE, gain >> (4 + level));
 	sc2232_write_reg(SC2232_REG_AGAIN, (((1 << level) - 1) << 2) | 0x03);
 	sc2232_apply_level(level);
+	sc2232_apply_dpc(gain >= SC2232_DPC_GAIN);
 
 	return 0;
 }

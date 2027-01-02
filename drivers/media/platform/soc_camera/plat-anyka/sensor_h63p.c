@@ -33,6 +33,7 @@
 
 /* The init list's frame: 750 lines of 1920 clocks at 43.2 MHz. */
 #define H63P_LINES_PER_SEC	(750 * 30)
+#define H63P_DELAY		0xffff	/* in the init list: wait, in ms */
 #define H63P_LIST_FPS		30
 #define H63P_EXP_MARGIN		4
 #define H63P_MAX_FPS		30
@@ -116,9 +117,13 @@ static int h63p_init(const AK_ISP_SENSOR_INIT_PARA *para)
 {
 	int i;
 
-	for (i = 0; i < para->num; i++)
-		h63p_write_reg(para->reg_info[i].reg_addr,
-			      para->reg_info[i].value);
+	for (i = 0; i < para->num; i++) {
+		if (para->reg_info[i].reg_addr == H63P_DELAY)
+			ak_sensor_mdelay(para->reg_info[i].value);
+		else
+			h63p_write_reg(para->reg_info[i].reg_addr,
+				       para->reg_info[i].value);
+	}
 
 	h63p_fps = H63P_LIST_FPS;
 	h63p_new_fps = H63P_LIST_FPS;
@@ -154,7 +159,7 @@ static int h63p_update_a_gain(const unsigned int a_gain)
 	h63p_write_reg(H63P_REG_GAIN,
 		      level << 4 | ((gain >> (4 + level)) & 0x0f));
 
-	return 0;
+	return 1;	/* as the SDK's H63 */
 }
 
 static int h63p_update_d_gain(const unsigned int d_gain)
@@ -162,13 +167,13 @@ static int h63p_update_d_gain(const unsigned int d_gain)
 	return 0;
 }
 
-/* @exp_time in lines. Returns the frames until it shows. */
+/* @exp_time in lines. Returns the delay the ISP is told, 0 as in the SDK. */
 static int h63p_update_exp_time(unsigned int exp_time)
 {
 	h63p_exposure = max(exp_time, 1U);
 	h63p_write_exposure(h63p_fps);
 
-	return 1;
+	return 0;
 }
 
 /* Every frame, from the same work as the gain and exposure updates. */

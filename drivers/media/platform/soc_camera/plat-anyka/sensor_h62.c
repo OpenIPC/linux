@@ -162,13 +162,13 @@ static int h62_update_d_gain(const unsigned int d_gain)
 	return 0;
 }
 
-/* @exp_time in lines. Returns the frames until it shows. */
+/* @exp_time in lines. Returns the delay the ISP is told, 0 as in the SDK. */
 static int h62_update_exp_time(unsigned int exp_time)
 {
 	h62_exposure = max(exp_time, 1U);
 	h62_write_exposure(h62_fps);
 
-	return 1;
+	return 0;
 }
 
 /* Every frame, from the same work as the gain and exposure updates. */
