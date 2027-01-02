@@ -3504,8 +3504,22 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 
 	/* A part that does not know the last command is still write-enabled. */
 	ret |= unlock | spi_nor_write_disable(nor);
-	ret |= spi_nor_read_wp(nor, sr2, wps, sr);
-	if (ret || (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
+	if (ret)
+		dev_warn(nor->dev, "a command to clear the write protection failed\n");
+
+	ret = spi_nor_read_wp(nor, sr2, wps, sr);
+	if (!ret && (sr[0] & SR_WEL)) {
+		ret = spi_nor_write_disable(nor);
+		if (!ret)
+			ret = spi_nor_read_wp(nor, sr2, wps, sr);
+		if (!ret && (sr[0] & SR_WEL))
+			dev_warn(nor->dev, "the flash stays write-enabled\n");
+	}
+	if (ret) {
+		dev_warn(nor->dev, "the write protection cannot be read back\n");
+		return;
+	}
+	if ((sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
 	    (sr[2] & BIT(2)))
 		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
 			 sr[0], sr[1], sr[2]);
