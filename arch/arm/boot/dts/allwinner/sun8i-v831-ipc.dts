@@ -50,12 +50,42 @@
 	};
 };
 
+&codec {
+	allwinner,pa-gpios = <&pio 7 14 GPIO_ACTIVE_HIGH>; /* PH14 */
+	status = "okay";
+};
+
 &ehci0 {
 	status = "okay";
 };
 
+&gpadc {
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+	};
+};
+
 &i2c1 {
 	status = "okay";
+
+	camera-sensor@3c {
+		compatible = "superpix,sp2305";
+		reg = <0x3c>;
+		clocks = <&ccu CLK_CSI_MCLK0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk0_pin>;
+		reset-gpios = <&pio 8 3 GPIO_ACTIVE_LOW>; /* PI3 */
+		powerdown-gpios = <&pio 8 4 GPIO_ACTIVE_LOW>; /* PI4 */
+
+		port {
+			sp2305_out: endpoint {
+				remote-endpoint = <&vin_in>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
 };
 
 &mmc0 {
@@ -92,4 +122,13 @@
 
 &usbphy {
 	status = "okay";
+};
+
+&vin {
+	status = "okay";
+};
+
+&vin_in {
+	remote-endpoint = <&sp2305_out>;
+	data-lanes = <1 2>;
 };

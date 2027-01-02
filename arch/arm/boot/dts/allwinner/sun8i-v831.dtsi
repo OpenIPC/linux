@@ -78,6 +78,47 @@
 			resets = <&ccu RST_BUS_CE>;
 		};
 
+		ve: video-codec@1c0e000 {
+			compatible = "allwinner,sun8i-v831-video-engine";
+			reg = <0x01c0e000 0x1000>, <0x03000000 0x8>;
+			reg-names = "ve", "sram";
+			interrupts = <GIC_SPI 25 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_VE>, <&ccu CLK_MBUS_VE>,
+				 <&ccu CLK_VE>;
+			clock-names = "bus", "mbus", "mod";
+			resets = <&ccu RST_BUS_VE>;
+			iommus = <&iommu 3>;
+		};
+
+		vin: camera@2100000 {
+			compatible = "allwinner,sun8i-v831-vin";
+			reg = <0x02100000 0x5000>,
+			      <0x06600000 0xd000>;
+			reg-names = "isp", "csi";
+			interrupts = <GIC_SPI 33 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 77 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "isp", "dma0", "dma1", "dma2",
+					  "dma3";
+			clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_MBUS_CSI>,
+				 <&ccu CLK_MBUS_ISP>, <&ccu CLK_CSI_TOP>,
+				 <&ccu CLK_ISP>;
+			clock-names = "bus", "mbus-csi", "mbus-isp", "top",
+				      "isp";
+			assigned-clocks = <&ccu CLK_PLL_CSI>;
+			assigned-clock-rates = <540000000>;
+			resets = <&ccu RST_BUS_CSI>;
+			iommus = <&iommu 4>, <&iommu 5>;
+			status = "disabled";
+
+			port {
+				vin_in: endpoint {
+				};
+			};
+		};
+
 		syscon: syscon@3000000 {
 			compatible = "allwinner,sun8i-v831-system-control",
 				     "allwinner,sun50i-a64-system-control";
@@ -222,6 +263,11 @@
 			pwm9_pd_pin: pwm9-pd-pin {
 				pins = "PD22";
 				function = "pwm9";
+			};
+
+			pwm8_ph_pin: pwm8-ph-pin {
+				pins = "PH8";
+				function = "pwm8";
 			};
 
 			rmii_pd_pins: rmii-pd-pins {
@@ -500,6 +546,19 @@
 			};
 		};
 
+		gpadc: adc@5070000 {
+			compatible = "allwinner,sun8i-v831-gpadc",
+				     "allwinner,sun20i-d1-gpadc";
+			reg = <0x05070000 0x400>;
+			interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_GPADC>;
+			resets = <&ccu RST_BUS_GPADC>;
+			#io-channel-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		ths: thermal-sensor@5070400 {
 			compatible = "allwinner,sun8i-v831-ths";
 			reg = <0x05070400 0x400>;
@@ -510,6 +569,18 @@
 			nvmem-cells = <&ths_calibration>;
 			nvmem-cell-names = "calibration";
 			#thermal-sensor-cells = <1>;
+		};
+
+		codec: codec@5096000 {
+			compatible = "allwinner,sun8i-v831-codec";
+			reg = <0x05096000 0x324>;
+			interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_CODEC>, <&ccu CLK_CODEC_1X>;
+			clock-names = "apb", "codec";
+			resets = <&ccu RST_BUS_CODEC>;
+			dmas = <&dma 6>, <&dma 6>;
+			dma-names = "rx", "tx";
+			status = "disabled";
 		};
 
 		usb_otg: usb@5100000 {

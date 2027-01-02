@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-/* V831/V833: PWM 8 on PD9, the IR lamp of the Yi cameras */
+/* V831/V833: PWM 8 on PH8, the IR lamp of the Yi cameras */
 
 /dts-v1/;
 /plugin/;
 
 &pwm {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pwm8_pd_pin>;
+	pinctrl-0 = <&pwm8_ph_pin>;
 	status = "okay";
 };

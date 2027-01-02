@@ -20,6 +20,10 @@
 	};
 };
 
+&codec {
+	/delete-property/ allwinner,pa-gpios;
+};
+
 &cpu_opp_table {
 	opp-912000000 {
 		opp-hz = /bits/ 64 <912000000>;
