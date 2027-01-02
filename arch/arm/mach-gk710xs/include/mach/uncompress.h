@@ -26,6 +26,7 @@
 #include <mach/uart.h>
 #include <mach/io.h>
 #include <mach/rct.h>
+#include <mach/wdt.h>
 #include CONFIG_GK_CHIP_INCLUDE_FILE
 
 typedef void* (*hal_function_t) (unsigned long, unsigned long, unsigned long, unsigned long, unsigned long) ;
@@ -65,6 +66,14 @@ static inline void arch_decomp_setup(void)
 {
     hal_function_t hal_init = (hal_function_t) (*(volatile u32 *)CONFIG_U2K_HAL_ADDR);
     g_hw = (struct hw_ops *)hal_init (0, 0, 0x90000000, 0xa0000000, 0);
+
+    /*
+     * A vendor U-Boot can arm the watchdog just before it starts the kernel,
+     * with less time than the XZ kernel takes to unpack: a reset loop at
+     * "Uncompressing Linux..." (OpenIPC/firmware#3467). gk_wdt stops a
+     * watchdog it inherits as well, but only once the kernel runs.
+     */
+    gk_wdt_writel(GK_PA_WDT + WDOG_CONTROL_OFFSET, 0);
 }
 
 
