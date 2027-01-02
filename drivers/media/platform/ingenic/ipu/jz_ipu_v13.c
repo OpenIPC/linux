@@ -51,6 +51,7 @@ struct ipu_dev {
 	bool failed;
 	bool reserved_mem;
 	bool quarantined;
+	struct dma_buf *pinned[2];	/* while quarantined */
 };
 
 struct ipu_ctx {
@@ -634,12 +635,14 @@ static irqreturn_t ipu_irq(int irq, void *data)
 /*
  * Keep a buffer's memory allocated when a stuck IPU may still write to it.
  */
-static bool ipu_pin_buffer(struct ipu_dev *ipu, struct vb2_buffer *vb)
+static bool ipu_pin_buffer(struct ipu_dev *ipu, struct vb2_buffer *vb,
+			   struct dma_buf **pinned)
 {
 	struct dma_buf *dbuf;
 
 	if (vb->memory == VB2_MEMORY_DMABUF) {
-		get_dma_buf(vb->planes[0].dbuf);
+		*pinned = vb->planes[0].dbuf;
+		get_dma_buf(*pinned);
 		return true;
 	}
 	if (!vb->vb2_queue->mem_ops->get_dmabuf)
@@ -652,7 +655,29 @@ static bool ipu_pin_buffer(struct ipu_dev *ipu, struct vb2_buffer *vb)
 			     vb->index);
 		return false;
 	}
+	*pinned = dbuf;
 	return true;
+}
+
+/*
+ * The buffers go back only when the IPU has stopped after all. That can happen
+ * after this returns, so the DMA device they belong to stays (ipu_destroy()).
+ */
+static void ipu_unpin_buffers(struct ipu_dev *ipu)
+{
+	int i;
+
+	if (!ipu->quarantined || clk_prepare_enable(ipu->clk))
+		return;
+	if (!ipu_quiesce(ipu)) {
+		synchronize_irq(ipu->irq);
+		for (i = 0; i < ARRAY_SIZE(ipu->pinned); i++) {
+			if (ipu->pinned[i])
+				dma_buf_put(ipu->pinned[i]);
+			ipu->pinned[i] = NULL;
+		}
+	}
+	clk_disable_unprepare(ipu->clk);
 }
 
 static void ipu_work(struct work_struct *work)
@@ -698,8 +723,10 @@ static void ipu_work(struct work_struct *work)
 
 		WRITE_ONCE(ipu->failed, true);
 		ipu->quarantined = true;
-		pinned = ipu_pin_buffer(ipu, &src->vb2_buf) &
-			 ipu_pin_buffer(ipu, &dst->vb2_buf);
+		pinned = ipu_pin_buffer(ipu, &src->vb2_buf,
+					&ipu->pinned[0]) &
+			 ipu_pin_buffer(ipu, &dst->vb2_buf,
+					&ipu->pinned[1]);
 		state = VB2_BUF_STATE_ERROR;
 		dev_err(ipu->dev,
 			"DMA stop timed out; IPU disabled, buffers %s\n",
@@ -1043,6 +1070,7 @@ static void ipu_remove(struct platform_device *pdev)
 		vb2_queue_error(v4l2_m2m_get_src_vq(ctx->fh.m2m_ctx));
 		vb2_queue_error(v4l2_m2m_get_dst_vq(ctx->fh.m2m_ctx));
 	}
+	ipu_unpin_buffers(ipu);
 	v4l2_device_disconnect(&ipu->v4l2);
 	mutex_unlock(&ipu->lock);
 
