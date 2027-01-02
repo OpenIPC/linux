@@ -3489,7 +3489,11 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	bool sp = id[0] == 0x01 || id[0] == 0x34;
 	bool bit6 = sr2_mfr && !(id[0] == 0xc8 && id[1] == 0x40 &&
 				 (id[2] == 0x19 || id[2] == 0x20));
+	/* Micron: BP3 is bit 6, and bit 5 says from which end to count. */
+	bool bp3_bit6 = id[0] == 0x2c ||
+			(id[0] == 0x20 && (id[1] == 0xba || id[1] == 0xbb));
 	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+		  bp3_bit6 ? SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3_BIT6 | SR_SRWD :
 		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD |
 		  (bit6 ? BIT(6) : 0);
 	u8 *buf = nor->bouncebuf;
@@ -3498,6 +3502,9 @@ static void spi_nor_clear_wp(struct spi_nor *nor)
 	int ret, unlock;
 
 	if (nor->reg_proto != SNOR_PROTO_1_1_1)
+		return;
+	/* Infineon's S28 takes its status by address only: leave it alone. */
+	if (id[0] == 0x34 && (id[1] == 0x5a || id[1] == 0x5b))
 		return;
 
 	ret = spi_nor_read_wp(nor, sr2, wps, sr);
