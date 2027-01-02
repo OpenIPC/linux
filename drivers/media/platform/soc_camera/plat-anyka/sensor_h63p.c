@@ -1,325 +1,297 @@
 /*
- * SOI JX-H63P (DVP, 1280x720) on the ISP2 sensor framework.
+ * SOI JX-H63P (DVP, 1280x720 at up to 30 fps) on the ISP2 sensor framework.
  *
- * Adapted from sensor_h62.c with behaviour matching the vendor Linux 3.4.35
- * module sensor_h63p.ko shipped on AK3918EV200 cameras (LookCam V3089-V2,
- * OpenIPC report r-4ndj4hfr): chip ID 0x0848 at I2C 0x80 (7-bit 0x40),
- * DVP interface, 27 MHz MCLK, 22500 lines/s timing, ordered VTS/exposure
- * updates and gain conversion. The register init list comes from the ISP
- * tuning file (/etc/sensor/jxh63p.conf), as for the other sensors here.
+ * Written from published sources, not from a vendor binary:
+ *  - chip ID, clock, gain, exposure and frame registers: Ingenic's GPL
+ *    jxh63p.c (OpenIPC/openingenic, kernel/sensors/t23);
+ *  - the callbacks, the gain unit and the pins: Anyka's SDK driver for the
+ *    JX-H63 (sensor_h63.c).
+ * The register init list comes with the ISP tuning, /etc/sensor/jxh63p.conf.
  *
- * Registers are 8-bit addressed with 8-bit data.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
  */
 #include <linux/errno.h>
 #include <linux/kernel.h>
-#include <linux/log2.h>
+
 #include "ak_sensor_common.h"
 
-#define SENSOR_PWDN_LEVEL	1
-#define SENSOR_RESET_LEVEL	0
-#define SENSOR_I2C_ADDR		0x80
-#define SENSOR_ID		0x0848	/* registers 0x0a:0x0b */
-#define SENSOR_MCLK		27
-#define SENSOR_REGADDR_BYTE	1
-#define SENSOR_DATA_BYTE	1
-#define SENSOR_OUTPUT_WIDTH	1280
-#define SENSOR_OUTPUT_HEIGHT	720
-#define SENSOR_VALID_OFFSET_X	0
-#define SENSOR_VALID_OFFSET_Y	0
-#define SENSOR_BUS_TYPE		BUS_TYPE_RAW
-#define SENSOR_IO_LEVEL		SENSOR_IO_LEVEL_1V8
+#define H63P_I2C_ADDR		0x80	/* 8-bit form */
+#define H63P_ID		0x0848
+#define H63P_MCLK_MHZ		27
+#define H63P_WIDTH		1280
+#define H63P_HEIGHT		720
 
-#define SENSOR_MAX_FPS		30
-#define SENSOR_LINES_PER_SEC	22500
-#define VSYNC_ACTIVE_MS		32
-#define DELAY_FLAG		0xffff
-#define A_GAIN_EFFECT_FRAMES	1
+#define H63P_REG_GAIN		0x00	/* doublings in 6:4, 16ths in 3:0 */
+#define H63P_REG_EXP_L		0x01
+#define H63P_REG_EXP_H		0x02
+#define H63P_REG_ID_H		0x0a
+#define H63P_REG_ID_L		0x0b
+#define H63P_REG_FRAME_L	0x22
+#define H63P_REG_FRAME_H	0x23
 
-static struct {
-	int cur_vts;
-	int target_vts;
-	int target_exp;
-	int fps;
-} h63p;
+/* The init list's frame: 750 lines of 1920 clocks at 43.2 MHz. */
+#define H63P_LINES_PER_SEC	(750 * 30)
+#define H63P_LIST_FPS		30
+#define H63P_EXP_MARGIN		4
+#define H63P_MAX_FPS		30
+#define H63P_MIN_FPS		5
 
-static int h63p_sensor_read_register(int reg)
+#define H63P_GAIN_1X		256	/* the ISP's unit */
+#define H63P_GAIN_MAX		(31 * H63P_GAIN_1X)
+
+static int h63p_fps = H63P_LIST_FPS;	/* what the sensor runs at */
+static int h63p_new_fps = H63P_LIST_FPS;	/* what was asked for */
+static unsigned int h63p_exposure;		/* the ISP's, 0: none yet */
+
+static int h63p_read_reg(int reg)
 {
-	struct ak_sensor_i2c_data i2cdata;
+	struct ak_sensor_i2c_data data = {
+		.u8DevAddr = H63P_I2C_ADDR,
+		.u32RegAddr = reg,
+		.u32RegAddrByteNum = 1,
+		.u32DataByteNum = 1,
+	};
 
-	i2cdata.u8DevAddr		= SENSOR_I2C_ADDR;
-	i2cdata.u32RegAddr		= reg;
-	i2cdata.u32RegAddrByteNum	= SENSOR_REGADDR_BYTE;
-	i2cdata.u32Data			= 0;
-	i2cdata.u32DataByteNum		= SENSOR_DATA_BYTE;
-
-	return ak_sensor_read_register(&i2cdata);
+	return ak_sensor_read_register(&data);
 }
 
-static int h63p_sensor_write_register(int reg, int data)
+static int h63p_write_reg(int reg, int value)
 {
-	struct ak_sensor_i2c_data i2cdata;
+	struct ak_sensor_i2c_data data = {
+		.u8DevAddr = H63P_I2C_ADDR,
+		.u32RegAddr = reg,
+		.u32RegAddrByteNum = 1,
+		.u32Data = value,
+		.u32DataByteNum = 1,
+	};
 
-	i2cdata.u8DevAddr		= SENSOR_I2C_ADDR;
-	i2cdata.u32RegAddr		= reg;
-	i2cdata.u32RegAddrByteNum	= SENSOR_REGADDR_BYTE;
-	i2cdata.u32Data			= data;
-	i2cdata.u32DataByteNum		= SENSOR_DATA_BYTE;
-
-	return ak_sensor_write_register(&i2cdata);
+	return ak_sensor_write_register(&data);
 }
 
-static int h63p_get_vts(void)
+static int h63p_frame_lines(int fps)
 {
-	int hi, lo;
-
-	if (h63p.cur_vts)
-		return h63p.cur_vts;
-
-	hi = h63p_sensor_read_register(0x23);
-	lo = h63p_sensor_read_register(0x22);
-	if (hi < 0 || lo < 0)
-		return 0;
-	h63p.cur_vts = ((hi & 0xff) << 8) | (lo & 0xff);
-	return h63p.cur_vts;
+	return H63P_LINES_PER_SEC / fps;
 }
 
-static void h63p_set_vts(int vts)
+static void h63p_write_exposure(int fps)
 {
-	h63p.cur_vts = vts;
-	h63p_sensor_write_register(0x23, (vts >> 8) & 0xff);
-	h63p_sensor_write_register(0x22, vts & 0xff);
+	unsigned int max = h63p_frame_lines(fps) - H63P_EXP_MARGIN;
+	unsigned int lines = clamp(h63p_exposure, 1U, max);
+
+	h63p_write_reg(H63P_REG_EXP_H, lines >> 8);
+	h63p_write_reg(H63P_REG_EXP_L, lines & 0xff);
 }
 
-static void h63p_set_exp(int exp)
+static void h63p_write_frame(int lines)
 {
-	h63p_sensor_write_register(0x02, (exp >> 8) & 0xff);
-	h63p_sensor_write_register(0x01, exp & 0xff);
+	h63p_write_reg(H63P_REG_FRAME_H, lines >> 8);
+	h63p_write_reg(H63P_REG_FRAME_L, lines & 0xff);
 }
 
-static void h63p_update_vts_and_exp(void)
+/*
+ * An exposure must fit its frame, so it shrinks before the frame does and
+ * grows after it.
+ */
+static void h63p_apply_fps(void)
 {
-	int cur_vts = h63p_get_vts();
-	int vts = h63p.target_vts;
-	int exp = min(h63p.target_exp, max(vts - 8, 1));
+	int fps = h63p_new_fps;
 
-	if (vts >= cur_vts) {
-		h63p_set_vts(vts);
-		h63p_set_exp(exp);
-	} else {
-		h63p_set_exp(exp);
-		h63p_set_vts(vts);
-	}
+	if (fps == h63p_fps)
+		return;
+
+	if (h63p_exposure && fps > h63p_fps)
+		h63p_write_exposure(fps);
+
+	h63p_write_frame(h63p_frame_lines(fps));
+
+	if (h63p_exposure && fps < h63p_fps)
+		h63p_write_exposure(fps);
+
+	h63p_fps = fps;
 }
 
 static int h63p_init(const AK_ISP_SENSOR_INIT_PARA *para)
 {
-	AK_ISP_SENSOR_REG_INFO *preg_info = para->reg_info;
-	int hi, lo, ret;
 	int i;
 
-	for (i = 0; i < para->num; i++, preg_info++) {
-		if (preg_info->reg_addr == DELAY_FLAG) {
-			ak_sensor_mdelay(preg_info->value);
-		} else {
-			ret = h63p_sensor_write_register(preg_info->reg_addr,
-							 preg_info->value);
-			if (ret < 0)
-				return ret;
-		}
-	}
+	for (i = 0; i < para->num; i++)
+		h63p_write_reg(para->reg_info[i].reg_addr,
+			      para->reg_info[i].value);
 
-	h63p.cur_vts = 0;
-	h63p.target_vts = h63p_get_vts();
-	hi = h63p_sensor_read_register(0x02);
-	lo = h63p_sensor_read_register(0x01);
-	h63p.target_exp = (hi >= 0 && lo >= 0) ?
-			  (((hi & 0xff) << 8) | (lo & 0xff)) : 0;
-
-	h63p.fps = h63p.target_vts ? SENSOR_LINES_PER_SEC / h63p.target_vts : 0;
-	if (h63p.fps <= 0 || h63p.fps > SENSOR_MAX_FPS)
-		h63p.fps = SENSOR_MAX_FPS;
+	h63p_fps = H63P_LIST_FPS;
+	h63p_new_fps = H63P_LIST_FPS;
+	h63p_exposure = 0;
 
 	return 0;
 }
 
 static int h63p_read_id(void)
 {
-	return SENSOR_ID;
+	return H63P_ID;
 }
 
 static int h63p_probe_id(void)
 {
-	int hi = h63p_sensor_read_register(0x0a);
-	int lo = h63p_sensor_read_register(0x0b);
+	int id = (h63p_read_reg(H63P_REG_ID_H) & 0xff) << 8;
 
-	if (hi < 0 || lo < 0)
-		return 0;
+	id |= h63p_read_reg(H63P_REG_ID_L) & 0xff;
 
-	return ((((hi & 0xff) << 8) | (lo & 0xff)) == SENSOR_ID) ?
-	       SENSOR_ID : 0;
+	return id == H63P_ID ? H63P_ID : 0;
 }
 
-static int h63p_get_resolution(int *width, int *height)
+/* @a_gain: 256 is 1x. Doublings, and 16 steps to each. */
+static int h63p_update_a_gain(const unsigned int a_gain)
 {
-	*width = SENSOR_OUTPUT_WIDTH;
-	*height = SENSOR_OUTPUT_HEIGHT;
+	unsigned int gain = clamp_t(unsigned int, a_gain, H63P_GAIN_1X,
+				    H63P_GAIN_MAX);
+	int level = 0;
+
+	while (gain >> level >= 2 * H63P_GAIN_1X)
+		level++;
+
+	h63p_write_reg(H63P_REG_GAIN,
+		      level << 4 | ((gain >> (4 + level)) & 0x0f));
+
 	return 0;
 }
 
-static int h63p_get_mclk(void)
+static int h63p_update_d_gain(const unsigned int d_gain)
 {
-	return SENSOR_MCLK;
+	return 0;
+}
+
+/* @exp_time in lines. Returns the frames until it shows. */
+static int h63p_update_exp_time(unsigned int exp_time)
+{
+	h63p_exposure = max(exp_time, 1U);
+	h63p_write_exposure(h63p_fps);
+
+	return 1;
+}
+
+/* Every frame, from the same work as the gain and exposure updates. */
+static int h63p_timer(void)
+{
+	h63p_apply_fps();
+
+	return 0;
+}
+
+static int h63p_set_fps(const int fps)
+{
+	if (fps < H63P_MIN_FPS || fps > H63P_MAX_FPS)
+		return -EINVAL;
+
+	h63p_new_fps = fps;
+
+	return 0;
 }
 
 static int h63p_get_fps(void)
 {
-	return h63p.fps;
+	return h63p_fps;
+}
+
+static int h63p_get_mclk(void)
+{
+	return H63P_MCLK_MHZ;
+}
+
+static int h63p_get_resolution(int *width, int *height)
+{
+	*width = H63P_WIDTH;
+	*height = H63P_HEIGHT;
+
+	return 0;
 }
 
 static int h63p_get_valid_coordinate(int *x, int *y)
 {
-	*x = SENSOR_VALID_OFFSET_X;
-	*y = SENSOR_VALID_OFFSET_Y;
+	*x = 0;
+	*y = 0;
+
 	return 0;
 }
 
 static enum sensor_bus_type h63p_get_bus_type(void)
 {
-	return SENSOR_BUS_TYPE;
+	return BUS_TYPE_RAW;
 }
 
 static int h63p_get_parameter(int param, void *value)
 {
-	switch ((enum sensor_get_param)param) {
-	case GET_VSYNC_ACTIVE_MS:
-		*(int *)value = VSYNC_ACTIVE_MS;
-		return 0;
-	case GET_CUR_FPS:
-		*(int *)value = h63p_get_fps();
-		return 0;
+	int *out = value;
+
+	switch (param) {
 	case GET_INTERFACE:
-		*(int *)value = DVP_INTERFACE;
+		*out = DVP_INTERFACE;
 		return 0;
 	case GET_SENSOR_IO_LEVEL:
-		*(int *)value = SENSOR_IO_LEVEL;
+		*out = SENSOR_IO_LEVEL_1V8;
+		return 0;
+	case GET_CUR_FPS:
+		*out = h63p_fps;
+		return 0;
+	case GET_VSYNC_ACTIVE_MS:
+		*out = DIV_ROUND_UP(H63P_HEIGHT * 1000, H63P_LINES_PER_SEC);
 		return 0;
 	default:
 		return -1;
 	}
 }
 
+/* PWDN is active high, RESET active low. */
 static int h63p_set_power_on(const int pwdn_pin, const int reset_pin)
 {
-	ak_sensor_set_pin_as_gpio(pwdn_pin);
-	ak_sensor_set_pin_dir(pwdn_pin, 1);
-	ak_sensor_set_pin_level(pwdn_pin, !SENSOR_PWDN_LEVEL);
-	ak_sensor_mdelay(10);
-
 	ak_sensor_set_pin_as_gpio(reset_pin);
 	ak_sensor_set_pin_dir(reset_pin, 1);
-	ak_sensor_set_pin_level(reset_pin, SENSOR_RESET_LEVEL);
+	ak_sensor_set_pin_level(reset_pin, 0);
+	ak_sensor_set_pin_as_gpio(pwdn_pin);
+	ak_sensor_set_pin_dir(pwdn_pin, 1);
+	ak_sensor_set_pin_level(pwdn_pin, 0);
 	ak_sensor_mdelay(10);
-	ak_sensor_set_pin_level(reset_pin, !SENSOR_RESET_LEVEL);
+	ak_sensor_set_pin_level(reset_pin, 1);
 	ak_sensor_mdelay(20);
 
-	h63p.cur_vts = 0;
-	h63p.target_exp = 0;
-	h63p.fps = SENSOR_MAX_FPS;
-	h63p.target_vts = SENSOR_LINES_PER_SEC / SENSOR_MAX_FPS;
 	return 0;
 }
 
 static int h63p_set_power_off(const int pwdn_pin, const int reset_pin)
 {
-	ak_sensor_set_pin_level(pwdn_pin, SENSOR_PWDN_LEVEL);
+	ak_sensor_set_pin_level(pwdn_pin, 1);
 	ak_sensor_set_pin_dir(reset_pin, 0);
+
 	return 0;
 }
 
-static int h63p_set_fps(const int fps)
-{
-	if (fps <= 0 || fps > SENSOR_MAX_FPS)
-		return -EINVAL;
-
-	h63p.target_vts = SENSOR_LINES_PER_SEC / fps;
-	h63p.fps = fps;
-	h63p_update_vts_and_exp();
-	return 0;
-}
-
-static int h63p_set_standby_in(const int pwdn_pin, const int reset_pin)
-{
-	return 0;
-}
-
-static int h63p_set_standby_out(const int pwdn_pin, const int reset_pin)
-{
-	return 0;
-}
-
-static int h63p_cmos_updata_d_gain(const unsigned int d_gain)
-{
-	return 0;
-}
-
-static unsigned int h63p_gain_step(unsigned int n)
-{
-	return n >= 64 ? 64 : rounddown_pow_of_two(n);
-}
-
-static int h63p_cmos_updata_a_gain(const unsigned int a_gain)
-{
-	unsigned int gain = max(a_gain, 256U);
-	unsigned int g16 = gain >> 4;
-	unsigned int step = h63p_gain_step(gain >> 8);
-	unsigned int fine = min(g16 / step - 16, 15U);
-
-	if ((fine + 16) * step < g16) {
-		if (fine < 15) {
-			fine++;
-		} else if (step < 64) {
-			step <<= 1;
-			fine = 0;
-		}
-	}
-
-	h63p_sensor_write_register(0x00, (ilog2(step) << 4) | fine);
-	return A_GAIN_EFFECT_FRAMES;
-}
-
-static int h63p_cmos_updata_exp_time(unsigned int exp_time)
-{
-	h63p.target_exp = exp_time;
-	h63p_update_vts_and_exp();
-	return 0;
-}
-
-static int h63p_timer(void)
+static int h63p_set_standby(const int pwdn_pin, const int reset_pin)
 {
 	return 0;
 }
 
 static AK_ISP_SENSOR_CB h63p_callback = {
-	.sensor_init_func			= h63p_init,
-	.sensor_read_reg_func			= h63p_sensor_read_register,
-	.sensor_write_reg_func			= h63p_sensor_write_register,
-	.sensor_read_id_func			= h63p_read_id,
-	.sensor_update_a_gain_func		= h63p_cmos_updata_a_gain,
-	.sensor_update_d_gain_func		= h63p_cmos_updata_d_gain,
-	.sensor_updata_exp_time_func		= h63p_cmos_updata_exp_time,
-	.sensor_timer_func			= h63p_timer,
-	.sensor_probe_id_func			= h63p_probe_id,
-	.sensor_get_resolution_func		= h63p_get_resolution,
-	.sensor_get_mclk_func			= h63p_get_mclk,
-	.sensor_get_fps_func			= h63p_get_fps,
-	.sensor_get_valid_coordinate_func	= h63p_get_valid_coordinate,
-	.sensor_get_bus_type_func		= h63p_get_bus_type,
-	.sensor_get_parameter_func		= h63p_get_parameter,
-	.sensor_set_power_on_func		= h63p_set_power_on,
-	.sensor_set_power_off_func		= h63p_set_power_off,
-	.sensor_set_fps_func			= h63p_set_fps,
-	.sensor_set_standby_in_func		= h63p_set_standby_in,
-	.sensor_set_standby_out_func		= h63p_set_standby_out,
+	.sensor_init_func		= h63p_init,
+	.sensor_read_reg_func		= h63p_read_reg,
+	.sensor_write_reg_func		= h63p_write_reg,
+	.sensor_read_id_func		= h63p_read_id,
+	.sensor_update_a_gain_func	= h63p_update_a_gain,
+	.sensor_update_d_gain_func	= h63p_update_d_gain,
+	.sensor_updata_exp_time_func	= h63p_update_exp_time,
+	.sensor_timer_func		= h63p_timer,
+	.sensor_probe_id_func		= h63p_probe_id,
+	.sensor_get_resolution_func	= h63p_get_resolution,
+	.sensor_get_mclk_func		= h63p_get_mclk,
+	.sensor_get_fps_func		= h63p_get_fps,
+	.sensor_get_valid_coordinate_func = h63p_get_valid_coordinate,
+	.sensor_get_bus_type_func	= h63p_get_bus_type,
+	.sensor_get_parameter_func	= h63p_get_parameter,
+	.sensor_set_power_on_func	= h63p_set_power_on,
+	.sensor_set_power_off_func	= h63p_set_power_off,
+	.sensor_set_fps_func		= h63p_set_fps,
+	.sensor_set_standby_in_func	= h63p_set_standby,
+	.sensor_set_standby_out_func	= h63p_set_standby,
 };
 
 AK_SENSOR_MODULE_NAMED(h63p_callback, jxh63p)

@@ -1,385 +1,388 @@
 /*
- * SmartSens SC1135 (DVP RAW, 1280x960) on the ISP2 sensor framework.
+ * SmartSens SC1135 (DVP, 1280x960 at up to 30 fps) on the ISP2 sensor
+ * framework.
  *
- * Adapted from the AnyCloud39EV300 SDK's RTOS driver
- * component/UVC_check_sensor/kernel/driver/src/camera/sensor_sc1135.c
- * (Anyka, luweichun/ye_guohong), with the behaviour of the vendor Linux
- * 3.4.35 module sensor_sc1135.ko "V2.0.00" shipped on V380E2 AK3918EV200
- * cameras, the build that uses this ISP2 callback table. Where the two
- * disagree the module is followed: frame lengths of the fps table (and
- * its 15 and 5 fps entries), the 30 ms reset pulse and the return values.
+ * Written from published sources, not from a vendor binary:
+ *  - the check for the sensor, clock, pins, gain, exposure and frame registers:
+ *    Anyka's SDK driver for its RTOS (AnyCloud39EV300, sensor_sc1135.c);
+ *    Ingenic's GPL sc1135.c (OpenIPC/openingenic, kernel/sensors/t20) has the
+ *    same gain, exposure and frame registers;
+ *  - the callbacks: Anyka's SDK driver for the SC1235 (sensor_sc1235.c).
+ * The register init list comes with the ISP tuning, /etc/sensor/sc1135.conf.
  *
- * The register init list comes from the ISP tuning file (block 0x1c of
- * style 0 of isp_sc1135.conf); this driver writes nothing after it.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
  */
+#include <linux/errno.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
-#include <linux/ktime.h>
 
 #include "ak_sensor_common.h"
 
-#define SENSOR_PWDN_LEVEL	1	/* PWDN pin level that powers down */
-#define SENSOR_RESET_LEVEL	0
-#define SENSOR_I2C_ADDR		0x60
-#define SENSOR_ID		0x1135
-#define SENSOR_MCLK		27
-#define SENSOR_REGADDR_BYTE	2
-#define SENSOR_DATA_BYTE	1
-#define DEFAULT_FPS		25
-#define SENSOR_OUTPUT_WIDTH	1280
-#define SENSOR_OUTPUT_HEIGHT	960
-#define SENSOR_VALID_OFFSET_X	0
-#define SENSOR_VALID_OFFSET_Y	0
-#define SENSOR_BUS_TYPE		BUS_TYPE_RAW
+#define SC1135_I2C_ADDR		0x60	/* 8-bit form */
+#define SC1135_ID		0x1135
+#define SC1135_MCLK_MHZ		27
+#define SC1135_WIDTH		1280
+#define SC1135_HEIGHT		960
+
+#define SC1135_REG_FRAME_H	0x320e
+#define SC1135_REG_FRAME_L	0x320f
+#define SC1135_REG_FRAME2_H	0x3336	/* the frame less 744 lines */
+#define SC1135_REG_FRAME2_L	0x3337
+#define SC1135_REG_FRAME3_H	0x3338	/* the frame again */
+#define SC1135_REG_FRAME3_L	0x3339
+#define SC1135_REG_ANALOG1	0x3630	/* these three go with the gain */
+#define SC1135_REG_ANALOG2	0x3631
+#define SC1135_REG_GAIN_2X	0x3635
+#define SC1135_REG_BLACK	0x3911
+#define SC1135_REG_EXP_H	0x3e01	/* bits 11:4 */
+#define SC1135_REG_EXP_L	0x3e02	/* bits 3:0, in 7:4 */
+#define SC1135_REG_GAIN		0x3e09	/* 0x00, 0x10, 0x30, 0x70: 1x to 8x */
+
+/* The init list's frame: 1200 lines of 1800 clocks at 54 MHz. */
+#define SC1135_LINES_PER_SEC	(1200 * 25)
+#define SC1135_LIST_FPS		25
+#define SC1135_EXP_MARGIN	4U
+#define SC1135_EXP_MAX		0xfffU
+#define SC1135_MAX_FPS		30
+#define SC1135_MIN_FPS		5
+
+#define SC1135_GAIN_1X		256	/* the ISP's unit */
+#define SC1135_GAIN_MAX		(32 * SC1135_GAIN_1X - 1)
 
 /*
- * The vendor module has no get_parameter callback, so the ISP host used
- * its defaults; keep the host's default vsync active time.
+ * Gain steps: 0 to 63, 16 to a doubling, each a 17th of the doubling's start.
+ * The black level the sensor reports rises with its temperature, and the
+ * highest step comes down with it, one at a time, until the level is back
+ * under the limit.
  */
-#define VSYNC_ACTIVE_MS		36
+#define SC1135_STEP_MAX		63
+#define SC1135_STEP_MIN		0	/* the ceiling's lowest */
+#define SC1135_BLACK_HIGH	0x58
+#define SC1135_BLACK_LOW	0x45
+#define SC1135_GAIN_PERIOD	(5 * HZ)	/* looks at the black level */
 
-/* Frames the ISP skips after the 2x analogue gain stage toggles. */
-#define SKIP_FRAME_NUM		2
-#define EFFECT_FRAMES		1
+static int sc1135_fps = SC1135_LIST_FPS;	/* what the sensor runs at */
+static int sc1135_new_fps = SC1135_LIST_FPS;	/* what was asked for */
+static unsigned int sc1135_exposure;		/* the ISP's, 0: none yet */
+static unsigned int sc1135_gain;		/* the ISP's, 0: none yet */
+static int sc1135_ceiling = SC1135_STEP_MAX;	/* highest gain step allowed */
+static int sc1135_stage = -1;			/* -1: not set since init */
+static unsigned long sc1135_gain_time;		/* jiffies of the last update */
 
-/* Black level window that adapts the analogue gain ceiling. */
-#define SENSOR_BLC_TOP_VALUE	0x58
-#define SENSOR_BLC_BOT_VALUE	0x45
-#define SENSOR_MAX_AGAIN	0x7f
-#define AGAIN_TIMER_PERIOD_S	5
-
-/*
- * SC1135 ID registers 0x3107, 0x3108, 0x3109, 0x3c05 and 0x580b all read
- * back zero (the source notes they match the SC1037's).
- */
-static const int sc1135_id_regs[] = { 0x3107, 0x3108, 0x3109, 0x3c05, 0x580b };
-
-static int g_fps = DEFAULT_FPS;
-static int read_id_ok;
-static unsigned int g_a_gain;
-static int sc1135_curr_2x_again;
-static unsigned int sc1135_max_again = SENSOR_MAX_AGAIN;
-
-static int sc1135_sensor_read_register(int reg)
+static int sc1135_read_reg(int reg)
 {
-	struct ak_sensor_i2c_data i2cdata;
+	struct ak_sensor_i2c_data data = {
+		.u8DevAddr = SC1135_I2C_ADDR,
+		.u32RegAddr = reg,
+		.u32RegAddrByteNum = 2,
+		.u32DataByteNum = 1,
+	};
 
-	i2cdata.u8DevAddr		= SENSOR_I2C_ADDR;
-	i2cdata.u32RegAddr		= reg;
-	i2cdata.u32RegAddrByteNum	= SENSOR_REGADDR_BYTE;
-	i2cdata.u32Data			= 0;
-	i2cdata.u32DataByteNum		= SENSOR_DATA_BYTE;
-
-	return ak_sensor_read_register(&i2cdata);
+	return ak_sensor_read_register(&data);
 }
 
-static int sc1135_sensor_write_register(int reg, int data)
+static int sc1135_write_reg(int reg, int value)
 {
-	struct ak_sensor_i2c_data i2cdata;
+	struct ak_sensor_i2c_data data = {
+		.u8DevAddr = SC1135_I2C_ADDR,
+		.u32RegAddr = reg,
+		.u32RegAddrByteNum = 2,
+		.u32Data = value,
+		.u32DataByteNum = 1,
+	};
 
-	i2cdata.u8DevAddr		= SENSOR_I2C_ADDR;
-	i2cdata.u32RegAddr		= reg;
-	i2cdata.u32RegAddrByteNum	= SENSOR_REGADDR_BYTE;
-	i2cdata.u32Data			= data;
-	i2cdata.u32DataByteNum		= SENSOR_DATA_BYTE;
+	return ak_sensor_write_register(&data);
+}
 
-	return ak_sensor_write_register(&i2cdata);
+static int sc1135_frame_lines(int fps)
+{
+	return SC1135_LINES_PER_SEC / fps;
+}
+
+static void sc1135_write_exposure(int fps)
+{
+	unsigned int max = sc1135_frame_lines(fps) - SC1135_EXP_MARGIN;
+	unsigned int lines = clamp(sc1135_exposure, 1U,
+				   min(max, SC1135_EXP_MAX));
+
+	sc1135_write_reg(SC1135_REG_EXP_H, lines >> 4);
+	sc1135_write_reg(SC1135_REG_EXP_L, (lines & 0x0f) << 4);
+}
+
+static void sc1135_write_frame(int lines)
+{
+	sc1135_write_reg(SC1135_REG_FRAME_H, lines >> 8);
+	sc1135_write_reg(SC1135_REG_FRAME_L, lines & 0xff);
+	sc1135_write_reg(SC1135_REG_FRAME2_H, (lines - 744) >> 8);
+	sc1135_write_reg(SC1135_REG_FRAME2_L, (lines - 744) & 0xff);
+	sc1135_write_reg(SC1135_REG_FRAME3_H, lines >> 8);
+	sc1135_write_reg(SC1135_REG_FRAME3_L, lines & 0xff);
+}
+
+/*
+ * An exposure must fit its frame, so it shrinks before the frame does and
+ * grows after it.
+ */
+static void sc1135_apply_fps(void)
+{
+	int fps = sc1135_new_fps;
+
+	if (fps == sc1135_fps)
+		return;
+
+	if (sc1135_exposure && fps > sc1135_fps)
+		sc1135_write_exposure(fps);
+
+	sc1135_write_frame(sc1135_frame_lines(fps));
+
+	if (sc1135_exposure && fps < sc1135_fps)
+		sc1135_write_exposure(fps);
+
+	sc1135_fps = fps;
 }
 
 static int sc1135_init(const AK_ISP_SENSOR_INIT_PARA *para)
 {
-	AK_ISP_SENSOR_REG_INFO *preg_info = para->reg_info;
 	int i;
 
-	for (i = 0; i < para->num; i++, preg_info++)
-		sc1135_sensor_write_register(preg_info->reg_addr,
-					     preg_info->value);
+	for (i = 0; i < para->num; i++)
+		sc1135_write_reg(para->reg_info[i].reg_addr,
+			      para->reg_info[i].value);
+
+	sc1135_fps = SC1135_LIST_FPS;
+	sc1135_new_fps = SC1135_LIST_FPS;
+	sc1135_exposure = 0;
+	sc1135_gain = 0;
+	sc1135_ceiling = SC1135_STEP_MAX;
+	sc1135_stage = -1;
 
 	return 0;
 }
 
 static int sc1135_read_id(void)
 {
-	return SENSOR_ID;
+	return SC1135_ID;
 }
 
+/*
+ * There is no chip ID. These registers read zero on an SC1135, and a read that
+ * fails is negative. Other sensors can pass this too, so the Makefile links
+ * this driver after every one that checks an ID.
+ */
 static int sc1135_probe_id(void)
 {
+	static const u16 zero[] = { 0x3107, 0x3108, 0x3109, 0x3c05, 0x580b };
 	unsigned int i;
 
-	/* As the vendor module, a successful probe is remembered. */
-	if (read_id_ok)
-		return SENSOR_ID;
-
-	for (i = 0; i < ARRAY_SIZE(sc1135_id_regs); i++)
-		if (sc1135_sensor_read_register(sc1135_id_regs[i]) != 0)
+	for (i = 0; i < ARRAY_SIZE(zero); i++)
+		if (sc1135_read_reg(zero[i]))
 			return 0;
 
-	read_id_ok = 1;
-	return SENSOR_ID;
+	return SC1135_ID;
 }
 
-static int sc1135_get_resolution(int *width, int *height)
+static int sc1135_limit_step(int step)
 {
-	*width = SENSOR_OUTPUT_WIDTH;
-	*height = SENSOR_OUTPUT_HEIGHT;
+	int black = sc1135_read_reg(SC1135_REG_BLACK);
+
+	if (black > SC1135_BLACK_HIGH && sc1135_ceiling > SC1135_STEP_MIN)
+		sc1135_ceiling--;
+	else if (black >= 0 && black < SC1135_BLACK_LOW &&
+		 sc1135_ceiling < SC1135_STEP_MAX)
+		sc1135_ceiling++;
+
+	return min(step, sc1135_ceiling);
+}
+
+/* The settings below 2x, from 2x, and from 16x, which the last one doubles. */
+static int sc1135_apply_stage(int doublings)
+{
+	static const u8 regs[][3] = {
+		{ 0xb8, 0x82, 0x00 },
+		{ 0x70, 0x8e, 0x00 },
+		{ 0x70, 0x8c, 0x0c },
+	};
+	int stage = doublings > 3 ? 2 : doublings > 0;
+	int skip = (stage == 2) != (sc1135_stage == 2) ? 2 : 0;
+
+	if (stage == sc1135_stage)
+		return 0;
+
+	sc1135_write_reg(SC1135_REG_GAIN_2X, regs[stage][2]);
+	sc1135_write_reg(SC1135_REG_ANALOG1, regs[stage][0]);
+	sc1135_write_reg(SC1135_REG_ANALOG2, regs[stage][1]);
+	sc1135_stage = stage;
+
+	return skip;
+}
+
+/* @a_gain: 256 is 1x. Returns the frames to skip. */
+static int sc1135_update_a_gain(const unsigned int a_gain)
+{
+	unsigned int gain = clamp_t(unsigned int, a_gain, SC1135_GAIN_1X,
+				    SC1135_GAIN_MAX);
+	int doublings = 0;
+	int level, fine, step, skip;
+
+	sc1135_gain = gain;
+	sc1135_gain_time = jiffies;
+
+	while (gain >> doublings >= 2 * SC1135_GAIN_1X)
+		doublings++;
+
+	/* Three doublings in the gain register, the rest in the stage's. */
+	level = min(doublings, 3);
+	fine = ((gain >> doublings) - SC1135_GAIN_1X) * 17 / SC1135_GAIN_1X;
+	step = sc1135_limit_step(level * 16 + min(fine, 15));
+
+	skip = sc1135_apply_stage(doublings);
+	sc1135_write_reg(SC1135_REG_GAIN,
+		      ((1 << (step / 16)) - 1) << 4 | step % 16);
+
+	return skip;
+}
+
+static int sc1135_update_d_gain(const unsigned int d_gain)
+{
 	return 0;
 }
 
-static int sc1135_get_mclk(void)
+/* @exp_time in lines. Returns the frames until it shows. */
+static int sc1135_update_exp_time(unsigned int exp_time)
 {
-	return SENSOR_MCLK;
+	sc1135_exposure = max(exp_time, 1U);
+	sc1135_write_exposure(sc1135_fps);
+
+	return 1;
+}
+
+/* Every frame, from the same work as the gain and exposure updates. */
+static int sc1135_timer(void)
+{
+	sc1135_apply_fps();
+
+	if (sc1135_gain &&
+	    time_after(jiffies, sc1135_gain_time + SC1135_GAIN_PERIOD))
+		sc1135_update_a_gain(sc1135_gain);
+
+	return 0;
+}
+
+static int sc1135_set_fps(const int fps)
+{
+	if (fps < SC1135_MIN_FPS || fps > SC1135_MAX_FPS)
+		return -EINVAL;
+
+	sc1135_new_fps = fps;
+
+	return 0;
 }
 
 static int sc1135_get_fps(void)
 {
-	return g_fps;
+	return sc1135_fps;
+}
+
+static int sc1135_get_mclk(void)
+{
+	return SC1135_MCLK_MHZ;
+}
+
+static int sc1135_get_resolution(int *width, int *height)
+{
+	*width = SC1135_WIDTH;
+	*height = SC1135_HEIGHT;
+
+	return 0;
 }
 
 static int sc1135_get_valid_coordinate(int *x, int *y)
 {
-	*x = SENSOR_VALID_OFFSET_X;
-	*y = SENSOR_VALID_OFFSET_Y;
+	*x = 0;
+	*y = 0;
+
 	return 0;
 }
 
 static enum sensor_bus_type sc1135_get_bus_type(void)
 {
-	return SENSOR_BUS_TYPE;
+	return BUS_TYPE_RAW;
 }
 
-/* The I/O level is not known; the host keeps its default for it. */
 static int sc1135_get_parameter(int param, void *value)
 {
-	switch ((enum sensor_get_param)param) {
-	case GET_VSYNC_ACTIVE_MS:
-		*(int *)value = VSYNC_ACTIVE_MS;
+	int *out = value;
+
+	switch (param) {
+	case GET_INTERFACE:
+		*out = DVP_INTERFACE;
+		return 0;
+	case GET_SENSOR_IO_LEVEL:
+		*out = SENSOR_IO_LEVEL_1V8;
 		return 0;
 	case GET_CUR_FPS:
-		*(int *)value = g_fps;
+		*out = sc1135_fps;
 		return 0;
-	case GET_INTERFACE:
-		*(int *)value = DVP_INTERFACE;
+	case GET_VSYNC_ACTIVE_MS:
+		*out = DIV_ROUND_UP(SC1135_HEIGHT * 1000, SC1135_LINES_PER_SEC);
 		return 0;
 	default:
 		return -1;
 	}
 }
 
+/* PWDN is active high, RESET active low. */
 static int sc1135_set_power_on(const int pwdn_pin, const int reset_pin)
 {
-	ak_sensor_set_pin_as_gpio(pwdn_pin);
-	ak_sensor_set_pin_dir(pwdn_pin, 1);
-	ak_sensor_set_pin_level(pwdn_pin, !SENSOR_PWDN_LEVEL);
-	ak_sensor_mdelay(10);
-
 	ak_sensor_set_pin_as_gpio(reset_pin);
 	ak_sensor_set_pin_dir(reset_pin, 1);
-	ak_sensor_set_pin_level(reset_pin, SENSOR_RESET_LEVEL);
+	ak_sensor_set_pin_level(reset_pin, 0);
+	ak_sensor_set_pin_as_gpio(pwdn_pin);
+	ak_sensor_set_pin_dir(pwdn_pin, 1);
+	ak_sensor_set_pin_level(pwdn_pin, 0);
 	ak_sensor_mdelay(30);
-	ak_sensor_set_pin_level(reset_pin, !SENSOR_RESET_LEVEL);
+	ak_sensor_set_pin_level(reset_pin, 1);
 	ak_sensor_mdelay(20);
 
-	g_fps = DEFAULT_FPS;
 	return 0;
 }
 
 static int sc1135_set_power_off(const int pwdn_pin, const int reset_pin)
 {
-	ak_sensor_set_pin_level(pwdn_pin, SENSOR_PWDN_LEVEL);
+	ak_sensor_set_pin_level(pwdn_pin, 1);
 	ak_sensor_set_pin_dir(reset_pin, 0);
+
 	return 0;
 }
 
-/*
- * Frame length per fps. 0x3338:0x3339 mirrors the frame length and
- * 0x3336:0x3337 is it less 0x2e8; the module's lengths all derive from
- * 1010 lines at 30 fps.
- */
-static int sc1135_set_fps(const int fps)
+static int sc1135_set_standby(const int pwdn_pin, const int reset_pin)
 {
-	int vts;
-
-	switch (fps) {
-	case 30:
-		vts = 0x3f2;
-		break;
-	case 25:
-		vts = 0x4bc;
-		break;
-	case 15:
-		vts = 0x7e4;
-		break;
-	case 13:	/* actually 12.5 fps */
-	case 12:
-		vts = 0x978;
-		break;
-	case 10:
-		vts = 0xbd6;
-		break;
-	case 8:
-		vts = 0xecb;
-		break;
-	case 5:
-		vts = 0x17ac;
-		break;
-	default:
-		pr_err("%s set fps fail\n", __func__);
-		return -EINVAL;
-	}
-
-	sc1135_sensor_write_register(0x320e, vts >> 8);
-	sc1135_sensor_write_register(0x320f, vts & 0xff);
-	sc1135_sensor_write_register(0x3336, (vts - 0x2e8) >> 8);
-	sc1135_sensor_write_register(0x3337, (vts - 0x2e8) & 0xff);
-	sc1135_sensor_write_register(0x3338, vts >> 8);
-	sc1135_sensor_write_register(0x3339, vts & 0xff);
-
-	g_fps = fps;
-	return 0;
-}
-
-static int sc1135_set_standby_in(const int pwdn_pin, const int reset_pin)
-{
-	return 0;
-}
-
-static int sc1135_set_standby_out(const int pwdn_pin, const int reset_pin)
-{
-	return 0;
-}
-
-static int sc1135_cmos_updata_d_gain(const unsigned int d_gain)
-{
-	return 0;
-}
-
-/*
- * Lower the analogue gain ceiling one step while the black level (0x3911)
- * is above the window and raise it while it is below, then clip.
- */
-static unsigned int sc1135_again_limit(unsigned int again)
-{
-	int blc = sc1135_sensor_read_register(0x3911);
-
-	if (blc >= 0) {
-		if (blc > SENSOR_BLC_TOP_VALUE) {
-			if (sc1135_max_again > 0)
-				sc1135_max_again--;
-		} else if (blc < SENSOR_BLC_BOT_VALUE) {
-			if (sc1135_max_again < SENSOR_MAX_AGAIN)
-				sc1135_max_again++;
-		}
-	}
-
-	return min(again, sc1135_max_again);
-}
-
-/*
- * a_gain is 8.8 fixed point. 0x3e09 holds the coarse gain in [6:4]
- * (0, 1, 3, 7 for 1x, 2x, 4x, 8x) and 1/16 fine steps in [3:0]; 0x3635
- * adds a further 2x stage above 16x. 0x3630/0x3631 are the analogue
- * settings the vendor driver switches with the gain range.
- */
-static int sc1135_cmos_updata_a_gain(const unsigned int a_gain)
-{
-	unsigned int gain = a_gain << 2;	/* 1024 = 1x */
-	int coarse, tmp, fine;
-	int x2 = 0;
-
-	g_a_gain = a_gain;
-
-	if (gain <= 1980) {
-		coarse = 0;
-		tmp = (int)gain - 1024;
-	} else if (gain <= 3960) {
-		coarse = 1;
-		tmp = (int)(gain / 2) - 1024;
-	} else if (gain <= 7920) {
-		coarse = 3;
-		tmp = (int)(gain / 4) - 1024;
-	} else if (gain <= 15840) {
-		coarse = 7;
-		tmp = (int)(gain / 8) - 1024;
-	} else if (gain <= 31680) {
-		coarse = 7;
-		x2 = 1;
-		tmp = (int)(gain / 16) - 1024;
-	} else {
-		coarse = 7;
-		x2 = 1;
-		tmp = 956;
-	}
-	fine = tmp > 0 ? tmp / 60 : 0;
-
-	sc1135_sensor_write_register(0x3e09,
-		sc1135_again_limit((coarse << 4) | (fine & 0xf)));
-	sc1135_sensor_write_register(0x3635, x2 ? 0x0c : 0x00);
-
-	if (coarse == 0) {
-		sc1135_sensor_write_register(0x3630, 0xb8);
-		sc1135_sensor_write_register(0x3631, 0x82);
-	} else if (!x2) {
-		sc1135_sensor_write_register(0x3630, 0x70);
-		sc1135_sensor_write_register(0x3631, 0x8e);
-	} else {
-		sc1135_sensor_write_register(0x3630, 0x70);
-		sc1135_sensor_write_register(0x3631, 0x8c);
-	}
-
-	if (sc1135_curr_2x_again != x2) {
-		sc1135_curr_2x_again = x2;
-		return SKIP_FRAME_NUM;
-	}
-	return 0;
-}
-
-/* Exposure in lines, 0x3e01[7:0]:0x3e02[7:4]; 0x3e02[3:0] is kept. */
-static int sc1135_cmos_updata_exp_time(unsigned int exp_time)
-{
-	int lsb = (exp_time << 4) & 0xf0;
-
-	lsb |= sc1135_sensor_read_register(0x3e02) & 0x0f;
-	sc1135_sensor_write_register(0x3e01, (exp_time >> 4) & 0xff);
-	sc1135_sensor_write_register(0x3e02, lsb);
-
-	return EFFECT_FRAMES;
-}
-
-/* Reapply the last gain periodically so the BLC-driven ceiling tracks. */
-static int sc1135_cmos_update_a_gain_timer(void)
-{
-	static time64_t last;
-	time64_t now = ktime_get_seconds();
-
-	if (now >= last + AGAIN_TIMER_PERIOD_S) {
-		last = now;
-		sc1135_cmos_updata_a_gain(g_a_gain);
-	}
-
 	return 0;
 }
 
 static AK_ISP_SENSOR_CB sc1135_callback = {
-	.sensor_init_func			= sc1135_init,
-	.sensor_read_reg_func			= sc1135_sensor_read_register,
-	.sensor_write_reg_func			= sc1135_sensor_write_register,
-	.sensor_read_id_func			= sc1135_read_id,
-	.sensor_update_a_gain_func		= sc1135_cmos_updata_a_gain,
-	.sensor_update_d_gain_func		= sc1135_cmos_updata_d_gain,
-	.sensor_updata_exp_time_func		= sc1135_cmos_updata_exp_time,
-	.sensor_timer_func			= sc1135_cmos_update_a_gain_timer,
-	.sensor_probe_id_func			= sc1135_probe_id,
-	.sensor_get_resolution_func		= sc1135_get_resolution,
-	.sensor_get_mclk_func			= sc1135_get_mclk,
-	.sensor_get_fps_func			= sc1135_get_fps,
-	.sensor_get_valid_coordinate_func	= sc1135_get_valid_coordinate,
-	.sensor_get_bus_type_func		= sc1135_get_bus_type,
-	.sensor_get_parameter_func		= sc1135_get_parameter,
-	.sensor_set_power_on_func		= sc1135_set_power_on,
-	.sensor_set_power_off_func		= sc1135_set_power_off,
-	.sensor_set_fps_func			= sc1135_set_fps,
-	.sensor_set_standby_in_func		= sc1135_set_standby_in,
-	.sensor_set_standby_out_func		= sc1135_set_standby_out,
+	.sensor_init_func		= sc1135_init,
+	.sensor_read_reg_func		= sc1135_read_reg,
+	.sensor_write_reg_func		= sc1135_write_reg,
+	.sensor_read_id_func		= sc1135_read_id,
+	.sensor_update_a_gain_func	= sc1135_update_a_gain,
+	.sensor_update_d_gain_func	= sc1135_update_d_gain,
+	.sensor_updata_exp_time_func	= sc1135_update_exp_time,
+	.sensor_timer_func		= sc1135_timer,
+	.sensor_probe_id_func		= sc1135_probe_id,
+	.sensor_get_resolution_func	= sc1135_get_resolution,
+	.sensor_get_mclk_func		= sc1135_get_mclk,
+	.sensor_get_fps_func		= sc1135_get_fps,
+	.sensor_get_valid_coordinate_func = sc1135_get_valid_coordinate,
+	.sensor_get_bus_type_func	= sc1135_get_bus_type,
+	.sensor_get_parameter_func	= sc1135_get_parameter,
+	.sensor_set_power_on_func	= sc1135_set_power_on,
+	.sensor_set_power_off_func	= sc1135_set_power_off,
+	.sensor_set_fps_func		= sc1135_set_fps,
+	.sensor_set_standby_in_func	= sc1135_set_standby,
+	.sensor_set_standby_out_func	= sc1135_set_standby,
 };
 
 AK_SENSOR_MODULE_NAMED(sc1135_callback, sc1135)
