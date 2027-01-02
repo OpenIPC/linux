@@ -234,6 +234,7 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 	struct ingenic_mac *mac;
 	const struct ingenic_soc_info *data;
 	u32 tx_delay_ps, rx_delay_ps;
+	unsigned long rate;
 	int ret;
 
 	ret = stmmac_get_platform_resources(pdev, &stmmac_res);
@@ -268,6 +269,22 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 			return dev_err_probe(&pdev->dev,
 					     PTR_ERR(mac->macphy_clk),
 					     "Failed to get macphy clock\n");
+
+		/*
+		 * The PHY's reference is 50 MHz, or 25 MHz for a PHY that needs
+		 * it. The boot loader knows which, and has reset the PHY with
+		 * that clock running: keep 25 MHz, the link never comes up if
+		 * the rate changes under the PHY.
+		 */
+		rate = clk_get_rate(mac->macphy_clk);
+		if (rate >= 24500000 && rate <= 25500000) {
+			dev_info(&pdev->dev, "keeping the 25 MHz PHY clock\n");
+		} else if (mac->macphy_clk) {
+			ret = clk_set_rate(mac->macphy_clk, 50000000);
+			if (ret)
+				return dev_err_probe(&pdev->dev, ret,
+						     "Failed to set the macphy clock\n");
+		}
 	}
 
 	if (!of_property_read_u32(pdev->dev.of_node, "tx-clk-delay-ps", &tx_delay_ps)) {

@@ -127,8 +127,6 @@
 };
 
 &mac {
-	assigned-clocks = <&cgu CLK_CGU_MACPHY>;
-	assigned-clock-rates = <50000000>;
 	phy-handle = <&ethphy0>;
 	status = "okay";
 };

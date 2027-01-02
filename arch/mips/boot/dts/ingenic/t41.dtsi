@@ -484,9 +484,6 @@
 		clocks = <&cgu T41_CLK_GMAC>, <&cgu T41_CLK_MACPHY>;
 		clock-names = "stmmaceth", "macphy";
 		interrupt-names = "macirq";
-		/* 25 MHz on some chips: the kernel looks it up in the fuses */
-		assigned-clocks = <&cgu T41_CLK_MACPHY>;
-		assigned-clock-rates = <50000000>;
 		mode-reg = <&mac_phy_ctrl>;
 		phy-mode = "rmii";
 		status = "disabled";
