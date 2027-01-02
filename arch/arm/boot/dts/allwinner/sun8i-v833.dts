@@ -4,12 +4,11 @@
  * 100 Mbit Ethernet
  */
 
-#include "sun8i-v831-ipc.dts"
+#include "sun8i-v831.dts"
 
 / {
 	model = "Allwinner V833 IP camera";
-	compatible = "allwinner,sun8i-v833-ipc", "allwinner,sun8i-v833",
-		     "allwinner,sun8i-v831";
+	compatible = "allwinner,sun8i-v833", "allwinner,sun8i-v831";
 
 	aliases {
 		ethernet0 = &emac;
