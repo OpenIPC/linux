@@ -216,6 +216,7 @@ struct vpu_unit {
 
 	/* under vpu.lock */
 	struct file *owner;		/* runs a list */
+	u32 tlb_base;			/* of the channel it runs for */
 	bool powered;
 };
 
@@ -281,7 +282,7 @@ static void vpu_ncu_start(struct vpu_unit *u, const struct vpu_node *n)
 
 static int nvpu_start(struct vpu_unit *u, const struct vpu_node *n)
 {
-	u32 tlb = vpu.channels[n->clist - 1].tlb_base;
+	u32 tlb = u->tlb_base;
 	u32 glbc = SCH_GLBC_HIAXI | SCH_GLBC_ACFGERR | SCH_GLBC_BSERR |
 		   SCH_GLBC_ENDF;
 
@@ -515,9 +516,14 @@ static bool vpu_take_channel(struct file *file, struct vpu_node *n)
 	return false;
 }
 
-static bool vpu_channel_valid(u32 clist)
+/* The channel, if it belongs to this file; under vpu.lock */
+static struct vpu_channel *vpu_channel(struct file *file, u32 clist)
 {
-	return clist && clist <= VPU_CHANNELS && vpu.channels[clist - 1].owner;
+	if (!clist || clist > VPU_CHANNELS ||
+	    vpu.channels[clist - 1].owner != file)
+		return NULL;
+
+	return &vpu.channels[clist - 1];
 }
 
 static struct vpu_unit *vpu_unit(u32 vlist)
@@ -528,11 +534,16 @@ static struct vpu_unit *vpu_unit(u32 vlist)
 /* 0: all are busy */
 static int vpu_take_unit(struct file *file, struct vpu_node *n)
 {
+	struct vpu_channel *c;
 	bool found = false;
 	unsigned int i;
 	int ret;
 
 	guard(mutex)(&vpu.lock);
+
+	c = vpu_channel(file, n->clist);
+	if (!c)
+		return -EINVAL;
 
 	for (i = 0; i < VPU_UNITS; i++) {
 		struct vpu_unit *u = vpu.units[i];
@@ -547,18 +558,12 @@ static int vpu_take_unit(struct file *file, struct vpu_node *n)
 		if (ret)
 			return ret;
 		u->owner = file;
+		u->tlb_base = c->tlb_base;
 		n->vlist = i + 1;
 		return 1;
 	}
 
 	return found ? 0 : -ENODEV;
-}
-
-static void vpu_put_unit(struct vpu_unit *u)
-{
-	scoped_guard(mutex, &vpu.lock)
-		u->owner = NULL;
-	wake_up_all(&vpu.wait);
 }
 
 /* A list was started and nobody waited for its end. */
@@ -568,14 +573,24 @@ static void vpu_abort(struct vpu_unit *u)
 	synchronize_irq(u->irq);
 }
 
+/* Another thread can have given the unit back, and a third have taken it. */
+static void vpu_put_unit(struct file *file, struct vpu_unit *u, bool abort)
+{
+	scoped_guard(mutex, &vpu.lock) {
+		if (u->owner != file)
+			return;
+		if (abort)
+			vpu_abort(u);
+		u->owner = NULL;
+	}
+	wake_up_all(&vpu.wait);
+}
+
 static int vpu_start(struct file *file, struct vpu_node *n)
 {
 	struct vpu_unit *u;
 	long left;
 	int ret = 0;
-
-	if (!vpu_channel_valid(n->clist))
-		return -EINVAL;
 
 	left = wait_event_killable_timeout(vpu.wait,
 			(ret = vpu_take_unit(file, n)) != 0, vpu_timeout(n));
@@ -606,7 +621,7 @@ static int vpu_start(struct file *file, struct vpu_node *n)
 	return 0;
 
 put:
-	vpu_put_unit(u);
+	vpu_put_unit(file, u, false);
 	n->vlist = 0;
 	return ret;
 }
@@ -629,27 +644,44 @@ static int vpu_wait(struct file *file, struct vpu_node *n)
 	} else {
 		ret = left < 0 ? left : -EIO;
 	}
-	if (ret) {
+	if (ret)
 		dev_warn(u->dev, "%s, status %x\n",
 			 left > 0 ? "error" : left ? "stopped" : "timeout",
 			 u->status);
-		vpu_abort(u);
-	}
 
 	n->output_len = u->length;
 	n->status = u->status;
 	n->cmpx = u->cmpx;
 	n->vlist = 0;
-	vpu_put_unit(u);
+	vpu_put_unit(file, u, ret);
 
 	return ret;
 }
 
-static void vpu_release_channel(u32 clist)
+static void vpu_release_channel(struct file *file, u32 clist)
 {
-	scoped_guard(mutex, &vpu.lock)
-		vpu.channels[clist - 1].owner = NULL;
+	scoped_guard(mutex, &vpu.lock) {
+		struct vpu_channel *c = vpu_channel(file, clist);
+
+		if (!c)
+			return;
+		c->owner = NULL;
+	}
 	wake_up_all(&vpu.wait);
+}
+
+static int vpu_set_tlb(struct file *file, const struct vpu_init_buf_info *b)
+{
+	struct vpu_channel *c;
+
+	guard(mutex)(&vpu.lock);
+
+	c = vpu_channel(file, b->clist);
+	if (!c)
+		return -EINVAL;
+	c->tlb_base = b->tlb_needed ? b->alloc_paddr : 0;
+
+	return 0;
 }
 
 static int vpu_reg(struct vpu_reg_info *r)
@@ -736,19 +768,15 @@ static long vpu_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		if (ret <= 0)
 			return ret ? ret : -EBUSY;
 		if (copy_to_user(user, n, size)) {
-			vpu_release_channel(n->clist);
+			vpu_release_channel(file, n->clist);
 			return -EFAULT;
 		}
 		return 0;
 
 	case CHANNEL_REL:
-		if (n->vlist && vpu_unit(n->vlist) &&
-		    vpu_unit(n->vlist)->owner == file) {
-			vpu_abort(vpu_unit(n->vlist));
-			vpu_put_unit(vpu_unit(n->vlist));
-		}
-		if (vpu_channel_valid(n->clist))
-			vpu_release_channel(n->clist);
+		if (vpu_unit(n->vlist))
+			vpu_put_unit(file, vpu_unit(n->vlist), true);
+		vpu_release_channel(file, n->clist);
 		n->clist = 0;
 		n->vlist = 0;
 		ret = 0;
@@ -783,11 +811,7 @@ static long vpu_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return a.buf.tlb_needed ? -EOPNOTSUPP : 0;
 
 	case CHANNEL_PRIVATE_TLB:
-		if (!vpu_channel_valid(a.buf.clist))
-			return -EINVAL;
-		vpu.channels[a.buf.clist - 1].tlb_base =
-			a.buf.tlb_needed ? a.buf.alloc_paddr : 0;
-		return 0;
+		return vpu_set_tlb(file, &a.buf);
 
 	case CHANNEL_WOR_VPU_REG:
 		ret = vpu_reg(&a.reg);
