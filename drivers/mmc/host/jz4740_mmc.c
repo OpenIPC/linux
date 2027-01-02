@@ -749,7 +749,14 @@ static void jz4740_mmc_timeout(struct timer_list *t)
 	if (!test_and_clear_bit(0, &host->waiting))
 		return;
 
-	jz4740_mmc_set_irq_enabled(host, host->cmd_irqs, false);
+	/*
+	 * The wait can have been for data too. Nobody is there to acknowledge
+	 * an interrupt that comes after this; that of SDIO has its own user.
+	 */
+	jz4740_mmc_set_irq_enabled(host, ~JZ_MMC_IRQ_SDIO, false);
+	if (host->descs)
+		writel(0, host->base + JZ_REG_MMC_DMAC);
+	jz4740_mmc_write_irq_reg(host, ~JZ_MMC_IRQ_SDIO);
 
 	host->req->cmd->error = -ETIMEDOUT;
 	jz4740_mmc_request_done(host);
