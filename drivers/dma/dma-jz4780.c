@@ -95,6 +95,7 @@
 #define JZ_SOC_DATA_NO_DCKES_DCKEC	BIT(3)
 #define JZ_SOC_DATA_BREAK_LINKS		BIT(4)
 #define JZ_SOC_DATA_POLL_CYCLIC		BIT(5)
+#define JZ_SOC_DATA_T23			BIT(6)
 
 #define JZ_DMA_POLL_INTERVAL		(2 * NSEC_PER_MSEC)
 
@@ -384,7 +385,10 @@ static struct dma_async_tx_descriptor *jz4780_dma_prep_slave_sg(
 					      sg_dma_len(&sgl[i]),
 					      direction);
 		if (err < 0) {
-			jz4780_dma_desc_free(&jzchan->desc->vdesc);
+			if (jzdma->soc_data->flags & JZ_SOC_DATA_T23)
+				jz4780_dma_desc_free(&desc->vdesc);
+			else
+				jz4780_dma_desc_free(&jzchan->desc->vdesc);
 			return NULL;
 		}
 
@@ -414,6 +418,7 @@ static struct dma_async_tx_descriptor *jz4780_dma_prep_dma_cyclic(
 	unsigned long flags)
 {
 	struct jz4780_dma_chan *jzchan = to_jz4780_dma_chan(chan);
+	struct jz4780_dma_dev *jzdma = jz4780_dma_chan_parent(jzchan);
 	struct jz4780_dma_desc *desc;
 	unsigned int periods, i;
 	int err;
@@ -431,7 +436,10 @@ static struct dma_async_tx_descriptor *jz4780_dma_prep_dma_cyclic(
 		err = jz4780_dma_setup_hwdesc(jzchan, &desc->desc[i], buf_addr,
 					      period_len, direction);
 		if (err < 0) {
-			jz4780_dma_desc_free(&jzchan->desc->vdesc);
+			if (jzdma->soc_data->flags & JZ_SOC_DATA_T23)
+				jz4780_dma_desc_free(&desc->vdesc);
+			else
+				jz4780_dma_desc_free(&jzchan->desc->vdesc);
 			return NULL;
 		}
 
@@ -1188,6 +1196,12 @@ static const struct jz4780_dma_soc_data a1_dma_soc_data = {
 	.flags = JZ_SOC_DATA_PROGRAMMABLE_DMA | JZ_SOC_DATA_POLL_CYCLIC,
 };
 
+static const struct jz4780_dma_soc_data t23_dma_soc_data = {
+	.nb_channels = 32,
+	.transfer_ord_max = 7,
+	.flags = JZ_SOC_DATA_PROGRAMMABLE_DMA | JZ_SOC_DATA_T23,
+};
+
 static const struct of_device_id jz4780_dma_dt_match[] = {
 	{ .compatible = "ingenic,jz4740-dma", .data = &jz4740_dma_soc_data },
 	{ .compatible = "ingenic,jz4725b-dma", .data = &jz4725b_dma_soc_data },
@@ -1203,6 +1217,7 @@ static const struct of_device_id jz4780_dma_dt_match[] = {
 	{ .compatible = "ingenic,x1000-dma", .data = &x1000_dma_soc_data },
 	{ .compatible = "ingenic,x1830-dma", .data = &x1830_dma_soc_data },
 	{ .compatible = "ingenic,a1-dma", .data = &a1_dma_soc_data },
+	{ .compatible = "ingenic,t23-dma", .data = &t23_dma_soc_data },
 	{},
 };
 MODULE_DEVICE_TABLE(of, jz4780_dma_dt_match);

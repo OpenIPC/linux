@@ -100,6 +100,13 @@ LDFLAGS_vmlinux			+= -G 0 -static -n -nostdlib
 KBUILD_AFLAGS_MODULE		+= -mlong-calls
 KBUILD_CFLAGS_MODULE		+= -mlong-calls
 
+# The .pdr section of a module is for debuggers only, and it is about 5 % of its
+# size in flash. vmlinux.lds drops it from the kernel itself.
+ifndef CONFIG_DEBUG_INFO
+KBUILD_AFLAGS_MODULE		+= -Wa,-mno-pdr
+KBUILD_CFLAGS_MODULE		+= -Wa,-mno-pdr
+endif
+
 cflags-y += -ffreestanding
 
 cflags-$(CONFIG_CPU_BIG_ENDIAN)		+= -EB

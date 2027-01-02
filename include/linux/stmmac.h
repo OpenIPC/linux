@@ -259,6 +259,9 @@ struct plat_stmmacenet_data {
 	bool riwt_off;
 	int rx_coe;
 	int max_speed;
+	/* Descriptors in a ring when the interface first comes up, 0: default */
+	unsigned int dma_tx_size;
+	unsigned int dma_rx_size;
 	int maxmtu;
 	int multicast_filter_bins;
 	int unicast_filter_entries;

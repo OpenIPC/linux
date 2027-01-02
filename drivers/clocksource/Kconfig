@@ -731,7 +731,7 @@ config INGENIC_SYSOST
 
 config INGENIC_XBURST2_OST
 	bool
-	default MACH_A1
+	default MACH_A1 || MACH_T41
 	select TIMER_OF
 
 config INGENIC_OST

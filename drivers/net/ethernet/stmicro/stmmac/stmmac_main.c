@@ -7948,6 +7948,8 @@ static int __stmmac_dvr_probe(struct device *device,
 	stmmac_set_ethtool_ops(ndev);
 	priv->pause_time = pause;
 	priv->plat = plat_dat;
+	priv->dma_conf.dma_tx_size = plat_dat->dma_tx_size;
+	priv->dma_conf.dma_rx_size = plat_dat->dma_rx_size;
 	priv->ioaddr = res->addr;
 	priv->dev->base_addr = (unsigned long)res->addr;
 	priv->plat->dma_cfg->multi_msi_en =

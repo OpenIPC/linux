@@ -143,8 +143,12 @@ static void cpu_set_fpu_2008(struct cpuinfo_mips *c)
 /*
  * IEEE 754 conformance mode to use.  Affects the NaN encoding and the
  * ABS.fmt/NEG.fmt execution mode.
+ *
+ * The cameras with a T40 or T41 mix programs of both NaN encodings, which the
+ * vendor's kernel runs, and their boot loader passes no ieee754=.
  */
-static enum { STRICT, EMULATED, LEGACY, STD2008, RELAXED } ieee754 = STRICT;
+static enum { STRICT, EMULATED, LEGACY, STD2008, RELAXED } ieee754 =
+	IS_ENABLED(CONFIG_MACH_T41) ? RELAXED : STRICT;
 
 /*
  * Set the IEEE 754 NaN encodings and the ABS.fmt/NEG.fmt execution modes

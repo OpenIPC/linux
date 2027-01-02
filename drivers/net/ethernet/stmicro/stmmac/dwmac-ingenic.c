@@ -57,6 +57,7 @@ enum ingenic_mac_version {
 	ID_X1600,
 	ID_X1830,
 	ID_X2000,
+	ID_T23,
 };
 
 struct ingenic_mac {
@@ -64,10 +65,17 @@ struct ingenic_mac {
 	struct plat_stmmacenet_data *plat_dat;
 	struct device *dev;
 	struct regmap *regmap;
+	struct clk *macphy_clk;
 
 	int rx_delay;
 	int tx_delay;
 };
+
+/*
+ * A camera has 64 MB of RAM and a 100 Mbit/s PHY, and every receive descriptor
+ * holds a page. The vendor's kernel has 128 descriptors as well.
+ */
+#define CAMERA_RING_SIZE	128
 
 struct ingenic_soc_info {
 	enum ingenic_mac_version version;
@@ -77,6 +85,9 @@ struct ingenic_soc_info {
 	int (*init)(struct ingenic_mac *mac);
 
 	u8 valid_phy_intf_sel;
+
+	/* 0: the default of stmmac */
+	unsigned int ring_size;
 };
 
 static int jz4775_mac_set_mode(struct ingenic_mac *mac, u8 phy_intf_sel)
@@ -223,6 +234,7 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 	struct ingenic_mac *mac;
 	const struct ingenic_soc_info *data;
 	u32 tx_delay_ps, rx_delay_ps;
+	unsigned long rate;
 	int ret;
 
 	ret = stmmac_get_platform_resources(pdev, &stmmac_res);
@@ -250,6 +262,31 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 		return PTR_ERR(mac->regmap);
 	}
 
+	if (data->version == ID_T23) {
+		mac->macphy_clk = devm_clk_get_optional_enabled(&pdev->dev,
+								"macphy");
+		if (IS_ERR(mac->macphy_clk))
+			return dev_err_probe(&pdev->dev,
+					     PTR_ERR(mac->macphy_clk),
+					     "Failed to get macphy clock\n");
+
+		/*
+		 * The PHY's reference is 50 MHz, or 25 MHz for a PHY that needs
+		 * it. The boot loader knows which, and has reset the PHY with
+		 * that clock running: keep 25 MHz, the link never comes up if
+		 * the rate changes under the PHY.
+		 */
+		rate = clk_get_rate(mac->macphy_clk);
+		if (rate >= 24500000 && rate <= 25500000) {
+			dev_info(&pdev->dev, "keeping the 25 MHz PHY clock\n");
+		} else if (mac->macphy_clk) {
+			ret = clk_set_rate(mac->macphy_clk, 50000000);
+			if (ret)
+				return dev_err_probe(&pdev->dev, ret,
+						     "Failed to set the macphy clock\n");
+		}
+	}
+
 	if (!of_property_read_u32(pdev->dev.of_node, "tx-clk-delay-ps", &tx_delay_ps)) {
 		if (tx_delay_ps >= MACPHYC_TX_DELAY_PS_MIN &&
 			tx_delay_ps <= MACPHYC_TX_DELAY_PS_MAX) {
@@ -275,6 +312,8 @@ static int ingenic_mac_probe(struct platform_device *pdev)
 	mac->plat_dat = plat_dat;
 
 	plat_dat->bsp_priv = mac;
+	plat_dat->dma_tx_size = data->ring_size;
+	plat_dat->dma_rx_size = data->ring_size;
 	plat_dat->set_phy_intf_sel = ingenic_set_phy_intf_sel;
 
 	if (data->init) {
@@ -330,6 +369,28 @@ static struct ingenic_soc_info x1830_soc_info = {
 	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
 };
 
+static struct ingenic_soc_info t23_soc_info = {
+	.version = ID_T23,
+	.mask = MACPHYC_TXCLK_SEL_MASK | MACPHYC_SOFT_RST_MASK | MACPHYC_PHY_INFT_MASK,
+
+	.set_mode = jz4775_mac_set_mode,
+	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
+	.ring_size = CAMERA_RING_SIZE,
+};
+
+/*
+ * The cameras with these chips have an RMII PHY, and the vendor's kernel runs
+ * it with the interface field at 0, not at the value for RMII. Do the same.
+ */
+static struct ingenic_soc_info t10_soc_info = {
+	.version = ID_T23,
+	.mask = MACPHYC_TXCLK_SEL_MASK | MACPHYC_SOFT_RST_MASK | MACPHYC_PHY_INFT_MASK,
+
+	.set_mode = x1000_mac_set_mode,
+	.valid_phy_intf_sel = BIT(PHY_INTF_SEL_RMII),
+	.ring_size = CAMERA_RING_SIZE,
+};
+
 static struct ingenic_soc_info x2000_soc_info = {
 	.version = ID_X2000,
 	.mask = MACPHYC_TX_SEL_MASK | MACPHYC_TX_DELAY_MASK | MACPHYC_RX_SEL_MASK |
@@ -346,6 +407,11 @@ static const struct of_device_id ingenic_mac_of_matches[] = {
 	{ .compatible = "ingenic,x1000-mac", .data = &x1000_soc_info },
 	{ .compatible = "ingenic,x1600-mac", .data = &x1600_soc_info },
 	{ .compatible = "ingenic,x1830-mac", .data = &x1830_soc_info },
+	{ .compatible = "ingenic,t10-mac", .data = &t10_soc_info },
+	{ .compatible = "ingenic,t20-mac", .data = &t10_soc_info },
+	{ .compatible = "ingenic,t21-mac", .data = &t10_soc_info },
+	{ .compatible = "ingenic,t23-mac", .data = &t23_soc_info },
+	{ .compatible = "ingenic,t30-mac", .data = &t10_soc_info },
 	{ .compatible = "ingenic,x2000-mac", .data = &x2000_soc_info },
 	{ }
 };

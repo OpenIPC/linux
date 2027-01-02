@@ -45,6 +45,7 @@
 #define JZ_REG_MMC_TXFIFO	0x3C
 #define JZ_REG_MMC_LPM		0x40
 #define JZ_REG_MMC_DMAC		0x44
+#define JZ_REG_MMC_DMANDA	0x48
 
 #define JZ_MMC_STRPCL_EXIT_MULTIPLE BIT(7)
 #define JZ_MMC_STRPCL_EXIT_TRANSFER BIT(6)
@@ -93,6 +94,13 @@
 #define JZ_MMC_CMDAT_RSP_R2 2
 #define JZ_MMC_CMDAT_RSP_R3 3
 
+#define JZ_MMC_IRQ_DMA_DATA_DONE BIT(31)
+#define JZ_MMC_IRQ_WR_ALL_DONE BIT(23)
+#define JZ_MMC_IRQ_DMA_END BIT(16)
+#define JZ_MMC_IRQ_CRC_READ_ERR BIT(11)
+#define JZ_MMC_IRQ_CRC_WRITE_ERR BIT(10)
+#define JZ_MMC_IRQ_TIMEOUT_RES BIT(9)
+#define JZ_MMC_IRQ_TIMEOUT_READ BIT(8)
 #define JZ_MMC_IRQ_SDIO BIT(7)
 #define JZ_MMC_IRQ_TXFIFO_WR_REQ BIT(6)
 #define JZ_MMC_IRQ_RXFIFO_RD_REQ BIT(5)
@@ -100,8 +108,20 @@
 #define JZ_MMC_IRQ_PRG_DONE BIT(1)
 #define JZ_MMC_IRQ_DATA_TRAN_DONE BIT(0)
 
+#define JZ_MMC_IRQ_OWN_DMA (JZ_MMC_IRQ_DMA_DATA_DONE | JZ_MMC_IRQ_WR_ALL_DONE | \
+			    JZ_MMC_IRQ_DMA_END)
+#define JZ_MMC_IRQ_DATA_ERR (JZ_MMC_IRQ_CRC_READ_ERR | \
+			     JZ_MMC_IRQ_CRC_WRITE_ERR | JZ_MMC_IRQ_TIMEOUT_READ)
+
+#define JZ_MMC_DMAC_INCR_32 (1 << 2)
 #define JZ_MMC_DMAC_DMA_SEL BIT(1)
 #define JZ_MMC_DMAC_DMA_EN BIT(0)
+
+#define JZ_MMC_DMACMD_END_IRQ BIT(1)
+#define JZ_MMC_DMACMD_LINK BIT(0)
+
+/* Shorter transfers go through the FIFO, as in the vendor's driver */
+#define JZ_MMC_OWN_DMA_MIN 64
 
 #define	JZ_MMC_LPM_DRV_RISING BIT(31)
 #define	JZ_MMC_LPM_DRV_RISING_QTR_PHASE_DLY BIT(31)
@@ -118,11 +138,13 @@ enum jz4740_mmc_version {
 	JZ_MMC_JZ4760,
 	JZ_MMC_JZ4780,
 	JZ_MMC_X1000,
+	JZ_MMC_T23,
 };
 
 enum jz4740_mmc_state {
 	JZ4740_MMC_STATE_READ_RESPONSE,
 	JZ4740_MMC_STATE_TRANSFER_DATA,
+	JZ4740_MMC_STATE_OWN_DMA_DONE,
 	JZ4740_MMC_STATE_SEND_STOP,
 	JZ4740_MMC_STATE_DONE,
 };
@@ -146,10 +168,21 @@ enum jz4780_cookie {
 	COOKIE_MAPPED,
 };
 
+/* What the DMA in the controller of the T series reads from memory */
+struct jz4740_mmc_desc {
+	__le32 next;
+	__le32 addr;
+	__le32 len;
+	__le32 cmd;
+};
+
+#define JZ_MMC_MAX_SEGS 128
+
 struct jz4740_mmc_host {
 	struct mmc_host *mmc;
 	struct platform_device *pdev;
 	struct clk *clk;
+	struct clk *clk_gate;
 
 	enum jz4740_mmc_version version;
 
@@ -167,6 +200,7 @@ struct jz4740_mmc_host {
 	uint32_t cmdat;
 
 	uint32_t irq_mask;
+	u32 cmd_irqs;
 
 	spinlock_t lock;
 
@@ -178,6 +212,10 @@ struct jz4740_mmc_host {
 	struct dma_chan *dma_rx;
 	struct dma_chan *dma_tx;
 	bool use_dma;
+
+	/* The controller's own DMA, NULL with that of the DMA engine */
+	struct jz4740_mmc_desc *descs;
+	dma_addr_t descs_dma;
 
 /* The DMA trigger level is 8 words, that is to say, the DMA read
  * trigger is when data words in MSC_RXFIFO is >= 8 and the DMA write
@@ -217,7 +255,7 @@ static uint32_t jz4740_mmc_read_irq_reg(struct jz4740_mmc_host *host)
 
 static void jz4740_mmc_release_dma_channels(struct jz4740_mmc_host *host)
 {
-	if (!host->use_dma)
+	if (!host->use_dma || host->descs)
 		return;
 
 	dma_release_channel(host->dma_tx);
@@ -228,6 +266,13 @@ static void jz4740_mmc_release_dma_channels(struct jz4740_mmc_host *host)
 static int jz4740_mmc_acquire_dma_channels(struct jz4740_mmc_host *host)
 {
 	struct device *dev = mmc_dev(host->mmc);
+
+	if (host->version >= JZ_MMC_T23) {
+		host->descs = dmam_alloc_coherent(dev, JZ_MMC_MAX_SEGS *
+						  sizeof(*host->descs),
+						  &host->descs_dma, GFP_KERNEL);
+		return host->descs ? 0 : -ENOMEM;
+	}
 
 	host->dma_tx = dma_request_chan(dev, "tx-rx");
 	if (!IS_ERR(host->dma_tx))
@@ -283,13 +328,41 @@ static inline struct dma_chan *jz4740_mmc_get_dma_chan(struct jz4740_mmc_host *h
 		return host->dma_tx;
 }
 
+static struct device *jz4740_mmc_get_dma_dev(struct jz4740_mmc_host *host,
+					     struct mmc_data *data)
+{
+	if (host->descs)
+		return mmc_dev(host->mmc);
+
+	return jz4740_mmc_get_dma_chan(host, data)->device->dev;
+}
+
+/* Whether DMA moves the data of this request */
+static bool jz4740_mmc_data_uses_dma(struct jz4740_mmc_host *host,
+				     struct mmc_data *data)
+{
+	struct scatterlist *sg;
+	int i;
+
+	if (!host->use_dma || !host->descs)
+		return host->use_dma;
+
+	if (data->blocks * data->blksz < JZ_MMC_OWN_DMA_MIN)
+		return false;
+
+	for_each_sg(data->sg, sg, data->sg_len, i)
+		if (!IS_ALIGNED(sg->offset | sg->length, 4))
+			return false;
+
+	return true;
+}
+
 static void jz4740_mmc_dma_unmap(struct jz4740_mmc_host *host,
 				 struct mmc_data *data)
 {
-	struct dma_chan *chan = jz4740_mmc_get_dma_chan(host, data);
 	enum dma_data_direction dir = mmc_get_dma_dir(data);
 
-	dma_unmap_sg(chan->device->dev, data->sg, data->sg_len, dir);
+	dma_unmap_sg(jz4740_mmc_get_dma_dev(host, data), data->sg, data->sg_len, dir);
 	data->host_cookie = COOKIE_UNMAPPED;
 }
 
@@ -300,14 +373,13 @@ static int jz4740_mmc_prepare_dma_data(struct jz4740_mmc_host *host,
 				       struct mmc_data *data,
 				       int cookie)
 {
-	struct dma_chan *chan = jz4740_mmc_get_dma_chan(host, data);
 	enum dma_data_direction dir = mmc_get_dma_dir(data);
 	unsigned int sg_count;
 
 	if (data->host_cookie == COOKIE_PREMAPPED)
 		return data->sg_count;
 
-	sg_count = dma_map_sg(chan->device->dev,
+	sg_count = dma_map_sg(jz4740_mmc_get_dma_dev(host, data),
 			data->sg,
 			data->sg_len,
 			dir);
@@ -371,13 +443,41 @@ dma_unmap:
 	return -ENOMEM;
 }
 
+static int jz4740_mmc_start_own_dma(struct jz4740_mmc_host *host,
+				    struct mmc_data *data)
+{
+	struct jz4740_mmc_desc *desc = host->descs;
+	struct scatterlist *sg;
+	int sg_count, i;
+
+	sg_count = jz4740_mmc_prepare_dma_data(host, data, COOKIE_MAPPED);
+	if (sg_count < 0)
+		return sg_count;
+
+	for_each_sg(data->sg, sg, sg_count, i) {
+		desc[i].next = cpu_to_le32(host->descs_dma +
+					   (i + 1) * sizeof(*desc));
+		desc[i].addr = cpu_to_le32(sg_dma_address(sg));
+		desc[i].len = cpu_to_le32(sg_dma_len(sg));
+		desc[i].cmd = cpu_to_le32(JZ_MMC_DMACMD_LINK);
+	}
+	desc[sg_count - 1].cmd = cpu_to_le32(JZ_MMC_DMACMD_END_IRQ);
+
+	/* writel() lets the descriptors reach memory first */
+	writel(host->descs_dma, host->base + JZ_REG_MMC_DMANDA);
+	writel(JZ_MMC_DMAC_INCR_32 | JZ_MMC_DMAC_DMA_EN,
+	       host->base + JZ_REG_MMC_DMAC);
+
+	return 0;
+}
+
 static void jz4740_mmc_pre_request(struct mmc_host *mmc,
 				   struct mmc_request *mrq)
 {
 	struct jz4740_mmc_host *host = mmc_priv(mmc);
 	struct mmc_data *data = mrq->data;
 
-	if (!host->use_dma)
+	if (!jz4740_mmc_data_uses_dma(host, data))
 		return;
 
 	data->host_cookie = COOKIE_UNMAPPED;
@@ -395,7 +495,7 @@ static void jz4740_mmc_post_request(struct mmc_host *mmc,
 	if (data && data->host_cookie != COOKIE_UNMAPPED)
 		jz4740_mmc_dma_unmap(host, data);
 
-	if (err) {
+	if (err && !host->descs) {
 		struct dma_chan *chan = jz4740_mmc_get_dma_chan(host, data);
 
 		dmaengine_terminate_all(chan);
@@ -462,6 +562,8 @@ static void jz4740_mmc_request_done(struct jz4740_mmc_host *host)
 	data = req->data;
 	host->req = NULL;
 
+	if (data && host->descs)
+		writel(0, host->base + JZ_REG_MMC_DMAC);
 	if (data && data->host_cookie == COOKIE_MAPPED)
 		jz4740_mmc_dma_unmap(host, data);
 	mmc_request_done(host->mmc, req);
@@ -647,7 +749,14 @@ static void jz4740_mmc_timeout(struct timer_list *t)
 	if (!test_and_clear_bit(0, &host->waiting))
 		return;
 
-	jz4740_mmc_set_irq_enabled(host, JZ_MMC_IRQ_END_CMD_RES, false);
+	/*
+	 * The wait can have been for data too. Nobody is there to acknowledge
+	 * an interrupt that comes after this; that of SDIO has its own user.
+	 */
+	jz4740_mmc_set_irq_enabled(host, ~JZ_MMC_IRQ_SDIO, false);
+	if (host->descs)
+		writel(0, host->base + JZ_REG_MMC_DMAC);
+	jz4740_mmc_write_irq_reg(host, ~JZ_MMC_IRQ_SDIO);
 
 	host->req->cmd->error = -ETIMEDOUT;
 	jz4740_mmc_request_done(host);
@@ -708,7 +817,12 @@ static void jz4740_mmc_send_command(struct jz4740_mmc_host *host,
 		cmdat |= JZ_MMC_CMDAT_DATA_EN;
 		if (cmd->data->flags & MMC_DATA_WRITE)
 			cmdat |= JZ_MMC_CMDAT_WRITE;
-		if (host->use_dma) {
+		if (host->descs) {
+			/* Started once the response is there */
+			writel(0, host->base + JZ_REG_MMC_DMAC);
+			jz4740_mmc_write_irq_reg(host, JZ_MMC_IRQ_OWN_DMA |
+						 JZ_MMC_IRQ_DATA_ERR);
+		} else if (host->use_dma) {
 			/*
 			 * The JZ4780's MMC controller has integrated DMA ability
 			 * in addition to being able to use the external DMA
@@ -732,7 +846,10 @@ static void jz4740_mmc_send_command(struct jz4740_mmc_host *host,
 		writew(cmd->data->blocks, host->base + JZ_REG_MMC_NOB);
 	}
 
-	writeb(cmd->opcode, host->base + JZ_REG_MMC_CMD);
+	if (host->version >= JZ_MMC_T23)
+		writew(cmd->opcode, host->base + JZ_REG_MMC_CMD);
+	else
+		writeb(cmd->opcode, host->base + JZ_REG_MMC_CMD);
 	writel(cmd->arg, host->base + JZ_REG_MMC_ARG);
 	writel(cmdat, host->base + JZ_REG_MMC_CMDAT);
 
@@ -777,7 +894,21 @@ static irqreturn_t jz_mmc_irq_worker(int irq, void *devid)
 		fallthrough;
 
 	case JZ4740_MMC_STATE_TRANSFER_DATA:
-		if (host->use_dma) {
+		if (host->descs && jz4740_mmc_data_uses_dma(host, data)) {
+			data->error = jz4740_mmc_start_own_dma(host, data);
+			if (data->error)
+				break;
+
+			/* The data is in memory only when the DMA says so */
+			timeout = jz4740_mmc_poll_irq(host, JZ_MMC_IRQ_DATA_ERR |
+					(data->flags & MMC_DATA_READ ?
+					 JZ_MMC_IRQ_DMA_DATA_DONE :
+					 JZ_MMC_IRQ_WR_ALL_DONE));
+			host->state = JZ4740_MMC_STATE_OWN_DMA_DONE;
+			if (timeout)
+				break;
+			goto own_dma_done;
+		} else if (host->use_dma && !host->descs) {
 			/* Use DMA if enabled.
 			 * Data transfer direction is defined later by
 			 * relying on data flags in
@@ -812,6 +943,7 @@ static irqreturn_t jz_mmc_irq_worker(int irq, void *devid)
 		fallthrough;
 
 	case JZ4740_MMC_STATE_SEND_STOP:
+send_stop:
 		if (!req->stop)
 			break;
 
@@ -829,6 +961,16 @@ static irqreturn_t jz_mmc_irq_worker(int irq, void *devid)
 
 	case JZ4740_MMC_STATE_DONE:
 		break;
+
+	case JZ4740_MMC_STATE_OWN_DMA_DONE:
+own_dma_done:
+		jz4740_mmc_transfer_check_state(host, data);
+		if (!data->error)
+			data->bytes_xfered = data->blocks * data->blksz;
+		jz4740_mmc_write_irq_reg(host, JZ_MMC_IRQ_OWN_DMA |
+					 JZ_MMC_IRQ_DATA_ERR |
+					 JZ_MMC_IRQ_DATA_TRAN_DONE);
+		goto send_stop;
 	}
 
 	if (!timeout)
@@ -851,6 +993,8 @@ static irqreturn_t jz_mmc_irq(int irq, void *devid)
 
 	tmp &= ~(JZ_MMC_IRQ_TXFIFO_WR_REQ | JZ_MMC_IRQ_RXFIFO_RD_REQ |
 		JZ_MMC_IRQ_PRG_DONE | JZ_MMC_IRQ_DATA_TRAN_DONE);
+	if (host->descs)
+		tmp &= ~(JZ_MMC_IRQ_OWN_DMA | JZ_MMC_IRQ_DATA_ERR) | irq_reg;
 
 	if (tmp != irq_reg)
 		jz4740_mmc_write_irq_reg(host, tmp & ~irq_reg);
@@ -876,7 +1020,10 @@ static irqreturn_t jz_mmc_irq(int irq, void *devid)
 				cmd->error = -EIO;
 			}
 
-			jz4740_mmc_set_irq_enabled(host, irq_reg, false);
+			tmp = irq_reg;
+			if (tmp & host->cmd_irqs)
+				tmp |= host->cmd_irqs;
+			jz4740_mmc_set_irq_enabled(host, tmp, false);
 			jz4740_mmc_write_irq_reg(host, irq_reg);
 
 			return IRQ_WAKE_THREAD;
@@ -928,7 +1075,7 @@ static void jz4740_mmc_request(struct mmc_host *mmc, struct mmc_request *req)
 	host->req = req;
 
 	jz4740_mmc_write_irq_reg(host, ~0);
-	jz4740_mmc_set_irq_enabled(host, JZ_MMC_IRQ_END_CMD_RES, true);
+	jz4740_mmc_set_irq_enabled(host, host->cmd_irqs, true);
 
 	host->state = JZ4740_MMC_STATE_READ_RESPONSE;
 	set_bit(0, &host->waiting);
@@ -1033,6 +1180,7 @@ static const struct of_device_id jz4740_mmc_of_match[] = {
 	{ .compatible = "ingenic,jz4775-mmc", .data = (void *) JZ_MMC_JZ4780 },
 	{ .compatible = "ingenic,jz4780-mmc", .data = (void *) JZ_MMC_JZ4780 },
 	{ .compatible = "ingenic,x1000-mmc", .data = (void *) JZ_MMC_X1000 },
+	{ .compatible = "ingenic,t23-mmc", .data = (void *) JZ_MMC_T23 },
 	{},
 };
 MODULE_DEVICE_TABLE(of, jz4740_mmc_of_match);
@@ -1053,6 +1201,9 @@ static int jz4740_mmc_probe(struct platform_device* pdev)
 
 	/* Default if no match is JZ4740 */
 	host->version = (unsigned long)device_get_match_data(&pdev->dev);
+	host->cmd_irqs = JZ_MMC_IRQ_END_CMD_RES;
+	if (host->version == JZ_MMC_T23)
+		host->cmd_irqs |= JZ_MMC_IRQ_TIMEOUT_RES;
 
 	ret = mmc_of_parse(mmc);
 	if (ret)
@@ -1069,6 +1220,13 @@ static int jz4740_mmc_probe(struct platform_device* pdev)
 	if (IS_ERR(host->clk))
 		return dev_err_probe(&pdev->dev, PTR_ERR(host->clk),
 				     "Failed to get mmc clock\n");
+
+	if (host->version >= JZ_MMC_T23) {
+		host->clk_gate = devm_clk_get_optional_enabled(&pdev->dev, "gate");
+		if (IS_ERR(host->clk_gate))
+			return dev_err_probe(&pdev->dev, PTR_ERR(host->clk_gate),
+					     "Failed to get gate clock\n");
+	}
 
 	host->base = devm_platform_get_and_ioremap_resource(pdev, 0, &host->mem_res);
 	if (IS_ERR(host->base))
@@ -1100,7 +1258,11 @@ static int jz4740_mmc_probe(struct platform_device* pdev)
 	mmc->max_blk_count = (1 << 15) - 1;
 	mmc->max_req_size = mmc->max_blk_size * mmc->max_blk_count;
 
-	mmc->max_segs = 128;
+	/* As far as the vendor's driver goes with the controller's own DMA */
+	if (host->version >= JZ_MMC_T23)
+		mmc->max_req_size = 4096 * 512;
+
+	mmc->max_segs = JZ_MMC_MAX_SEGS;
 	mmc->max_seg_size = mmc->max_req_size;
 
 	host->mmc = mmc;

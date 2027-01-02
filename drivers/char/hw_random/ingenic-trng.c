@@ -6,6 +6,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/kernel.h>
 #include <linux/hw_random.h>
@@ -25,12 +26,24 @@
 #define CFG_RDY_CLR					BIT(12)
 #define CFG_GEN_EN					BIT(0)
 
+/*
+ * The T series' generator shifts one new bit after the other into the number,
+ * from zero when it is switched on, and its ready bit stays set meanwhile.
+ * Read too early, a number is mostly zeros or shares bits with the last one.
+ * Measured on a T23 and a T31 with this divider: 50 us fill it.  The others
+ * wait as well, in case they work the same way.
+ */
+#define CFG_DIV_MASK				GENMASK(10, 1)
+#define CFG_DIV_T23				(8 << 1)
+#define TRNG_FILL_US				50
+
 /* bits within the STATUS register */
 #define STATUS_RANDOM_RDY			BIT(0)
 
 struct ingenic_trng {
 	void __iomem *base;
 	bool clear_ready;
+	bool set_div;
 	struct hwrng rng;
 };
 
@@ -40,6 +53,8 @@ static int ingenic_trng_init(struct hwrng *rng)
 	unsigned int ctrl;
 
 	ctrl = readl(trng->base + TRNG_REG_CFG_OFFSET);
+	if (trng->set_div)
+		ctrl = (ctrl & ~CFG_DIV_MASK) | CFG_DIV_T23;
 	ctrl |= CFG_GEN_EN;
 	writel(ctrl, trng->base + TRNG_REG_CFG_OFFSET);
 
@@ -69,6 +84,8 @@ static int ingenic_trng_read(struct hwrng *rng, void *buf, size_t max, bool wait
 		pr_err("%s: Wait for DTRNG data ready timeout\n", __func__);
 		return ret;
 	}
+
+	usleep_range(TRNG_FILL_US, 2 * TRNG_FILL_US);
 
 	*data = readl(trng->base + TRNG_REG_RANDOMNUM_OFFSET);
 
@@ -102,6 +119,7 @@ static int ingenic_trng_probe(struct platform_device *pdev)
 				     "%s: Cannot get and enable DTRNG clock\n", __func__);
 
 	trng->clear_ready = device_is_compatible(&pdev->dev, "ingenic,a1-dtrng");
+	trng->set_div = device_is_compatible(&pdev->dev, "ingenic,t23-dtrng");
 
 	trng->rng.name = pdev->name;
 	trng->rng.init = ingenic_trng_init;
@@ -121,6 +139,7 @@ static int ingenic_trng_probe(struct platform_device *pdev)
 static const struct of_device_id ingenic_trng_of_match[] = {
 	{ .compatible = "ingenic,x1830-dtrng" },
 	{ .compatible = "ingenic,a1-dtrng" },
+	{ .compatible = "ingenic,t23-dtrng" },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, ingenic_trng_of_match);

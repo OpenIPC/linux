@@ -2028,6 +2028,7 @@ static const struct spi_nor_manufacturer *manufacturers[] = {
 	&spi_nor_sst,
 	&spi_nor_winbond,
 	&spi_nor_xmc,
+	&spi_nor_zbit,
 };
 
 static const struct flash_info spi_nor_generic_flash = {
@@ -2738,6 +2739,12 @@ spi_nor_select_uniform_erase(struct spi_nor_erase_map *map)
 			break;
 		}
 
+		if (IS_ENABLED(CONFIG_MTD_SPI_NOR_USE_32K_SECTORS) &&
+		    tested_erase->size == SZ_32K) {
+			erase = tested_erase;
+			break;
+		}
+
 		/*
 		 * Otherwise, the current erase size is still a valid candidate.
 		 * Select the biggest valid candidate.
@@ -2983,6 +2990,12 @@ static void spi_nor_no_sfdp_init_params(struct spi_nor *nor)
 				       SPINOR_OP_BE_4K);
 		i++;
 	}
+	if (no_sfdp_flags & SECT_32K) {
+		erase_mask |= BIT(i);
+		spi_nor_set_erase_type(&map->erase_type[i], SZ_32K,
+				       SPINOR_OP_BE_32K);
+		i++;
+	}
 	erase_mask |= BIT(i);
 	spi_nor_set_erase_type(&map->erase_type[i],
 			       info->sector_size ?: SPI_NOR_DEFAULT_SECTOR_SIZE,
@@ -3123,6 +3136,44 @@ static void spi_nor_sfdp_init_params_deprecated(struct spi_nor *nor)
 }
 
 /**
+ * spi_nor_sfdp_find_32k_erase() - ask the SFDP about the 32 KiB erase.
+ * @nor:	pointer to a 'struct spi_nor'.
+ *
+ * Old and new parts share a JEDEC ID, and some of the old ones do not erase
+ * 32 KiB with opcode 52h. The new ones have SFDP. Take nothing but the erase
+ * type from it, the rest stays as the table of parts has it.
+ */
+static void spi_nor_sfdp_find_32k_erase(struct spi_nor *nor)
+{
+	struct spi_nor_erase_map *map = &nor->params->erase_map;
+	enum spi_nor_cmd_ext cmd_ext_type = nor->cmd_ext_type;
+	struct spi_nor_flash_parameter params;
+	u32 flags = nor->flags;
+	bool found = false;
+	int i;
+
+	memcpy(&params, nor->params, sizeof(params));
+
+	if (!spi_nor_parse_sfdp(nor))
+		for (i = 0; i < SNOR_ERASE_TYPE_MAX; i++)
+			if (map->uniform_region.erase_mask & BIT(i) &&
+			    map->erase_type[i].size == SZ_32K &&
+			    map->erase_type[i].opcode == SPINOR_OP_BE_32K)
+				found = true;
+
+	memcpy(nor->params, &params, sizeof(params));
+	nor->flags = flags;
+	nor->cmd_ext_type = cmd_ext_type;
+
+	/* The table gave 4 KiB and the sector, keep them in ascending order. */
+	if (!found || map->erase_type[1].size <= SZ_32K)
+		return;
+	map->erase_type[2] = map->erase_type[1];
+	spi_nor_set_erase_type(&map->erase_type[1], SZ_32K, SPINOR_OP_BE_32K);
+	map->uniform_region.erase_mask |= BIT(2);
+}
+
+/**
  * spi_nor_init_params_deprecated() - Deprecated way of initializing flash
  * parameters and settings.
  * @nor:	pointer to a 'struct spi_nor'.
@@ -3142,6 +3193,9 @@ static void spi_nor_init_params_deprecated(struct spi_nor *nor)
 					SPI_NOR_OCTAL_READ |
 					SPI_NOR_OCTAL_DTR_READ))
 		spi_nor_sfdp_init_params_deprecated(nor);
+	else if (IS_ENABLED(CONFIG_MTD_SPI_NOR_USE_32K_SECTORS) &&
+		 (nor->info->no_sfdp_flags & (SECT_4K | SECT_32K)) == SECT_4K)
+		spi_nor_sfdp_find_32k_erase(nor);
 }
 
 /**
@@ -3353,9 +3407,188 @@ int spi_nor_set_4byte_addr_mode(struct spi_nor *nor, bool enable)
 	return 0;
 }
 
+static int spi_nor_wp_reg(struct spi_nor *nor, u8 opcode, u8 *buf, size_t len,
+			  bool read)
+{
+	int ret;
+
+	if (!read) {
+		ret = spi_nor_write_enable(nor);
+		if (ret)
+			return ret;
+	}
+
+	if (nor->spimem) {
+		struct spi_mem_op op =
+			SPI_MEM_OP(SPI_MEM_OP_CMD(opcode, 1),
+				   SPI_MEM_OP_NO_ADDR,
+				   SPI_MEM_OP_NO_DUMMY,
+				   SPI_MEM_OP_DATA_IN(len, buf, 1));
+
+		if (!len)
+			op.data.dir = SPI_MEM_NO_DATA;
+		else if (!read)
+			op.data.dir = SPI_MEM_DATA_OUT;
+		ret = spi_mem_exec_op(nor->spimem, &op);
+	} else if (read) {
+		ret = spi_nor_controller_ops_read_reg(nor, opcode, buf, len);
+	} else {
+		ret = spi_nor_controller_ops_write_reg(nor, opcode, buf, len);
+	}
+
+	if (ret || read)
+		return ret;
+
+	return spi_nor_wait_till_ready(nor);
+}
+
+static int spi_nor_read_wp(struct spi_nor *nor, bool sr2, bool wps, u8 *sr)
+{
+	u8 *buf = nor->bouncebuf;
+	int ret;
+
+	sr[1] = 0;
+	sr[2] = 0;
+	ret = spi_nor_read_sr(nor, buf);
+	if (ret)
+		return ret;
+	sr[0] = buf[0];
+
+	if (sr2) {
+		ret = spi_nor_read_cr(nor, buf);
+		if (ret)
+			return ret;
+		sr[1] = buf[0];
+	}
+	if (!wps)
+		return 0;
+
+	ret = spi_nor_wp_reg(nor, 0x15, buf, 1, true);
+	sr[2] = buf[0];
+	return ret;
+}
+
+/*
+ * A vendor's boot loader can leave the flash write protected: erases and
+ * writes report success and change nothing. Clear the protection of every
+ * part, known to the kernel or not, as OpenIPC's U-Boot and other kernels do.
+ * The quad enable bit stays, be it in SR1 or in SR2.
+ */
+static void spi_nor_clear_wp(struct spi_nor *nor)
+{
+	const u8 *id = nor->id;
+	bool xmc = id[0] == 0x20 && (id[1] == 0x40 || id[1] == 0x41 ||
+				     id[1] == 0x50);
+	bool sr2_mfr = xmc || id[0] == 0xef || id[0] == 0xc8 ||
+		       id[0] == 0x5e || id[0] == 0x68 || id[0] == 0x85 ||
+		       id[0] == 0x0b || id[0] == 0xa1 || id[0] == 0xe0 ||
+		       id[0] == 0xba || id[0] == 0x54 || id[0] == 0xd8 ||
+		       id[0] == 0xf8 || id[0] == 0xe5;
+	bool sr2 = sr2_mfr && !(nor->flags & SNOR_F_NO_READ_CR);
+	bool wps = xmc || id[0] == 0xef;
+	bool sp = id[0] == 0x01 || id[0] == 0x34;
+	bool bit6 = sr2_mfr && !(id[0] == 0xc8 && id[1] == 0x40 &&
+				 (id[2] == 0x19 || id[2] == 0x20));
+	/* Micron: BP3 is bit 6, and bit 5 says from which end to count. */
+	bool bp3_bit6 = id[0] == 0x2c ||
+			(id[0] == 0x20 && (id[1] == 0xba || id[1] == 0xbb));
+	u8 mask = sp ? SR_BP0 | SR_BP1 | SR_BP2 | SR_SRWD :
+		  bp3_bit6 ? SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3_BIT6 | SR_SRWD :
+		  SR_BP0 | SR_BP1 | SR_BP2 | SR_BP3 | SR_SRWD |
+		  (bit6 ? BIT(6) : 0);
+	u8 *buf = nor->bouncebuf;
+	bool was;
+	u8 sr[3];
+	int ret, unlock;
+
+	if (nor->reg_proto != SNOR_PROTO_1_1_1)
+		return;
+	/* Infineon's S28 takes its status by address only: leave it alone. */
+	if (id[0] == 0x34 && (id[1] == 0x5a || id[1] == 0x5b))
+		return;
+
+	ret = spi_nor_read_wp(nor, sr2, wps, sr);
+	if (ret || sr[0] == 0xff)
+		return;
+	if (sr[1] == 0xff) {
+		sr2 = false;
+		sr2_mfr = false;
+		wps = false;
+		mask &= ~BIT(6);
+		sr[1] = 0;
+		sr[2] = 0;
+	}
+
+	was = (sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
+	      (sr[2] & BIT(2));
+	if (was)
+		dev_info(nor->dev, "write-protected (SR %#x CR %#x SR3 %#x), clearing\n",
+			 sr[0], sr[1], sr[2]);
+
+	unlock = spi_nor_wp_reg(nor, SPINOR_OP_GBULK, NULL, 0, false);
+
+	if ((sr[0] & mask) || (sr[1] & (BIT(6) | BIT(0)))) {
+		u8 sr1 = sr[0] & ~mask & ~(SR_WEL | SR_WIP);
+
+		if (sr2) {
+			buf[0] = sr1;
+			buf[1] = sr[1] & ~(BIT(6) | BIT(0));
+			ret |= spi_nor_write_sr(nor, buf, 2);
+			if (!spi_nor_read_cr(nor, buf) &&
+			    (buf[0] & (BIT(6) | BIT(0)))) {
+				buf[0] &= ~(BIT(6) | BIT(0));
+				ret |= spi_nor_wp_reg(nor, 0x31, buf, 1, false);
+			}
+		} else if (sr2_mfr) {
+			ret |= spi_nor_write_sr_and_check(nor, sr1);
+		} else {
+			ret |= spi_nor_write_sr1_and_check(nor, sr1);
+		}
+		/* Some GigaDevices take one status byte per command */
+		if (sr2_mfr && !spi_nor_read_sr(nor, buf) && (buf[0] & mask)) {
+			buf[0] = sr1;
+			ret = spi_nor_wp_reg(nor, SPINOR_OP_WRSR, buf, 1, false);
+		}
+	}
+
+	if (sr[2] & BIT(2)) {
+		buf[0] = sr[2] & ~BIT(2);
+		ret |= spi_nor_wp_reg(nor, 0x11, buf, 1, false);
+	}
+
+	/* A part that does not know the last command is still write-enabled. */
+	ret |= unlock | spi_nor_write_disable(nor);
+	if (ret)
+		dev_warn(nor->dev, "a command to clear the write protection failed\n");
+
+	ret = spi_nor_read_wp(nor, sr2, wps, sr);
+	if (!ret && (sr[0] & SR_WEL)) {
+		ret = spi_nor_write_disable(nor);
+		if (!ret)
+			ret = spi_nor_read_wp(nor, sr2, wps, sr);
+		if (!ret && (sr[0] & SR_WEL))
+			dev_warn(nor->dev, "the flash stays write-enabled\n");
+	}
+	if (ret) {
+		dev_warn(nor->dev, "the write protection cannot be read back\n");
+		return;
+	}
+	if ((sr[0] & mask & 0x7c) || (sr[1] & (BIT(6) | BIT(0))) ||
+	    (sr[2] & BIT(2)))
+		dev_warn(nor->dev, "still write-protected (SR %#x CR %#x SR3 %#x): WP# held low?\n",
+			 sr[0], sr[1], sr[2]);
+}
+
 static int spi_nor_init(struct spi_nor *nor)
 {
 	int err;
+
+	/*
+	 * Clears non-volatile bits, too, and speaks 1-1-1 only. What registers a
+	 * part without a JEDEC ID has is not known.
+	 */
+	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_CLEAR_WP) && nor->id)
+		spi_nor_clear_wp(nor);
 
 	err = spi_nor_set_octal_dtr(nor, true);
 	if (err) {

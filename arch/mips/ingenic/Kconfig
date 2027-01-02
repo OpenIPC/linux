@@ -9,6 +9,21 @@ config MACH_INGENIC_GENERIC
 	select MACH_JZ4780
 	select MACH_X1000
 	select MACH_X1830
+	select MACH_T23
+	select MACH_T31
+
+config INGENIC_DMA_ALIGN_SHIFT
+	int "Smallest DMA alignment of kmalloc() (as power of 2)" if EXPERT
+	depends on MACH_INGENIC_SOC
+	range 5 7
+	default 7
+	help
+	  kmalloc() returns no smaller piece of memory than this, so that
+	  no two share a cache line. The longest cache line of the chips the
+	  kernel is for is enough. T20 and T23 have 32 bytes everywhere, T40
+	  and T41 have 64 in the secondary cache. The others are not known
+	  yet, so use 64. The kernel warns at boot when this is too small.
+	  The default suits every chip and wastes RAM.
 
 choice
 	prompt "Machine type"
@@ -47,7 +62,42 @@ config INGENIC_A1_NVR
 	bool "Ingenic A1 network video recorders"
 	select MACH_A1
 
+config JZ_T23_JA_A12
+	bool "Ingenic T23 IPC board"
+	select MACH_T23
+
+config INGENIC_T41_CAMERA
+	bool "Ingenic T40 and T41 cameras"
+	select MACH_T41
+
+config INGENIC_T_CAMERA
+	bool "Ingenic T10 to T31 cameras"
+	select MACH_T23
+	select MACH_T31
+
 endchoice
+
+config INGENIC_ISP_V4L2
+	tristate "V4L2 for the ISP driver of T10 and T20"
+	depends on INGENIC_T_CAMERA && MEDIA_SUPPORT && I2C
+	select VIDEO_DEV
+	select MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API
+	select VIDEOBUF2_CORE
+	select VIDEOBUF2_MEMOPS
+	help
+	  The image signal processor of T10 and T20 has a driver outside of
+	  the kernel, which uses V4L2 and videobuf2. Those parts have no
+	  option of their own; this one turns them on. T21, T23, T30 and T31
+	  do not need them.
+config CPU_XBURST_MXU
+	bool "MXU2 and MXU3 vector instructions in user programs"
+	depends on INGENIC_T_CAMERA || INGENIC_T41_CAMERA
+	default y
+	help
+	  Lets programs use the vector unit of the XBurst cores. The media
+	  libraries of T10 to T41 need it. Costs about 600 bytes for each
+	  task that uses it on T10 to T31, 4 KiB on T40 and T41.
 
 config MACH_JZ4725B
 	bool
@@ -93,5 +143,33 @@ config MACH_A1
 	select WEAK_ORDERING
 	select WEAK_REORDERING_BEYOND_LLSC
 
+# and T40, which differs in the device tree and in small tables
+config MACH_T41
+	bool
+	select CPU_XBURST2_SMP if SMP
+	select MIPS_O32_FP64_SUPPORT
+	select MIPS_CPU_SCACHE
+	select MIPS_L1_CACHE_SHIFT_6
+	select SYS_HAS_CPU_MIPS32_R2
+	select SYS_SUPPORTS_HIGHMEM
+	select SYS_SUPPORTS_SMP
+	select WEAK_ORDERING
+	select WEAK_REORDERING_BEYOND_LLSC
+
 config CPU_XBURST2_SMP
 	bool
+
+config MACH_T23
+	bool
+	select ARCH_HAS_RESET_CONTROLLER
+	select MIPS_CPU_SCACHE
+	select SYS_HAS_CPU_MIPS32_R2
+	select SYS_SUPPORTS_HIGHMEM
+
+# and T10, T20, T21, T30: they differ in the device tree and in small tables
+config MACH_T31
+	bool
+	select ARCH_HAS_RESET_CONTROLLER
+	select MIPS_CPU_SCACHE
+	select SYS_HAS_CPU_MIPS32_R2
+	select SYS_SUPPORTS_HIGHMEM

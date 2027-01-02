@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+
+#include "t30.dtsi"
+#include "t-openipc.dtsi"
+
+/ {
+	model = "ingenic T30 OpenIPC camera";
+	compatible = "openipc,t30", "ingenic,t30";
+};
+
+/* the image sensor: its clock comes from the camera pin */
+&i2c0 {
+	pinctrl-0 = <&pins_i2c0>, <&pins_cim_mclk>;
+};

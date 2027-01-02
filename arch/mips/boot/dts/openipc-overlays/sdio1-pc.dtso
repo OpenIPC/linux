@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0
+/* T10, T20, T21, T23, T30, T31: as sdio1-pb, with MSC1 on port C */
+/dts-v1/;
+/plugin/;
+
+&msc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pins_mmc1_c>;
+	bus-width = <4>;
+	max-frequency = <24000000>;
+	cap-sdio-irq;
+	non-removable;
+	no-mmc;
+	no-sd;
+	status = "okay";
+};

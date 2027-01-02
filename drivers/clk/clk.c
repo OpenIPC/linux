@@ -3803,6 +3803,9 @@ static void clk_debug_create_one(struct clk_core *core, struct dentry *pdentry)
 {
 	struct dentry *root;
 
+	if (!IS_ENABLED(CONFIG_COMMON_CLK_DEBUG_CLOCKS))
+		return;
+
 	if (!core || !pdentry)
 		return;
 

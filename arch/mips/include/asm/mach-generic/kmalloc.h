@@ -2,7 +2,9 @@
 #ifndef __ASM_MACH_GENERIC_KMALLOC_H
 #define __ASM_MACH_GENERIC_KMALLOC_H
 
-#ifdef CONFIG_DMA_NONCOHERENT
+#if defined(CONFIG_INGENIC_DMA_ALIGN_SHIFT)
+#define ARCH_DMA_MINALIGN	(1 << CONFIG_INGENIC_DMA_ALIGN_SHIFT)
+#elif defined(CONFIG_DMA_NONCOHERENT)
 /*
  * Total overkill for most systems but need as a safe default.
  * Set this one if any device in the system might do non-coherent DMA.

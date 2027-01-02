@@ -15,19 +15,47 @@ properties:
     pattern: '^usb-phy@.*'
 
   compatible:
-    enum:
-      - ingenic,jz4770-phy
-      - ingenic,jz4775-phy
-      - ingenic,jz4780-phy
-      - ingenic,x1000-phy
-      - ingenic,x1830-phy
-      - ingenic,x2000-phy
+    oneOf:
+      - enum:
+          - ingenic,jz4770-phy
+          - ingenic,jz4775-phy
+          - ingenic,jz4780-phy
+          - ingenic,x1000-phy
+          - ingenic,x1830-phy
+          - ingenic,t10-phy
+          - ingenic,t20-phy
+          - ingenic,t23-phy
+          - ingenic,t31-phy
+          - ingenic,t41-phy
+          - ingenic,x2000-phy
+      - items:
+          - enum:
+              - ingenic,t21-phy
+              - ingenic,t30-phy
+          - const: ingenic,t20-phy
+      - items:
+          - const: ingenic,t40-phy
+          - const: ingenic,t41-phy
 
   reg:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
+
+  reg-names:
+    minItems: 1
+    items:
+      - const: cpm
+      - const: tuning
 
   clocks:
     maxItems: 1
+
+  clock-names:
+    const: otg
+
+  ingenic,cpm:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the CPM syscon node.
 
   vcc-supply:
     description: VCC power supply
@@ -39,8 +67,39 @@ required:
   - compatible
   - reg
   - clocks
-  - vcc-supply
   - '#phy-cells'
+
+allOf:
+  - if:
+      not:
+        properties:
+          compatible:
+            contains:
+              enum:
+                - ingenic,t10-phy
+                - ingenic,t20-phy
+                - ingenic,t23-phy
+                - ingenic,t31-phy
+                - ingenic,t41-phy
+    then:
+      required:
+        - vcc-supply
+
+  - if:
+      not:
+        properties:
+          compatible:
+            contains:
+              enum:
+                - ingenic,t23-phy
+                - ingenic,t31-phy
+                - ingenic,t41-phy
+    then:
+      properties:
+        reg:
+          maxItems: 1
+        reg-names:
+          maxItems: 1
 
 additionalProperties: false
 

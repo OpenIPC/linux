@@ -270,6 +270,9 @@ struct thread_struct {
 	struct octeon_cvmseg_state cvmseg __attribute__ ((__aligned__(128)));
 #endif
 #endif
+#ifdef CONFIG_CPU_XBURST_MXU
+	struct xburst_cop2_state *cp2;	/* from the first MXU instruction on */
+#endif
 	struct mips_abi *abi;
 };
 

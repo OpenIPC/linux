@@ -87,7 +87,19 @@ enum ingenic_machine_type {
 	MACH_INGENIC_X2000H,
 	MACH_INGENIC_X2100,
 	MACH_INGENIC_A1,
+	MACH_INGENIC_T40,
+	MACH_INGENIC_T41,
+	/* T series cameras with one XBurst core: ingenic_is_t_series() */
+	MACH_INGENIC_T10,
+	MACH_INGENIC_T20,
+	MACH_INGENIC_T21,
+	MACH_INGENIC_T23,
+	MACH_INGENIC_T30,
+	MACH_INGENIC_T31,
 };
+
+#define ingenic_is_t_series()	(mips_machtype >= MACH_INGENIC_T10 && \
+				 mips_machtype <= MACH_INGENIC_T31)
 
 extern char *system_type;
 const char *get_system_type(void);
@@ -143,6 +155,9 @@ static inline void *get_fdt(void)
  * Platform memory detection hook called by arch_mem_init()
  */
 extern void plat_mem_setup(void);
+
+/* after the command line, before anything takes memory */
+extern void plat_reserve_mem(void);
 
 #ifdef CONFIG_SWIOTLB
 /*

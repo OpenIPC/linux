@@ -5,19 +5,31 @@
  * Copyright (C) 2009-2010, Lars-Peter Clausen <lars@metafoo.de>
  * Copyright (C) 2011, Maarten ter Huurne <maarten@treewalker.org>
  * Copyright (C) 2020 Paul Cercueil <paul@crapouillou.net>
+ * Copyright (C) 2026 Difan Zhang
  */
 
+#include <linux/bitops.h>
+#include <linux/cache.h>
 #include <linux/clk.h>
+#include <linux/delay.h>
+#include <linux/export.h>
+#include <linux/ingenic-camera.h>
+#include <linux/libfdt.h>
+#include <linux/memblock.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/of_fdt.h>
 #include <linux/pm.h>
+#include <linux/reboot.h>
 #include <linux/sizes.h>
 #include <linux/string.h>
 #include <linux/suspend.h>
 #include <linux/types.h>
 
+#include <asm/addrspace.h>
 #include <asm/bootinfo.h>
+#include <asm/cpu-features.h>
+#include <asm/cpu-info.h>
 #include <asm/io.h>
 #include <asm/machine.h>
 #include <asm/reboot.h>
@@ -27,6 +39,10 @@ static __init char *ingenic_get_system_type(unsigned long machtype)
 	switch (machtype) {
 	case MACH_INGENIC_A1:
 		return "A1";
+	case MACH_INGENIC_T40:
+		return "T40";
+	case MACH_INGENIC_T41:
+		return "T41";
 	case MACH_INGENIC_X2100:
 		return "X2100";
 	case MACH_INGENIC_X2000H:
@@ -35,6 +51,18 @@ static __init char *ingenic_get_system_type(unsigned long machtype)
 		return "X2000E";
 	case MACH_INGENIC_X2000:
 		return "X2000";
+	case MACH_INGENIC_T31:
+		return "T31";
+	case MACH_INGENIC_T30:
+		return "T30";
+	case MACH_INGENIC_T23:
+		return "T23";
+	case MACH_INGENIC_T21:
+		return "T21";
+	case MACH_INGENIC_T20:
+		return "T20";
+	case MACH_INGENIC_T10:
+		return "T10";
 	case MACH_INGENIC_X1830:
 		return "X1830";
 	case MACH_INGENIC_X1000E:
@@ -140,11 +168,136 @@ static __init void ingenic_a1_pick_flash(void *fdt)
 	ingenic_a1_drop_flash(fdt);
 }
 
+/*
+ * The fuses tell if the Ethernet PHY of a T40 or T41 takes 25 or 50 MHz: on
+ * the first three versions of the chip bit 15 of a word of its own, on all
+ * others it is 25 MHz.
+ */
+#define T41_EFUSE_PHY_25M	0x1354022c
+#define T41_EFUSE_VERSION	0x13540250
+
+static __init void ingenic_t41_set_phy_clock(void *fdt)
+{
+	u32 version = readl((void __iomem *)CKSEG1ADDR(T41_EFUSE_VERSION)) >> 16;
+	u32 fuse = readl((void __iomem *)CKSEG1ADDR(T41_EFUSE_PHY_25M));
+	u32 rate = 25000000;
+	int mac = fdt_path_offset(fdt, "ethernet0");
+
+	if ((version == 0x0000 || version == 0x1111 || version == 0x3333) &&
+	    !(fuse & BIT(15)))
+		rate = 50000000;
+
+	if (mac >= 0)
+		fdt_setprop_inplace_u32(fdt, mac, "assigned-clock-rates", rate);
+}
+
 #ifdef CONFIG_OF_DTOVERLAY
 void __init of_dtoverlay_fixup_board(void *fdt)
 {
 	if (mips_machtype == MACH_INGENIC_A1)
 		ingenic_a1_drop_flash(fdt);
+}
+#endif
+
+#ifdef CONFIG_INGENIC_CAMERA
+/*
+ * The media libraries manage part of the memory themselves. They read the
+ * same arguments in /proc/cmdline.
+ */
+struct ingenic_mem ingenic_rmem, ingenic_nmem;
+EXPORT_SYMBOL_GPL(ingenic_rmem);
+EXPORT_SYMBOL_GPL(ingenic_nmem);
+
+unsigned long ispmem_base, ispmem_size;
+EXPORT_SYMBOL_GPL(ispmem_base);
+EXPORT_SYMBOL_GPL(ispmem_size);
+
+static int __init ingenic_parse_mem(const char *name, char *p,
+				    struct ingenic_mem *m)
+{
+	unsigned long size;
+
+	if (!p)
+		return -EINVAL;
+	size = memparse(p, &p);
+	if (*p != '@') {
+		pr_err("%s=: no address, ignored\n", name);
+		return -EINVAL;
+	}
+	m->base = memparse(p + 1, NULL);
+	m->size = size;
+	return 0;
+}
+
+static int __init ingenic_parse_rmem(char *p)
+{
+	return ingenic_parse_mem("rmem", p, &ingenic_rmem);
+}
+early_param("rmem", ingenic_parse_rmem);
+
+static int __init ingenic_parse_nmem(char *p)
+{
+	return ingenic_parse_mem("nmem", p, &ingenic_nmem);
+}
+early_param("nmem", ingenic_parse_nmem);
+
+static int __init ingenic_parse_ispmem(char *p)
+{
+	struct ingenic_mem m;
+	int ret = ingenic_parse_mem("ispmem", p, &m);
+
+	if (!ret) {
+		ispmem_base = m.base;
+		ispmem_size = m.size;
+	}
+	return ret;
+}
+early_param("ispmem", ingenic_parse_ispmem);
+
+static void __init ingenic_reserve(const char *name, struct ingenic_mem *m)
+{
+	phys_addr_t end = m->base + m->size;
+
+	if (!m->size)
+		return;
+	if (!PAGE_ALIGNED(m->base) || end < m->base ||
+	    (m->base < __pa_symbol(&_end) && end > __pa_symbol(&_text))) {
+		pr_err("%s=: %pa is not aligned or holds the kernel, ignored\n",
+		       name, &m->base);
+		*m = (struct ingenic_mem){};
+		return;
+	}
+	/* most boot loaders leave it out of mem= already */
+	memblock_remove(m->base, m->size);
+	pr_info("%s: %zu KiB at %pa\n", name, m->size / SZ_1K, &m->base);
+}
+
+void __init plat_reserve_mem(void)
+{
+	struct ingenic_mem isp = { ispmem_base, ispmem_size };
+	void *fdt = initial_boot_params;
+	int parent, node;
+
+	ingenic_reserve("rmem", &ingenic_rmem);
+	ingenic_reserve("nmem", &ingenic_nmem);
+	ingenic_reserve("ispmem", &isp);
+	ispmem_base = isp.base;
+	ispmem_size = isp.size;
+
+	if (!ingenic_rmem.size || !fdt)
+		return;
+	/* the frames are in rmem then, not in the pool of the device tree */
+	parent = fdt_path_offset(fdt, "/reserved-memory");
+	if (parent < 0)
+		return;
+	fdt_for_each_subnode(node, fdt, parent) {
+		if (fdt_getprop(fdt, node, "linux,cma-default", NULL)) {
+			fdt_nop_node(fdt, node);
+			/* for /sys/firmware/fdt: a new checksum */
+			early_init_dt_verify(fdt, __pa(fdt));
+			break;
+		}
+	}
 }
 #endif
 
@@ -172,6 +325,10 @@ static __init const void *ingenic_fixup_fdt(const void *fdt, const void *match_d
 	case MACH_INGENIC_A1:
 		ingenic_a1_pick_flash((void *)fdt);
 		break;
+	case MACH_INGENIC_T40:
+	case MACH_INGENIC_T41:
+		ingenic_t41_set_phy_clock((void *)fdt);
+		break;
 	default:
 		break;
 	}
@@ -193,6 +350,14 @@ static const struct of_device_id ingenic_of_match[] __initconst = {
 	{ .compatible = "ingenic,x1000", .data = (void *)MACH_INGENIC_X1000 },
 	{ .compatible = "ingenic,x1000e", .data = (void *)MACH_INGENIC_X1000E },
 	{ .compatible = "ingenic,x1830", .data = (void *)MACH_INGENIC_X1830 },
+	{ .compatible = "ingenic,t10", .data = (void *)MACH_INGENIC_T10 },
+	{ .compatible = "ingenic,t20", .data = (void *)MACH_INGENIC_T20 },
+	{ .compatible = "ingenic,t21", .data = (void *)MACH_INGENIC_T21 },
+	{ .compatible = "ingenic,t23", .data = (void *)MACH_INGENIC_T23 },
+	{ .compatible = "ingenic,t30", .data = (void *)MACH_INGENIC_T30 },
+	{ .compatible = "ingenic,t31", .data = (void *)MACH_INGENIC_T31 },
+	{ .compatible = "ingenic,t40", .data = (void *)MACH_INGENIC_T40 },
+	{ .compatible = "ingenic,t41", .data = (void *)MACH_INGENIC_T41 },
 	{ .compatible = "ingenic,x2000", .data = (void *)MACH_INGENIC_X2000 },
 	{ .compatible = "ingenic,x2000e", .data = (void *)MACH_INGENIC_X2000E },
 	{ .compatible = "ingenic,x2000h", .data = (void *)MACH_INGENIC_X2000H },
@@ -205,6 +370,64 @@ MIPS_MACHINE(ingenic) = {
 	.matches = ingenic_of_match,
 	.fixup_fdt = ingenic_fixup_fdt,
 };
+
+#define T23_TCU_BASE_PHYS	0x10002000
+#define T23_CPM_CPPSR		0x34
+#define T23_CPM_CPSPPR		0x38
+#define T23_TCU_TSCR		0x3c
+#define T23_WDT_TDR		0x00
+#define T23_WDT_TCER		0x04
+#define T23_WDT_TCNT		0x08
+#define T23_WDT_TCSR		0x0c
+#define T23_RECOVERY_SIG	0x001a1a
+#define T23_REBOOT_SIG		0x003535
+
+static void ingenic_t23_write_cppsr(const char *cmd)
+{
+	void __iomem *cpm = (void __iomem *)CKSEG1ADDR(INGENIC_CGU_BASE);
+	u32 sig = (cmd && !strcmp(cmd, "recovery")) ?
+		  T23_RECOVERY_SIG : T23_REBOOT_SIG;
+	int retries = 1000;
+
+	do {
+		writel(0x5a5a, cpm + T23_CPM_CPSPPR);
+		writel(sig, cpm + T23_CPM_CPPSR);
+		writel(0x0, cpm + T23_CPM_CPSPPR);
+		if (readl(cpm + T23_CPM_CPPSR) == sig)
+			break;
+		udelay(100);
+	} while (--retries);
+}
+
+static int ingenic_t23_reboot_notify(struct notifier_block *nb,
+				     unsigned long action, void *data)
+{
+	if (action == SYS_RESTART)
+		ingenic_t23_write_cppsr(data);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block ingenic_t23_reboot_nb = {
+	.notifier_call = ingenic_t23_reboot_notify,
+};
+
+static void ingenic_t23_restart(char *command)
+{
+	void __iomem *tcu = (void __iomem *)CKSEG1ADDR(T23_TCU_BASE_PHYS);
+
+	local_irq_disable();
+	ingenic_t23_write_cppsr(command);
+
+	writel(BIT(16), tcu + T23_TCU_TSCR);
+	writel(0, tcu + T23_WDT_TCNT);
+	writel(4, tcu + T23_WDT_TDR);
+	writel((3 << 3) | BIT(1), tcu + T23_WDT_TCSR);
+	writel(0, tcu + T23_WDT_TCER);
+	writel(1, tcu + T23_WDT_TCER);
+	mdelay(200);
+	for (;;)
+		__asm__(".set push;\n.set mips3;\nwait;\n.set pop;\n");
+}
 
 static void ingenic_wait_instr(void)
 {
@@ -239,9 +462,31 @@ static int __init ingenic_pm_init(void)
 		if (IS_ENABLED(CONFIG_PM_SLEEP))
 			suspend_set_ops(&ingenic_pm_ops);
 		_machine_halt = ingenic_halt;
+		if (ingenic_is_t_series()) {
+			register_reboot_notifier(&ingenic_t23_reboot_nb);
+			_machine_restart = ingenic_t23_restart;
+		}
 	}
 
 	return 0;
 
 }
 late_initcall(ingenic_pm_init);
+
+/*
+ * Two kmalloc() objects in one cache line are two that DMA corrupts. The chips
+ * differ in their secondary cache, so check what this one reports.
+ */
+static int __init ingenic_check_dma_align(void)
+{
+	unsigned int l1 = cpu_dcache_line_size();
+	unsigned int l2 = cpu_scache_line_size();
+
+	pr_info("DMA alignment %u bytes, cache lines: L1 %u, L2 %u%s\n",
+		ARCH_DMA_MINALIGN, l1, l2, l2 ? "" : " (not detected)");
+	WARN(max(l1, l2) > ARCH_DMA_MINALIGN,
+	     "cache lines are longer than the DMA alignment, memory will be corrupted: raise CONFIG_INGENIC_DMA_ALIGN_SHIFT\n");
+
+	return 0;
+}
+arch_initcall(ingenic_check_dma_align);

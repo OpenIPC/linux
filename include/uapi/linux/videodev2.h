@@ -893,6 +893,10 @@ struct v4l2_pix_format {
 #define V4L2_META_FMT_RPPX1_PARAMS	v4l2_fourcc('D', 'R', '1', 'P') /* Dreamchip RPP-X1 Parameters */
 #define V4L2_META_FMT_RPPX1_STATS	v4l2_fourcc('D', 'R', '1', 'S') /* Dreamchip RPP-X1 Statistics */
 
+/* Vendor specific - used for Ingenic T23 ISP */
+#define V4L2_META_FMT_T23_ISP_EXT_PARAMS v4l2_fourcc('T', '2', '3', 'E') /* Ingenic T23 ISP extensible parameters */
+#define V4L2_META_FMT_T23_ISP_STATS	v4l2_fourcc('T', '2', '3', 'S') /* Ingenic T23 ISP statistics */
+
 #ifdef __KERNEL__
 /*
  * Line-based metadata formats. Remember to update v4l_fill_fmtdesc() when
