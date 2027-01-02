@@ -525,9 +525,23 @@ static int infinity_pcm_prepare(struct snd_pcm_substream *substream)
   struct snd_pcm_runtime *runtime = substream->runtime;
   struct infinity_pcm_runtime_data *prtd = runtime->private_data;
   struct infinity_pcm_dma_data *dma_data = prtd->dma_data;
+  unsigned long flags;
   int ret = 0;
   AUD_PRINTF(PCM_LEVEL, "%s: stream = %s, channel = %s\n", __FUNCTION__,
              (substream->stream == SNDRV_PCM_STREAM_PLAYBACK ? "PLAYBACK" : "CAPTURE"), dma_data->name);
+
+  /*
+   * A read or a write that an xrun interrupts is still copying when the stop
+   * clears the counters. It then adds its own bytes to them and releases them
+   * from a channel that holds none, so the next start would run with a pointer
+   * that is ahead of the hardware. Nothing is copying here.
+   */
+  spin_lock_irqsave(&prtd->lock, flags);
+  InfinityDmaStopChannel((BachDmaChannel_e)dma_data->channel);
+  prtd->dma_level_count = 0;
+  prtd->remain_count = 0;
+  prtd->state = 0;
+  spin_unlock_irqrestore(&prtd->lock, flags);
 
   return ret;
 }
