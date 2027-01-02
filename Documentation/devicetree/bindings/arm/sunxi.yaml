@@ -53,12 +53,10 @@ properties:
 
       - description: Allwinner V831 IP camera
         items:
-          - const: allwinner,sun8i-v831-ipc
           - const: allwinner,sun8i-v831
 
       - description: Allwinner V833 IP camera
         items:
-          - const: allwinner,sun8i-v833-ipc
           - const: allwinner,sun8i-v833
           - const: allwinner,sun8i-v831
 

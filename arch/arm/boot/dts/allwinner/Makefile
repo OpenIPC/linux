@@ -270,8 +270,8 @@ dtb-$(CONFIG_MACH_SUN8I) += \
 	sun8i-t113s-netcube-nagami-keypad-carrier.dtb \
 	sun8i-t3-cqa3t-bv3.dtb \
 	sun8i-v3-sl631-imx179.dtb \
-	sun8i-v831-ipc.dtb \
-	sun8i-v833-ipc.dtb \
+	sun8i-v831.dtb \
+	sun8i-v833.dtb \
 	sun8i-v3s-anbernic-rg-nano.dtb \
 	sun8i-v3s-licheepi-zero.dtb \
 	sun8i-v3s-licheepi-zero-dock.dtb \

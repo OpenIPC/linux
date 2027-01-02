@@ -11,7 +11,7 @@
 
 / {
 	model = "Allwinner V831 IP camera";
-	compatible = "allwinner,sun8i-v831-ipc", "allwinner,sun8i-v831";
+	compatible = "allwinner,sun8i-v831";
 
 	aliases {
 		i2c1 = &i2c1;
