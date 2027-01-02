@@ -54,6 +54,17 @@ properties:
       - items:
           - const: ingenic,t23-mac
           - const: snps,dwmac
+      - items:
+          - enum:
+              - ingenic,t10-mac
+              - ingenic,t20-mac
+              - ingenic,t21-mac
+              - ingenic,t30-mac
+              - ingenic,t31-mac
+              - ingenic,t40-mac
+              - ingenic,t41-mac
+          - const: ingenic,t23-mac
+          - const: snps,dwmac
 
   reg:
     maxItems: 1
