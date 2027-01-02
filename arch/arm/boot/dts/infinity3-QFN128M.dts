@@ -62,6 +62,14 @@
         Mstar-ehci-1 {
             power-enable-pad = <PAD_SPI0_CK>;
         };
+        /*
+         * MSPI0 takes PAD_SPI0_* once spi-infinity is loaded (a module: on most
+         * boards these pads are GPIOs). Mode 0 leaves MSPI1's pads alone.
+         */
+        spi: spi {
+            spi1_mode = <0>;
+            status = "ok";
+        };
         cpufreq {
             compatible = "mstar,infinity-cpufreq";
             vid1-gpio = <PAD_SAR_GPIO3>;
