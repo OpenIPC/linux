@@ -16,7 +16,10 @@ allOf:
         properties:
           compatible:
             contains:
-              const: ingenic,t23-uart
+              enum:
+                - ingenic,t23-uart
+                - ingenic,t40-uart
+                - ingenic,t41-uart
     then:
       required:
         - dmas
@@ -36,6 +39,18 @@ properties:
           - ingenic,x1000-uart
           - ingenic,t23-uart
       - items:
+          - enum:
+              - ingenic,t23-uart
+              - ingenic,t40-uart
+              - ingenic,t41-uart
+          - const: ingenic,x1000-uart
+      - items:
+          - enum:
+              - ingenic,t10-uart
+              - ingenic,t20-uart
+              - ingenic,t21-uart
+              - ingenic,t30-uart
+              - ingenic,t31-uart
           - const: ingenic,t23-uart
           - const: ingenic,x1000-uart
       - items:
