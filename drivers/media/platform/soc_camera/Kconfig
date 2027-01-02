@@ -325,9 +325,9 @@ config SENSOR_SC2232
 	depends on AK_ISP_CHAR
 	help
 	  SmartSens SC2232 (chip ID 0x2232; DVP, 1920x1080 at up to 15 fps)
-	  on the ISP2 sensor framework. ipctool reports this ID as SC2235P.
+	  on the ISP2 sensor framework. Xiongmai sells it as SC2235P.
 	  Not the SC2232H, which SENSOR_SC2232H_SC2135E covers. The ISP loads
-	  /etc/sensor/sc2235p.conf.
+	  /etc/sensor/sc2232.conf.
 
 	  If unsure, say N.
 

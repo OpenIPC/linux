@@ -9,8 +9,8 @@
  *  - the input clock and the line rate: Allwinner's sc2232_mipi.c;
  *  - the callbacks, the gain unit and the pins: Anyka's SDK driver for the
  *    SC2235 (sensor_sc2235.c).
- * The register init list comes with the ISP tuning, /etc/sensor/sc2235p.conf
- * (ipctool's name for this chip ID), and ends with streaming on.
+ * The register init list comes with the ISP tuning, /etc/sensor/sc2232.conf,
+ * and ends with streaming on.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -380,4 +380,4 @@ static AK_ISP_SENSOR_CB sc2232_callback = {
 	.sensor_set_standby_out_func	= sc2232_set_standby,
 };
 
-AK_SENSOR_MODULE_NAMED(sc2232_callback, sc2235p)
+AK_SENSOR_MODULE_NAMED(sc2232_callback, sc2232)
